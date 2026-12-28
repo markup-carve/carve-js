@@ -8,7 +8,7 @@ import { slugify } from '../slug.ts'
 import { type ExtensionBundle, claimDirective, declare, directiveDefinition, dropIds, freshId, slotRenderer,
   viewIds, walkView } from './apparatus.ts'
 import { coreFallback } from './core-fallback.ts'
-import { type FileDefinitions, IndexCost, indexDefinitions, utf8Length } from './index-cost.ts'
+import { type FileDefinitions, HeadingDestinations, IndexCost, indexDefinitions, utf8Length } from './index-cost.ts'
 import { element, type OutputNode } from './output.ts'
 import { type ExtensionDefinition, type ExtensionRenderer } from './types.ts'
 
@@ -73,23 +73,24 @@ function indexLine(entry: Entry, backrefLabel: string, budget: { left: number })
 }
 
 /** Measured only for an entry the budget still reaches: many entries may share one long definition. */
-function costOf(entry: Entry, definitions: FileDefinitions): number {
+function costOf(entry: Entry, definitions: FileDefinitions, headings: HeadingDestinations): number {
   const known = entry.costs.get(definitions)
   if (known !== undefined) return known
-  const cost = new IndexCost(definitions, renderOutput()).of(entry.display)
+  const cost = new IndexCost(definitions, headings, renderOutput()).of(entry.display)
   entry.costs.set(definitions, cost)
   return cost
 }
 
 function indexList(
-  entries: Map<string, Entry>, definitions: FileDefinitions, backrefLabel: string, budget: { left: number },
+  entries: Map<string, Entry>, definitions: FileDefinitions, headings: HeadingDestinations, backrefLabel: string,
+  budget: { left: number },
 ): ListNode | null {
   if (budget.left < 0) return null
   const items: ListNode['children'] = []
   for (const slug of [...entries.keys()].sort(byCodePoint)) {
     const entry = entries.get(slug)
     if (entry === undefined) continue
-    budget.left -= utf8Length(plainText(entry.display)) + costOf(entry, definitions) + 10
+    budget.left -= utf8Length(plainText(entry.display)) + costOf(entry, definitions, headings) + 10
     if (budget.left < 0) break
     items.push({ type: 'list_item', children: [{ type: 'paragraph', children: indexLine(entry, backrefLabel, budget) }] })
     if (budget.left < 0) break
@@ -107,6 +108,8 @@ function indexTransform(view: DocumentNode, backrefLabel: string): DocumentNode 
     included ||= node.type === 'include' || node.type === 'footnote' || node.type === 'inline_footnote'
     // A marker in a note is not counted: the note may render elsewhere or not at all.
     if (node.type === 'footnote' || node.type === 'inline_footnote') return false
+    // C2-N-090: a definition renders nothing, so its markers count where a use copies them.
+    if (node.type === 'snippet_definition') return false
     if (node.type !== 'inline_extension' || node.name !== MARKER) return undefined
     const term = (node.slots?.['term'] ?? []) as Inline[]
     const slug = slugify(plainText(term), 'lower')
@@ -123,11 +126,12 @@ function indexTransform(view: DocumentNode, backrefLabel: string): DocumentNode 
   })
   if (entries.size === 0) return view
   const definitionsAt = indexDefinitions(view, included)
+  const headings = new HeadingDestinations(view, [...entries.values()].flatMap(({ display }) => display))
   const budget = { left: Math.max(BUDGET_BYTES, BUDGET_FACTOR * (view.srcByteLength ?? 0)) }
   let claimed = false
   walkView(view, (node) => {
     if (node.type !== 'directive' || node.kind !== 'index') return undefined
-    const list = indexList(entries, definitionsAt(node), backrefLabel, budget)
+    const list = indexList(entries, definitionsAt(node), headings, backrefLabel, budget)
     if (list === null) return false
     claimed = true
     const body: DirectiveNode = cloneTree(node)

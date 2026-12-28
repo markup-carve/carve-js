@@ -17,7 +17,7 @@ const { tree, source, diagnostics } = importDocument('# Hello *world*\n', { from
 | `rawHtml` | boolean, default `false` | HTML only: keeps comments and raw elements as raw nodes (C2-M-065). |
 | `labels` | typed core keys and qualified extension keys to text | HTML only: identifies generated accessible names from the renderer (C2-M-101). A misspelled core key is rejected as a `CarveOptionError`; extension keys use a qualified name such as `carve.details`. |
 | `adapter` | `generic` (default), `tiptap`, `prosemirror`, `ckeditor`, `tinymce`, `word`, `google-docs` | HTML only: the editor that wrote the HTML (C2-M-102). `word` and `google-docs` read a word processor's notes, a reference and a note linked to each other, as footnotes, and CSS page breaks as a `{.page-break}` thematic break (C2-M-122); the other values read the HTML as `generic` does, which also reads a Tiptap task item (the box in a leading `<label>`, `data-checked`, `data-type`) as a task. |
-| `listTable` | boolean, default `false` | HTML only: a table with a cell of two or more blocks, or of one block that is not a paragraph, becomes a `::: list-table` div (C2-M-112). |
+| `listTable` | boolean, default `false` | HTML only: a table with a cell of two or more blocks, or of one block that is not a paragraph, becomes a `::: list-table` div (C2-M-112). Off, the blocks are flattened into the cell, and one message per table names the option. |
 | `math` | boolean, default `false` | Markdown and GFM only: convert `$x$` and `$$` math. Dollar text stays literal unless this is true (carve#7026). |
 | `highlight` | boolean, default `false` | Markdown and GFM only: read `==x==` as a highlight (`{=x=}`). Off, the pair stays text. |
 | `superscript` | boolean, default `false` | Markdown and GFM only: read `^x^` as a superscript (`{^x^}`). Off, the pair stays text. |
@@ -37,12 +37,13 @@ const { tree, source, diagnostics } = importDocument('# Hello *world*\n', { from
 The result holds `tree` (the validated tree), `source` (the writer's Carve text) and `diagnostics`. An input
 the importer cannot read throws `ImportInputError`; exceeding `maxNodes` or `maxDepth` throws `ImportLimitError`
 before returning a tree: `option` names the budget (`maxNodes` or `maxDepth`) and `limit` is the number the caller
-gave (C2-M-114, C2-T-080). An unknown option throws `CarveOptionError`. The package root `@markup-carve/carve` accepts
+gave (C2-M-114, C2-T-080). HTML nested past the engine's own depth limit (616) is always refused, and the parse stops
+there: the error is `ImportLimitError` when the part read by then exceeds a budget, else `ImportInputError`. An unknown option throws `CarveOptionError`. The package root `@markup-carve/carve` accepts
 `from: 'html'` and `from: 'bbcode'` (C2-T-076). For `markdown`, `gfm` or `djot`, import `importDocument`
 from `@markup-carve/carve/import` instead.
 
 Strict Markdown import may escape text that GFM import leaves bare. For example, the strict Markdown rendering
-of strike-like text can yield `\\~\\~gone~~ https://example.com` in Carve source; GFM recognizes the strike
+of strike-like text can yield `\~\~gone~~ https://example.com` in Carve source; GFM recognizes the strike
 construct and has different output. Compare the returned `source` bytes when updating old import snapshots.
 
 Attributes on a Djot footnote definition have no Carve spelling. djot.js drops them, and each one is reported as
@@ -128,8 +129,8 @@ by its own engine and compared with the suite's HTML (`import/scripts/hub-gaps.t
 
 | Suite | Same as reference, 0.1 | Same as reference, 0.2 |
 |---|---:|---:|
-| CommonMark | 574 | 578 |
-| GFM | 561 | 548 |
+| CommonMark | 574 | 568 |
+| GFM | 561 | 546 |
 | Djot | 191 | 190 |
 
 The remaining differences are known losses of the 0.2 language, not of the hub:
@@ -138,16 +139,16 @@ The remaining differences are known losses of the 0.2 language, not of the hub:
 |---|---|---|
 | A loose list with one item | tight | A list of one item is tight (C2-B-062, C2-M-033). |
 | A Djot definition list with paragraphs | the description is written bare | `definition_list` has no spacing. |
-| An empty heading or an empty link `[](url)` | dropped | They need content (C2-M-069, C2-W-116). |
+| An empty heading | dropped; reported `import-structure-repaired`; at the root of a Djot document the report is `structure-unspellable` | It needs content (C2-M-069, C2-W-116). |
 | A paragraph after the first block of an item in a tight list | `<p>` | A paragraph is bare only as the first block of a tight item (C2-H-034). |
-| A link title that holds a line break | the line breaks become spaces, reported `field-unspellable` | A link tail stands on one line (C2-I-069). |
+| A link title that holds a line break | the line breaks become spaces, reported `import-whitespace-normalized` | A link tail stands on one line (C2-I-069). |
 | A code span whose value starts with a space and a backtick, as ``` `  ``  ` ``` | the edge spaces are lost, reported `field-unspellable` | A space between the delimiter and a backtick is padding (C2-I-016, C2-W-077). |
 | An unclosed Djot verbatim at the end of a paragraph | one backtick stays as text, a longer run is dropped | A code span needs content (C2-M-069, C2-W-116). |
 | Spaces at the start or end of a Djot paragraph | removed | A paragraph holds no edge whitespace (C2-M-018, C2-I-002). |
 | Djot reference links and definitions | inline links with the same target and title | HTML holds the resolved link (C2-M-050). Markdown and GFM keep the reference form. |
 | A code fence info string after the language | dropped, reported `import-attribute-dropped` with its range (carve#7851) | HTML keeps the language only (C2-M-030). |
 | Djot smart punctuation | the glyph as text | HTML holds the glyph, not the kind or the source (C2-A-098). |
-| A Djot ordered list delimiter `)` or `(1)` | `.` | HTML has no delimiter. |
+| A Djot ordered list delimiter `(1)` | `.`, reported `import-element-mapped` once per list | Carve has no such delimiter; `)` is kept. |
 
 ## BBCode
 

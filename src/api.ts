@@ -21,9 +21,9 @@ import { type ParseOptions, readOptions, type RenderOptions, type Settings } fro
 import type { Node } from './ast.ts'
 import { ContentLines } from './content-lines.ts'
 import { utf8Length } from './positions.ts'
-import { chargeDerived, startDerivedBudget } from './derived-text.ts'
+import { chargeDerived, type DerivedBudget, startDerivedBudget } from './derived-text.ts'
 import { escapeText } from './html-attributes.ts'
-import { admitsType, applyProfile, liveResolution } from './profile.ts'
+import { admitsType, applyProfile, liveResolution, type XrefCharge } from './profile.ts'
 import { checkLength, NO_PROFILE, plainParagraph, profileRule } from './render-input.ts'
 export { CarveInputError, checkLength } from './render-input.ts'
 import { carryTransformMarks, transformView, withFallbacks } from './resolve-extension.ts'
@@ -70,6 +70,8 @@ export interface ResolvedTree {
   readonly source?: string | number
   /** The labels of task items whose blocks a profile degraded before the render, read from the authored items. */
   readonly taskLabels?: ReadonlyMap<ListItemNode, string>
+  /** Whether the tree is already in the form the profile writes, so the render does not degrade it. */
+  readonly profiled?: boolean
 }
 
 export interface RenderResult {
@@ -202,7 +204,7 @@ function inputStage(input: string | Uint8Array | DocumentNode, settings: Setting
 }
 
 /** C2-H-078, C2-X-075: runs `run` with plain text writing smart punctuation as this render writes it. */
-function withRenderText<T>(settings: Settings, run: () => T): T {
+export function withRenderText<T>(settings: Settings, run: () => T): T {
   return withTextTypography(settings.smartTypography, settings.quotes, () => withRenderOutput(settings, run))
 }
 
@@ -210,8 +212,8 @@ function withRenderText<T>(settings: Settings, run: () => T): T {
 function resolveStage(parsed: ParsedTree, settings: Settings, lint = false): ResolvedTree {
   const rule = profileRule(settings)
   const losses: Findings = { entries: [], nodes: [] }
-  const admitted = { block: admitsType(rule, 'block_extension', true), inline: admitsType(rule, 'inline_extension', false),
-    sourceReferences: lint }
+  const block = admitsType(rule, 'block_extension', true)
+  const admitted = { block, inline: admitsType(rule, 'inline_extension', false), sourceReferences: lint, listTableCaptions: !block }
   const selectedRenderers = Object.fromEntries(Object.entries(settings.renderers).filter(([, renderer]) =>
     settings.mode === 'static' ? renderer.buildTime !== undefined : renderer.render !== undefined))
   const resolution = withRenderText(settings, () =>
@@ -247,20 +249,18 @@ function renderProfiled(resolved: ResolvedTree, reportShift: boolean, fragments?
     withRenderText(resolved.settings, () => renderProfiledText(resolved, reportShift, fragments, sourceOwners)))
 }
 
-function renderProfiledText(resolved: ResolvedTree, reportShift: boolean, fragments?: string[], sourceOwners?: readonly number[]):
-  RenderedDocument {
-  const { document, settings } = resolved
-  const losses: Findings = { entries: [...resolved.losses.entries], nodes: [...resolved.losses.nodes] }
-  if (reportShift && settings.headingShift !== 0 && !losses.entries.some(e => e.code === HEADING_SHIFT_CODE)) {
-    reportShiftAboveSix(document, settings.headingShift, losses)
-  }
-  const rule = profileRule(settings)
-  if (rule === NO_PROFILE) return renderDocument(document, settings, resolved.resolution, losses, resolved.bidi,
-    resolved.source, undefined, fragments, sourceOwners)
-  const xrefTexts = settings.xrefDisplay ? new Map(resolved.resolution.xrefText) : resolved.resolution.xrefText
+interface ProfileTexts {
+  xrefTexts: ReadonlyMap<Node, string>
+  derived: DerivedBudget
+  charge: (losses: Findings) => XrefCharge
+}
+
+/** The texts a profile writes for cross-references, and the budget they draw on. */
+export function profileTexts({ document, settings, resolution, source }: ResolvedTree): ProfileTexts {
+  const xrefTexts = settings.xrefDisplay ? new Map(resolution.xrefText) : resolution.xrefText
   if (settings.xrefDisplay) {
     for (const node of xrefTexts.keys()) {
-      if (node.type === 'xref') xrefTexts.set(node, xrefDisplayText(resolved.resolution, node, true))
+      if (node.type === 'xref') xrefTexts.set(node, xrefDisplayText(resolution, node, true))
     }
   }
   // C2-H-201: a degraded cross-reference draws on the budget where its text stands; the render goes on from what it left.
@@ -275,10 +275,25 @@ function renderProfiledText(resolved: ResolvedTree, reportShift: boolean, fragme
     derived.reported = reported
     // A list read again draws nothing, but its copy can be the one that is written, so it reports the overrun too.
     const cost = known === false ? Infinity : utf8Length(escapeText(text))
-    const fits = chargeDerived(derived, found, node, cost, document, resolved.source)
+    const fits = chargeDerived(derived, found, node, cost, document, source)
     decided.set(node, fits)
     return fits
   }
+  return { xrefTexts, derived, charge }
+}
+
+function renderProfiledText(resolved: ResolvedTree, reportShift: boolean, fragments?: string[], sourceOwners?: readonly number[]):
+  RenderedDocument {
+  const { document, settings } = resolved
+  const losses: Findings = { entries: [...resolved.losses.entries], nodes: [...resolved.losses.nodes] }
+  if (reportShift && settings.headingShift !== 0 && !losses.entries.some(e => e.code === HEADING_SHIFT_CODE)) {
+    reportShiftAboveSix(document, settings.headingShift, losses)
+  }
+  const rule = profileRule(settings)
+  if (rule === NO_PROFILE || resolved.profiled) return renderDocument(document, settings, resolved.resolution, losses,
+    resolved.bidi, resolved.source, resolved.taskLabels, fragments, sourceOwners)
+  const { xrefTexts, derived, charge } = profileTexts(resolved)
+  const { reported } = derived
   const placement = resolved.resolution.notes.length === 0 ? undefined : firstNotesDirective(document.children)
   let placed = true
   const run = applyProfile(document, settings.profile, rule, xrefTexts, settings, {
@@ -289,7 +304,7 @@ function renderProfiledText(resolved: ResolvedTree, reportShift: boolean, fragme
   })
   try {
     derived.reported = reported
-    const resolution = liveResolution(resolved.resolution, run.gone, run.goneTargets)
+    const resolution = liveResolution(resolved.resolution, run)
     const labels = resolved.taskLabels
     const taskLabels = labels === undefined || labels.size === 0 ? run.taskLabels : new Map([...run.taskLabels, ...labels])
     const from = losses.entries.length
@@ -542,8 +557,12 @@ function plainRender(input: string | Uint8Array | DocumentNode, settings: Settin
   if (settings.strictLosses) for (const entry of diagnostics) {
     if (entry.channel === 'render-loss') entry.severity = 'error'
   }
-  return { html: settings.strictLosses && rendered.losses.entries.length > 0 ? '' : rendered.html,
-    ...capDiagnostics(diagnostics, settings) }
+  return { html: refusesStrict(diagnostics, settings) ? '' : rendered.html, ...capDiagnostics(diagnostics, settings) }
+}
+
+/** C2-H-130, C2-H-205: whether `strictLosses` refuses the render, which the entries decide before `maxLosses` caps them. */
+function refusesStrict(diagnostics: readonly Diagnostic[], settings: Settings): boolean {
+  return settings.strictLosses && diagnostics.some((entry) => entry.channel === 'render-loss' && !settings.allowLosses.has(entry.code))
 }
 
 function appendFindings(to: Findings, from: Findings): void {
@@ -718,8 +737,7 @@ function unchangedViewRender(resolved: ResolvedTree, sourceDiagnostics: Diagnost
     if (entry.channel === 'render-loss') entry.severity = 'error'
   }
   const capped = capDiagnostics(diagnostics, settings)
-  const lost = diagnostics.some((entry) => entry.channel === 'render-loss' && !settings.allowLosses.has(entry.code))
-  return { html: settings.strictLosses && lost ? '' : rendered.html, ...capped }
+  return { html: refusesStrict(diagnostics, settings) ? '' : rendered.html, ...capped }
 }
 
 function expansionDiagnostics(resolved: ResolvedTree, findings: Findings): Diagnostic[] {
@@ -766,8 +784,7 @@ function transformedRender(
   const rendered = plainRender(final, settings, validated, 0, false, true, stage)
   const diagnostics = transformedDiagnostics(settings, sourceDiagnostics, failures, shiftDiagnostics, rendered.diagnostics)
   const capped = capDiagnostics(diagnostics, settings)
-  const lost = diagnostics.some((entry) => entry.channel === 'render-loss' && !settings.allowLosses.has(entry.code))
-  return { html: settings.strictLosses && lost ? '' : rendered.html,
+  return { html: refusesStrict(diagnostics, settings) ? '' : rendered.html,
     diagnostics: capped.diagnostics, suppressedDiagnostics: capped.suppressedDiagnostics + rendered.suppressedDiagnostics }
 }
 
@@ -798,6 +815,26 @@ function isCallerTree<T extends ReadonlyDocumentNode>(input: string | Uint8Array
   return typeof input !== 'string' && !(input instanceof Uint8Array) && !RENDER_COPIES.has(input)
 }
 
+/** `plainRender` on the tree that `render` makes, whose callbacks see no positions. */
+function positionlessRender(input: string | Uint8Array | DocumentNode, settings: Settings): RenderResult {
+  return plainRender(input, settings, false, settings.headingShift, true, false,
+    expandStage(input, inputStage(input, settings), settings))
+}
+
+/**
+ * The HTML of a strict render with extensions. A failed claim transform is an entry of the parse, so the record decides,
+ * made without a cap: a cap of 0 would hide that a loss occurred.
+ */
+function strictHtml(input: string | Uint8Array | ReadonlyDocumentNode, transforms: readonly NamedDocumentTransform[],
+  settings: Settings): string {
+  const uncapped = { ...settings, maxLosses: Infinity }
+  const { html, diagnostics } = transforms.length > 0 ? transformedRender(input, transforms, uncapped, false)
+    : positionlessRender(writableRenderInput(input, uncapped), uncapped)
+  const lost = diagnostics.filter((entry) => entry.channel === 'render-loss')
+  if (lost.length > 0) throw new CarveRenderError(lost.slice(0, settings.maxLosses))
+  return html
+}
+
 export function render(input: string | Uint8Array | ReadonlyDocumentNode, options?: RenderOptions): string {
   const settings = readOptions(options, 'render')
   // Stateless tight lists can be written directly without constructing a tree.
@@ -808,12 +845,8 @@ export function render(input: string | Uint8Array | ReadonlyDocumentNode, option
     if (core !== undefined) return core
   }
   const registered = registeredTransforms(settings)
-  if (registered.length > 0) {
-    const output = transformedRender(input, registered, settings, false)
-    const lost = output.diagnostics.filter((entry) => entry.channel === 'render-loss')
-    if (settings.strictLosses && lost.length > 0) throw new CarveRenderError(lost)
-    return output.html
-  }
+  if (settings.strictLosses && settings.extensions.length > 0) return strictHtml(input, registered, settings)
+  if (registered.length > 0) return transformedRender(input, registered, settings, false).html
   const authored = writableRenderInput(input, settings)
   const expanded = expandStage(authored, inputStage(authored, settings), settings)
   const resolved = shiftedResolve(expanded.parsed, settings, isCallerTree(authored) && expanded.parsed.document === authored,

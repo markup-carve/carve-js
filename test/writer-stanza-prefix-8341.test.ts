@@ -16,7 +16,8 @@ it.each([
 ])('keeps stanza continuations inside their container in %s', (html, source, path) => {
   const result = importDocument(html, { from: 'html' })
   expect(result.source).toBe(source)
-  expect(result.diagnostics).toEqual([expect.objectContaining({ code: 'structure-unspellable', path })])
+  const paths = [path.slice(0, -'/children/0'.length), path]
+  expect(result.diagnostics.map(({ code, path }) => `${code} ${path}`)).toEqual(paths.map((at) => `structure-unspellable ${at}`))
 })
 
 it('ignores math in an unused extension fallback when a sibling has a warning', () => {

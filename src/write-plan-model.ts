@@ -9,13 +9,17 @@ import { append } from './append.ts'
 import { charsText } from './arrays.ts'
 import { type CommentNode, forEachSlot, type LinkNode, type Node, type NodeOfType, type TextNode } from './ast.ts'
 import { braceBlock } from './write-attributes.ts'
-import { leadingCaret, rawReference, target } from './write-inline-links.ts'
+import { rawReference, target } from './write-inline-links.ts'
+import { startsWithCaret } from './write-pending-note.ts'
 import { edgeComment, edgeSpace, kindsBelow, loseAtomAttributes, pairingMark } from './write-inline-pairing.ts'
 import { escapeOffsets } from './write-inline-text.ts'
+import { joinsNextCode } from './write-code-span.ts'
 import {
-  BARE_BREAKS, IN_BRACKET, IN_CELL, IN_EMPHASIS, IN_NOTE, IN_STRONG, joinsNextCode, lineStartBreak, TICKED_CELL, writeInline,
+  BARE_BREAKS, IN_BRACKET, IN_CELL, IN_EMPHASIS, IN_NOTE, IN_STRONG, lineStartBreak, TICKED_CELL,
+  writeInline,
 } from './write-inline.ts'
-import { endingHardBreak } from './write-leaf-end.ts'
+import { breakFlags, contentLength, endingHardBreak } from './write-leaf-end.ts'
+import { holdsNothing } from './write-pairs.ts'
 import type { RepairWriter, Writer } from './write-state.ts'
 
 /** A unit of a text node. */
@@ -191,7 +195,7 @@ function around(w: Writer, leaf: Leaf, node: Node, children: readonly Node[], op
 /** C2-W-069, C2-W-070: the marks of emphasis and strong, as the writer chooses them. */
 function paired(mark: string, bit: number): ContainerModel<'emphasis' | 'strong'> {
   return (w, leaf, node, flags) => {
-    if (node.children.length === 0) return false
+    if (node.children.every(holdsNothing)) return false
     const inside = bit === 1 ? IN_EMPHASIS : IN_STRONG
     const braced = (flags & inside) !== 0 || (kindsBelow(w, node) & bit) !== 0 || (w.forms.get(node) ?? 0) > 0 || edgeComment(node) ||
       edgeSpace(node) || pairingMark(node, mark.charCodeAt(0))
@@ -203,7 +207,7 @@ function paired(mark: string, bit: number): ContainerModel<'emphasis' | 'strong'
 /** C2-W-071, C2-W-116: a span that has only a braced form. */
 function braced(mark: string): ContainerModel<'underline' | 'strike' | 'highlight' | 'superscript' | 'subscript' | 'insert' | 'delete'> {
   return (w, leaf, node, flags) => {
-    if (node.children.length === 0) return false
+    if (node.children.every(holdsNothing)) return false
     around(w, leaf, node, node.children, `${OPEN_BRACE}${mark}`, `${mark}${CLOSE_BRACE}`, flags)
     return true
   }
@@ -223,7 +227,7 @@ function coverSource(w: Pick<Writer, 'plan'>, node: Node): void {
 function linkUnits(w: Writer, leaf: Leaf, node: LinkNode, flags: number): boolean {
   const raw = rawReference(w, node, flags)
   // C2-W-125, case five: whether a bare leading caret of link text lets the link form is the repair's to find.
-  if ((flags & IN_NOTE) === 0 && (raw === null ? leadingCaret(node) : raw.startsWith(LABEL_OPEN))) undecide(leaf, 'link caret')
+  if ((flags & IN_NOTE) === 0 && (raw === null ? startsWithCaret(node) : raw.startsWith(LABEL_OPEN))) undecide(leaf, 'link caret')
   if (raw !== null) {
     pushString(leaf, raw, ATOM, node)
     coverSource(w, node)
@@ -251,7 +255,7 @@ const CONTAINERS: { [T in keyof NodeOfType]?: ContainerModel<T> } = {
   delete: braced(MARK.delete),
   span: (w, leaf, node, flags) => {
     // C2-W-125, case five: behind a text `^[` a bare leading caret can let the span form; the repair finds out.
-    if ((flags & IN_NOTE) === 0 && leadingCaret(node)) undecide(leaf, 'span caret')
+    if ((flags & IN_NOTE) === 0 && startsWithCaret(node)) undecide(leaf, 'span caret')
     around(w, leaf, node, node.children, BRACKET_OPEN, BRACKET_CLOSE, flags)
     return true
   },
@@ -338,7 +342,7 @@ export function modelInlines(w: Writer, leaf: Leaf, nodes: readonly Node[], flag
     if (node.type === 'comment' && node.form !== 'braced' && lineComment(leaf, node, lineStart)) return
     if ((flags & IN_CELL) !== 0 && breaksRow(w, node)) return undecide(leaf, 'continuation row')
     if (joinsNextCode(nodes, at)) return undecide(leaf, 'code run')
-    nodeUnits(w, leaf, node, flags, lineStart)
+    nodeUnits(w, leaf, node, breakFlags(nodes, at, flags), lineStart)
     if (node.type === 'text' && nodes[at + 1]?.type === 'soft_break') trimText(leaf, size)
   }
 }
@@ -351,7 +355,8 @@ export function modelContent(w: Writer, leaf: Leaf, nodes: readonly Node[], flag
   while (leaf.codes[leaf.codes.length - 1] === LF) trimLast(leaf)
   const last = endingHardBreak(nodes)
   const spelled = leaf.owners[leaf.codes.length - 1] === last
-  if (last !== undefined && (flags & BARE_BREAKS) !== 0 && !spelled) push(leaf, ESCAPE_CODE, ATOM, last, -1)
+  const bare = (breakFlags(nodes, contentLength(nodes) - 1, flags) & BARE_BREAKS) !== 0
+  if (last !== undefined && bare && !spelled) push(leaf, ESCAPE_CODE, ATOM, last, -1)
 }
 
 export function trimLast(leaf: Leaf): void {

@@ -75,9 +75,12 @@ export interface LinesAbove {
   captionDepth: number
   /** C2-B-090, C2-B-092: stack depth at which attribute lines are pending, or NO_DEPTH. */
   attributesDepth: number
-  /** Source range of the pending attribute lines, for the keys the block pass reads (C2-B-180, C2-B-187). */
+  /** Source range of the pending attribute lines and the index of the first one's enter event. */
   attributesStart: number
   attributesEnd: number
+  attributesEvent: number
+  /** C2-B-137: a comment stands in the range, whose braces are no attributes. */
+  attributesSplit: boolean
   /** C2-B-091: the next enter event of the line takes the pending attribute lines. */
   takeAttributes: boolean
   /** C2-B-113: first of the blank lines at the end of an open opaque body that no later line has claimed yet. */
@@ -202,8 +205,8 @@ function createState(): BlockState {
       tableWidths: [],
     },
     above: {
-      blankCount: 0, captionDepth: NO_DEPTH, attributesDepth: NO_DEPTH, attributesStart: 0, attributesEnd: 0, takeAttributes: false,
-      heldBlankLine: NO_LINE,
+      blankCount: 0, captionDepth: NO_DEPTH, attributesDepth: NO_DEPTH, attributesStart: 0, attributesEnd: 0, attributesEvent: 0,
+      attributesSplit: false, takeAttributes: false, heldBlankLine: NO_LINE,
     },
     cursor: { pos: 0, column: 0, origin: 0, prefixEnd: 0, prefixColumn: 0 },
     plus: {
@@ -223,6 +226,10 @@ export function acquireState(): BlockState {
 export function releaseState(state: BlockState): void {
   state.src = ''
   state.frontmatterOpens = true
+  if (state.labelEnds.length > 0) state.labelEnds = []
+  if (state.leaf.tableWidths.length > 0) state.leaf.tableWidths = []
+  if (state.plus.records.length > 0) state.plus.records = []
+  if (state.plus.blankLines.length > 0) state.plus.blankLines = []
   if (pool.length < POOL_SIZE) pool.push(state)
 }
 

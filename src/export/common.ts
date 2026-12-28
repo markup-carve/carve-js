@@ -2,7 +2,8 @@
 // of the nodes whose output does not depend on the target.
 import { CarveError } from '../error.ts'
 import {
-  captionOf, type DocumentNode, type FootnoteNode, type ImageNode, type IncludeNode, type Inline, isInlineParent, type LinkNode, type Node,
+  type BlockExtensionNode, captionOf, type DocumentNode, type FootnoteNode, type FootnoteRefNode, type HeadingNode, type ImageNode,
+  type IncludeNode, type Inline, isInlineParent, type LinkNode, type Node,
   type NodeHandlers, type SmartPunctuationNode,
 } from '../ast.ts'
 import { type TreeSummary, validateTree } from '../ast-validate.ts'
@@ -21,7 +22,8 @@ import {
 import { admitsType, applyProfile, inlinesText, liveResolution, type ProfileRun } from '../profile.ts'
 import type { Written } from '../profile-losses.ts'
 import type { ExtensionView } from '../rendered-extensions.ts'
-import { isListTableDiv, listTableAsTable, listTableDivAsTable, listTableSource } from './list-table.ts'
+import { isListTableDiv, listTableAsTable, listTableCaption, listTableDivAsTable, listTableSource } from './list-table.ts'
+import type { NoteLabels } from './note-labels.ts'
 import { COUNT_DEFAULTS } from '../option-tables.ts'
 import { PROFILES } from '../render-tables.ts'
 import { utf8Length } from '../positions.ts'
@@ -116,6 +118,8 @@ export interface Exporter {
   finishProfile: (() => void) | undefined
   /** The footnote definitions whose every reference the profile removed; they are not written. */
   hiddenNotes: ReadonlySet<Node>
+  /** C2-N-098: the labels of the notes, where the document holds an included file. */
+  notes: NoteLabels | undefined
 }
 
 function checkPolicy(value: unknown): void {
@@ -130,8 +134,8 @@ function checkPolicy(value: unknown): void {
 }
 
 /** The output of the handler of `node`'s type, or undefined where the table has none. */
-export function dispatch<C>(table: NodeHandlers<string, C>, node: Node, context: C): string | undefined {
-  const handler = table[node.type] as ((node: Node, context: C) => string) | undefined
+export function dispatch<R, C>(table: NodeHandlers<R, C>, node: Node, context: C): R | undefined {
+  const handler = table[node.type] as ((node: Node, context: C) => R) | undefined
   return handler?.(node, context)
 }
 
@@ -148,6 +152,21 @@ export function eachNode(root: Node, visit: (node: Node) => void): void {
       else push(value)
     }
   }
+}
+
+/** Whether an expanded include stands in a named slot, such as the rows of a list table, of one of the extensions. */
+export function slotsHoldInclude(extensions: readonly BlockExtensionNode[]): boolean {
+  let found = false
+  for (const { slots } of extensions) {
+    if (slots === undefined) continue
+    for (const child of Object.values(slots).flat()) {
+      eachNode(child, (inner) => {
+        if (inner.type === 'include') found ||= inner.children !== undefined
+        else if (inner.type === 'block_extension') found ||= slotsHoldInclude([inner])
+      })
+    }
+  }
+  return found
 }
 
 /**
@@ -196,8 +215,10 @@ export function startExport(
   const smartTypography = options?.smartTypography !== false
   const quotes = smartTypography ? extensionQuotes(extensionsValue(options?.extensions)) : null
   // The Markdown list-table writer also consumes the row slots of a fallback-resolved table.
+  const { ids, missingIds } = exportHeadingIds(document, summary)
+  const admitted = { block: true, inline: true, sourceReferences: true, listTableCaptions: true, missingIds }
   const resolution = withTextTypography(smartTypography, quotes, () =>
-    resolve(copy, exportHeadingIds(document, summary), null, {}, {}, { block: true, inline: true, sourceReferences: true }))
+    resolve(copy, ids, null, {}, {}, admitted))
   const derivedBudget = snippetBudget?.budget ?? derivedTextBudget(document, undefined)
   return {
     target, profile: options?.profile ?? 'full', document: copy, resolution,
@@ -205,27 +226,56 @@ export function startExport(
     ...linkSettings(options),
     losses, derivedBudget, derivedLeft: snippetBudget?.left ?? derivedBudget,
     derivedReported: snippetBudget?.reported ?? false, depth: 0, linkDepth: 0,
-    finishProfile: undefined, hiddenNotes: new Set(),
+    finishProfile: undefined, hiddenNotes: new Set(), notes: undefined,
   }
 }
 
 /**
  * C2-H-022, C2-H-131: a resolved tree keeps the heading ids of its parse, so a reference resolves where its HTML resolves
  * it. Those ids predate snippet expansion, so a tree with snippet uses regenerates them under the value it was resolved
- * with while its ids still carry it; otherwise an id that fits several values takes the first.
+ * with while its ids still carry it; otherwise an id that fits several values takes the first. The parse gave no id to the
+ * headings of a note that only the caption of a claimed list table refers to (C2-X-032), so `missingIds` generates those.
  */
-function exportHeadingIds(document: DocumentNode, summary: TreeSummary): IdMode {
-  if (document.stages?.includes('referenceResolution') !== true) return 'keep-case'
-  if (!summary.snippetUses) return 'parse'
+function exportHeadingIds(document: DocumentNode, summary: TreeSummary): { ids: IdMode, missingIds?: HeadingIds } {
+  if (document.stages?.includes('referenceResolution') !== true) return { ids: 'keep-case' }
   const headings = (summary.headings ?? []).filter((heading) => heading.attrs?.id === undefined)
+  if (summary.snippetUses) return { ids: parseHeadingIds(document, headings) }
+  const lacksId = headings.some((heading) => heading.generatedId === undefined) && captionRefersToNote(document)
+  return lacksId ? { ids: 'parse', missingIds: parseHeadingIds(document, headings) } : { ids: 'parse' }
+}
+
+/** The value the parse of `document` resolved it with, as far as its headings without an authored id tell. */
+function parseHeadingIds(document: DocumentNode, headings: readonly HeadingNode[]): HeadingIds {
   if (headings.length === 0) return 'keep-case'
-  if (headings.every((heading) => heading.generatedId === undefined)) return 'off'
+  const resolved = RESOLVED_HEADING_IDS.get(document)
+  if (headings.every((heading) => heading.generatedId === undefined)) {
+    if (!captionRefersToNote(document)) return 'off'
+    return resolved ?? (hasHeadingOutsideNotes(document, headings) ? 'off' : 'keep-case')
+  }
   const carries = (mode: HeadingIds): boolean => headings.every((heading) =>
     heading.generatedId === undefined || carriesSlug(heading.generatedId, slugify(plainText(heading.children), mode)))
   // A tree edited after its resolve may no longer carry the value it was resolved with.
-  const resolved = RESOLVED_HEADING_IDS.get(document)
   if (resolved !== undefined && resolved !== 'off' && carries(resolved)) return resolved
   return SLUG_MODES.find(carries) ?? 'keep-case'
+}
+
+function hasHeadingOutsideNotes(document: DocumentNode, headings: readonly HeadingNode[]): boolean {
+  const inNotes = new Set<Node>()
+  eachNode(document, (node) => {
+    if (node.type === 'footnote') eachNode(node, (below) => { inNotes.add(below) })
+  })
+  return headings.some((heading) => !inNotes.has(heading))
+}
+
+/** Whether the caption of a list-table extension holds a footnote reference. */
+function captionRefersToNote(document: DocumentNode): boolean {
+  if (document.extensions?.some(({ name }) => name === 'carve.listTable') !== true) return false
+  let refers = false
+  eachNode(document, (node) => {
+    if (node.type !== 'block_extension') return
+    for (const inline of listTableCaption(node)) eachNode(inline, (below) => { refers ||= below.type === 'footnote_ref' })
+  })
+  return refers
 }
 
 const SLUG_MODES: readonly HeadingIds[] = ['keep-case', 'lower', 'ascii', 'ascii-lower', 'ascii-strict', 'ascii-strict-lower']
@@ -244,7 +294,10 @@ function linkSettings(options: (ExportOptions & MarkdownSocialOptions) | undefin
   return { social: options?.social ?? null, linksAllowed }
 }
 
-/** C2-X-036: an export writes the fallback of an extension, its `children` where that is empty, and Markdown the rows of a list table. */
+/**
+ * C2-X-036: an export writes the fallback of an extension, its `children` where that is empty. Of a list table, Markdown writes
+ * the rows and the caption, and the others the caption and the fallback.
+ */
 function extensionLists({ target }: Exporter, before: ProfileRun['before']): Written['locate'] {
   const tables = new Map<Node, boolean>()
   const writes = ({ extension, step }: ExtensionView): boolean => {
@@ -254,6 +307,9 @@ function extensionLists({ target }: Exporter, before: ProfileRun['before']): Wri
       tables.set(extension, table)
     }
     if (table) return step !== 'fallback'
+    if (step === 'slots/caption') {
+      return target !== 'markdown' && extension.type === 'block_extension' && listTableCaption(extension).length > 0
+    }
     const { fallback } = extension
     if (extension.type === 'inline_extension') return step === (fallback === undefined ? 'children' : 'fallback')
     // Where the profile left nothing of a fallback, the export writes the children too.
@@ -290,7 +346,7 @@ export function applyExportProfile(x: Exporter, options: ExportOptions | undefin
       ? () => listTableDivAsTable(node) !== undefined : undefined,
   })
   const before = x.resolution.notes
-  x.resolution = liveResolution(x.resolution, run.gone, run.goneTargets)
+  x.resolution = liveResolution(x.resolution, run)
   const from = x.losses.entries.length
   x.finishProfile = () => {
     const written = {
@@ -327,14 +383,37 @@ export function loss(x: Exporter, node: Node | null, code: DiagnosticCode, messa
 }
 
 /** Descends one level of the tree, refusing a supplied tree nested past `MAX_EXPORT_DEPTH`. */
-export function nested<T>(x: Exporter, run: () => T): T {
+export function descend(x: Exporter): void {
   if (x.depth >= MAX_EXPORT_DEPTH) throw new CarveOptionError('document', `nested deeper than ${MAX_EXPORT_DEPTH} levels`)
   x.depth++
+}
+
+/** Runs `run` one level down the tree. */
+export function nested<T>(x: Exporter, run: () => T): T {
+  descend(x)
   try {
     return run()
   } finally {
     x.depth--
   }
+}
+
+/** A copy of `nodes` with the content of each strong that `unwraps` accepts in its place. A node that `keeps` accepts stays as it is. */
+export function withoutStrong(nodes: readonly Inline[], unwraps: (node: Inline) => boolean = () => true,
+  keeps: (node: Inline) => boolean = () => false): Inline[] {
+  const result: Inline[] = []
+  const pending = [{ nodes, at: 0, out: result }]
+  for (let list = pending.at(-1); list !== undefined; list = pending.at(-1)) {
+    const node = list.nodes[list.at++]
+    if (node === undefined) pending.pop()
+    else if (node.type === 'strong' && unwraps(node)) pending.push({ nodes: node.children, at: 0, out: list.out })
+    else if (!keeps(node) && 'children' in node && Array.isArray(node.children)) {
+      const children: Inline[] = []
+      list.out.push(standingFor(node, { ...node, children } as Inline))
+      pending.push({ nodes: node.children as Inline[], at: 0, out: children })
+    } else list.out.push(node)
+  }
+  return result
 }
 
 export function insideLink<T>(x: Exporter, run: () => T): T {
@@ -380,7 +459,7 @@ export function commentDeniedLink(x: Exporter, node: LinkNode): boolean {
 
 /** The same degraded child text the HTML comment profile writes for a denied link. */
 export function commentLinkText(x: Exporter, node: LinkNode): string {
-  return inlinesText(node.children, x.resolution.xrefText, x.smartTypography)
+  return inlinesText(node.children, true, x.resolution.xrefText, x.smartTypography)
 }
 
 /** Whether a definition that stayed in the resolved tree may be written under this profile. */
@@ -420,9 +499,10 @@ export function unexpandedInclude(x: Exporter, node: IncludeNode): string {
   return includeSource(node)
 }
 
-/** The number of the note of a footnote reference or an inline footnote, where it has one. */
-export function noteNumber(x: Exporter, node: Node): number | undefined {
-  return x.resolution.noteOf.get(node)?.number
+/** The label a reference is written with, undefined where it finds no note; `footnotes` holds the keys of a document without includes. */
+export function noteLabel(x: Exporter, node: FootnoteRefNode, footnotes: ReadonlySet<string>): string | undefined {
+  if (x.notes !== undefined) return x.notes.labelOf(node)
+  return x.resolution.noteOf.has(node) || footnotes.has(node.key) ? node.key : undefined
 }
 
 function isBlank(value: string): boolean {
@@ -453,19 +533,16 @@ export function isSkippedBreak(nodes: readonly Inline[], at: number, nested: boo
  * The footnote definitions in source order, the first of each key. A profile that admits footnotes drops only a note
  * whose references it removed; an unreferenced definition stays, as without a profile.
  */
-export function footnoteDefinitions(x: Exporter): FootnoteNode[] {
+export function footnoteDefinitions(x: Exporter): readonly FootnoteNode[] {
   const found: FootnoteNode[] = []
   if (!profileAdmitsBlock(x, 'footnote')) return found
+  if (x.notes !== undefined) return x.notes.definitions
   const keys = new Set<string>()
-  const visit = (children: readonly Node[]): void => {
-    for (const child of children) {
-      if (child.type === 'include') visit(child.children ?? [])
-      if (child.type !== 'footnote' || keys.has(child.key) || x.hiddenNotes.has(child)) continue
-      keys.add(child.key)
-      found.push(child)
-    }
+  for (const child of x.document.children) {
+    if (child.type !== 'footnote' || keys.has(child.key) || x.hiddenNotes.has(child)) continue
+    keys.add(child.key)
+    found.push(child)
   }
-  visit(x.document.children)
   return found
 }
 

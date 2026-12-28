@@ -11,3 +11,5 @@ export const PIPED_CELL = 512
 export const ALL_PIPES = 1024
 /** C2-W-117: inside a form of a cell that no row crosses, where a hard break has no spelling. */
 export const HELD_BREAKS = 2048
+/** C2-A-068: the class `hardbreaks` of a div makes each line end a hard break, so one behind a line comment needs no backslash. */
+export const CLASS_BREAKS = 4096

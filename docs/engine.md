@@ -7,7 +7,7 @@ The engine is in `src`. The package publishes it as `@markup-carve/carve`, built
 The conformance gate is the corpus of the specification (`spec/0.2/conformance` and `spec/0.2/trees` of `markup-carve/carve`), copied to `data/conformance` and `data/trees` at the commit that `data/spec-pin.json` names. `node scripts/pin-spec.ts <carve checkout>` refreshes the copies, the data files and the pin; run the generate scripts after a data file changes.
 
 - `test/corpus.test.ts` runs every Carve example (render, write, lint and include), every clause case, every refused and positive tree and every layout sidecar. `import/test/corpus.test.ts` runs the HTML import examples.
-- An example whose stated result departs from its clause is held by name in `scripts/corpus-held.ts` or the import test, with the entry of `_EXAMPLE_FIXES.md` that gives the clause-correct result. A held field must keep failing.
+- An example whose stated result departs from its clause is held by name in `scripts/corpus-held.ts` or the import test, with the ticket that decides it. A held field must keep failing.
 - `npm run conformance` prints the table per kind and document. With `CARVE_SPEC_DIR` set to a checkout at the pin, the corpus test also checks that the copies equal the specification.
 
 ## Byte input
@@ -34,7 +34,7 @@ const tree = parse('{{ chapter.crv }}', { includes: { resolver, file: 'main.crv'
 includeDependencies(tree) // [{ path: 'chapter.crv', read: true, file: 'chapter.crv' }]
 ```
 
-A resolver receives the decoded `path`, the `section`, the valid `options` and `from`, the id of the including file. It returns the whole text (a string or UTF-8 bytes) with an id, or one error: `not-found`, `outside-root`, `unreadable` or `non-text`. The object form also takes `file`, the id of the top-level document for the cycle check, and lowered `depth` (at most 16) and `bytes` (at most 8388608) limits. An expanded include keeps its node, with `file` and `children`; `fmt` and `write` write the directive, never the children. `lint(source, { includes })` lints the included files too.
+A resolver receives the decoded `path`, the `section`, the valid `options` and `from`, the id of the including file. It returns the whole text (a string or UTF-8 bytes) with an id, or one error: `not-found`, `outside-root`, `unreadable` or `non-text`. The object form also takes `file`, the id of the top-level document for the cycle check, and lowered `depth` (at most 16), `bytes` (at most 8388608) and `count` (at most 1000 includes per expansion, refused ones too) limits. An expanded include keeps its node, with `file` and `children`; `fmt` and `write` write the directive, never the children. `lint(source, { includes })` lints the included files too.
 
 ## Extension render host
 

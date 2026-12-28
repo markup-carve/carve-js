@@ -1,4 +1,5 @@
-// renderDiff: a changed link, whose text the ordinary render writes without anchors and with its note marks behind it.
+// renderDiff: the text of a changed link, which the ordinary render writes without anchors and with its note marks
+// behind it.
 import { type Inline, type LinkNode, type Node } from './ast.ts'
 import { type PlacedTree } from './render-diff-place.ts'
 import { SNIPPET_MARKS } from './snippet-marks.ts'
@@ -37,7 +38,12 @@ export interface LinkPlace {
   notes: LinkNoteMarks
 }
 
-export type LinkTree = PlacedTree & { link?: LinkPlace }
+export type InlineTree = PlacedTree & { link?: LinkPlace }
+
+/** `node` inside the link around it, which decides its form. Text has one form, so it needs none. */
+export function carried(document: InlineTree, node: Inline): Node {
+  return node.type === 'text' || document.link === undefined ? node : linkCarrier(document.link, node)
+}
 
 export interface InlineHtml {
   html: string
@@ -46,7 +52,7 @@ export interface InlineHtml {
 }
 
 /** An anchor that holds `node` alone, for the render to write it as link text. */
-export function linkCarrier(place: LinkPlace, node: Inline): Node {
+function linkCarrier(place: LinkPlace, node: Inline): Node {
   const carrier: LinkNode = { type: 'link', href: '#', children: [node] }
   const mark = SNIPPET_MARKS.get(place.node)
   if (mark !== undefined) SNIPPET_MARKS.set(carrier, mark)

@@ -5,7 +5,7 @@ import {
   ESCAPED_DASH, ESCAPE_MARK, MARK, OPEN_BRACE, isBareMark,
 } from './write-tables.ts'
 import {
-  captionOf, childNodes, type DocumentNode, forEachSlot, inlineTitleOf, isInlineParent, type Node, type ParagraphNode,
+  captionOf, childNodes, type DocumentNode, forEachSlot, inlineTitleOf, isInlineParent, type Node,
   type TextNode, writtenCaption, writtenInlines,
 } from './ast.ts'
 import { authoredContent, authoredGroupSource, authoredSlot, isAuthoredBlock, MISSING_POSITION } from './write-authored-content.ts'
@@ -22,13 +22,13 @@ import { addAsked } from './write-layout-sidecar.ts'
 import { type Asked, pairEscapes } from './write-pairs.ts'
 import {
   acceptReadback, addPlanned, alignRecoveredTables, authoredGroupReadsBack,
-  finishRecoveredRows, noteReason, planReason, plannedCrLoss, sourceSlots, planWrite, readsBack,
+  finishRecoveredRows, groupEqual, noteReason, onlyAtomAttributeLosses, planReason, plannedCrLoss, sourceSlots, planWrite, readsBack,
   readsBackLazily, repairableNodes, type RepairTarget, restoreEscapes, retryRecordedRows, settledPlan,
 } from './write-plan-readback.ts'
 import type { Plan } from './write-plan.ts'
 import { dropPrunedEscapes } from './write-prune-rounds.ts'
 import { bracedNameEscapes, inHyphenRun } from './write-prune-scan.ts'
-import { deferredKindRescue, dropKindRescue, finishSettledLint, repairGroupStageB } from './write-repair-stageb.ts'
+import { deferredPlainFallback, dropPlainFallback, finishSettledLint, repairGroupStageB } from './write-repair-stageb.ts'
 import { groupNodes, refuseRepair, repairBudget, resetLines } from './write-repair-state.ts'
 import {
   lose, type LossMark, markLosses, recordedRaw, type ReadbackWriter, type RepairChoices, type RepairWriter,
@@ -222,7 +222,7 @@ export function clearGroupChoices(w: GroupChoices): void {
   if (w.attempts.size > 0) w.attempts.clear()
 }
 
-interface EarlyState {
+export interface EarlyState {
   losses: LossMark
   blankFirst: boolean
   parsed: DocumentNode | null
@@ -285,7 +285,7 @@ export function writeGroup(w: Writer, run: WriterRun, document: DocumentNode, fr
   if (w.losses.entries.length > mark.entries && !plannedCrLoss(w, mark, run.stats.planned > planned)) {
     settleGroup(w, document.children.slice(from, end), first, mark, references.length > 0, end)
   }
-  dropKindRescue(w)
+  dropPlainFallback(w)
   if (w.losses.entries.length > mark.entries) {
     spellJoinedSigns(w, document, document.children.slice(from, end), first && !w.blankFirst, end, mark)
   }
@@ -299,7 +299,7 @@ export function writeGroup(w: Writer, run: WriterRun, document: DocumentNode, fr
   return end
 }
 
-/** C2-W-133: charge every post-repair parse once, including a deferred kind rescue. */
+/** C2-W-133: charge every post-repair parse once, including a deferred plain fallback. */
 function settleGroup(w: Writer, group: DocumentNode['children'], first: boolean, mark: LossMark, references: boolean, end: number): void {
   const size = w.lines.reduce((total, line) => total + line.length + 1, 0)
   const budget = repairBudget(w, size)
@@ -309,12 +309,16 @@ function settleGroup(w: Writer, group: DocumentNode['children'], first: boolean,
   const lines = w.lines
   w.work.recoveryLimit = start + budget - w.work.spent
   try {
+    let verified = false
     if (w.facts !== null || w.authored !== null) {
-      const verified = settleLosses(w, group, first && !w.blankFirst, mark, references, end)
-      if (!verified && !exhausted(w) && deferredKindRescue(w, group, first)) acceptReadback(w, group, mark)
+      verified = settleLosses(w, group, first && !w.blankFirst, mark, references, end)
+      if (!verified && !exhausted(w) && deferredPlainFallback(w, group, first)) {
+        acceptReadback(w, group, mark)
+        verified = true
+      }
     }
-    if (!exhausted(w) && w.losses.entries.length > mark.entries) {
-      restoreAttributeQuote(w, group, first && !w.blankFirst, mark)
+    if (!verified && !exhausted(w) && w.losses.entries.length > mark.entries) {
+      restoreAttributeQuote(w, group, first && !w.blankFirst, mark, end)
     }
   } catch (error) {
     if (!(error instanceof RecoveryLimit)) throw error
@@ -326,44 +330,55 @@ function settleGroup(w: Writer, group: DocumentNode['children'], first: boolean,
   }
 }
 
-/** A quoted attribute shape can swallow a text quote until that quote itself is escaped. */
-function restoreAttributeQuote(w: Writer, group: readonly Node[], first: boolean, mark: LossMark): void {
-  const replaced: [TextNode, number[] | undefined][] = []
-  const lost = new Set(w.losses.nodes.slice(mark.entries))
-  for (const leaf of affectedLeaves(group, lost)) {
-    if (leaf.type !== 'paragraph') continue
-    for (let at = 0; at + 1 < leaf.children.length; at++) {
-      const text = attributeQuoteText(leaf.children, at)
-      if (text === null) continue
-      const previous = w.escapes.get(text)
-      const brace = text.value.length - 1
-      w.escapes.set(text, [...(previous ?? []).filter((offset) => offset !== brace && offset !== brace - 1), brace - 1]
-        .sort((a, b) => a - b))
-      replaced.push([text, previous])
-    }
-  }
+/** A quoted attribute shape can swallow a text quote until that quote itself is escaped, which no parse asks for. */
+function restoreAttributeQuote(w: Writer, group: readonly Node[], first: boolean, mark: LossMark, end: number): void {
+  if (w.losses.entries.slice(mark.entries).some((entry) => entry.code === 'writer-refused')) return
+  const replaced = attributeQuoteTexts(group).map((text): [TextNode, number[] | undefined] => [text, w.escapes.get(text)])
   if (replaced.length === 0) return
-  const quoteTexts = new Set(replaced.map(([text]) => text))
-  if (w.losses.entries.slice(mark.entries).some((entry, index) => entry.code !== 'field-unspellable' ||
-    w.losses.steps?.get(entry) !== '/value' || !quoteTexts.has(w.losses.nodes[mark.entries + index] as TextNode))) {
-    restoreEscapes(w, replaced)
-    return
+  // A lost attribute can hide the lost quote it belongs to, so the last parse decides.
+  if (onlyAtomAttributeLosses(w, mark.entries) && w.parsed !== null && groupEqual(w, group, w.parsed.children)) return
+  for (const [text, previous] of replaced) {
+    const brace = text.value.length - 1
+    w.escapes.set(text, [...(previous ?? []).filter((offset) => offset !== brace && offset !== brace - 1), brace - 1]
+      .sort((a, b) => a - b))
   }
   const lines = w.lines
   resetLines(w)
   writeBlocks(w, group, '', 0, false)
-  if (readsBack(w, group, first)) acceptReadback(w, group, mark)
-  else {
+  if (readsBack(w, group, first)) {
+    acceptReadback(w, group, mark)
+    // With a loss left, `finishSettledLint` follows.
+    if (w.losses.entries.length === mark.entries) lintVerified(w, group, first, end)
+  } else {
     restoreEscapes(w, replaced)
     w.lines = lines
   }
 }
 
-/** The text before a smart quote swallowed by a quoted attribute shape, if present. */
-function attributeQuoteText(children: ParagraphNode['children'], at: number): TextNode | null {
-  const [text, quote] = children.slice(at, at + 2)
-  return text?.type === 'text' && ATTRIBUTE_QUOTE_TEXT.test(text.value) &&
-    quote?.type === 'smart_punctuation' && quote.kind === 'left_double_quote' && quote.source === DOUBLE_QUOTE ? text : null
+/** The lint of a spelling that reads back, which stays where the budget ends in the lint. */
+function lintVerified(w: Writer, group: readonly Node[], first: boolean, end: number): void {
+  const { lines } = w
+  try {
+    finishWriterLint(w, group, first, end)
+  } catch (error) {
+    if (!(error instanceof RecoveryLimit)) throw error
+    w.lines = lines
+    if (group[0] !== undefined) refuseRepair(w, group[0])
+  }
+}
+
+/** The texts before a smart quote that a quoted attribute shape can swallow, in every slot of the group. */
+function attributeQuoteTexts(group: readonly Node[]): TextNode[] {
+  const found: TextNode[] = []
+  const add = (children: readonly Node[]): void => {
+    for (const [at, text] of children.entries()) {
+      const quote = children[at + 1]
+      if (text.type === 'text' && quote?.type === 'smart_punctuation' && quote.kind === 'left_double_quote' &&
+        quote.source === DOUBLE_QUOTE && ATTRIBUTE_QUOTE_TEXT.test(text.value)) found.push(text)
+    }
+  }
+  for (const node of groupNodes(group)) forEachSlot(node, add)
+  return found
 }
 
 /**
@@ -389,11 +404,6 @@ function settleLosses(w: Writer, group: DocumentNode['children'], first: boolean
   const leaves = affectedLeaves(group, lost)
   // Missing inline positions still allow a verified group trial. A known terminal CR has no spelling (C2-W-016).
   if (!leaves.some((leaf) => isAuthoredBlock(leaf) || authoredContent(w.authored, leaf) !== null)) return false
-  // C2-W-088, CC-3478 to CC-3482: only a leaf block takes precedence over a successful kind rescue.
-  if (!leaves.some(isAuthoredBlock) && deferredKindRescue(w, group, first, true)) {
-    acceptReadback(w, group, mark)
-    return true
-  }
   // The other blocks keep the spelling of the procedure, whose references are written from the tree.
   for (const node of verbatimReferences(w, group)) w.treeReferences.add(node)
   const { facts, wrapPoints, wrapStarts, escapes } = w
@@ -409,7 +419,7 @@ function settleLosses(w: Writer, group: DocumentNode['children'], first: boolean
       authoredReadsBack(w, group, first, rest, tested, false)) {
       restoreRecoveredReferences(w, group, first)
       const lint = () => finishWriterLint(w, group, first, end)
-      finishRecoveredRows(w, group, first, facts === null ? escapes : null, lint)
+      finishRecoveredRows(w, group, first, facts === null ? escapes : null, tested.content, lint)
       acceptReadback(w, group, mark)
       return true
     }

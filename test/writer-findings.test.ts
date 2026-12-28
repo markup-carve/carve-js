@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { decodeTree, format, formatWithDiagnostics, parse, treesEqual, writeWithDiagnostics } from '../src/index.ts'
 import { checkWriter } from './support/writer-checks.ts'
+import { writtenAs } from './support/written-as.ts'
 
 const comment = { type: 'comment', form: 'line', value: 'x \t ' }
 const cell = { type: 'table_cell', header: false, children: [{ type: 'cell_paragraph', children: [{ type: 'text', value: 'a' }] }] }
@@ -150,7 +151,7 @@ describe('braced comments', () => {
     // Proptest seed 1794696020: the escape rounds and the authored fallback now spell the opener alike (C2-W-003).
     const s = String.fromCharCode(92)
     const once = format(`> /{=${s}\`{//\`{%\n>%}`)
-    expect(once).toBe(`> /${s}{=${s}\`${s}{${s}//${s}\`{%\n> > %}\n`)
+    expect(once).toEqual(writtenAs(`> /${s}{=${s}\`${s}{${s}//${s}\`{%\n> > %}\n`))
     expect(format(once)).toBe(once)
   })
 

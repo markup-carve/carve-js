@@ -60,10 +60,16 @@ function formsIn(text: string): Map<string, Node[]> {
  * A pipe that took a backslash can stand where a cell keeps that backslash, as in a comment, so there the values count too.
  */
 function intactForms(node: InlineExtensionNode, form: string, read: readonly Node[], alone: SourceForms): number {
-  const core = alone.read(node)
-  if (core === undefined) return read.length
+  const alike = alone.read(node)
+  if (alike === undefined) return read.length
+  const core = contentOf(alike)
   const escaped = form.startsWith(CELL_FORM) && form.includes(ESCAPED_PIPE)
-  return read.filter((other) => escaped ? treesEqual(core, other) : sameStructure([core], [other])).length
+  return read.map(contentOf).filter((other) => escaped ? treesEqual(core, other) : sameStructure([core], [other])).length
+}
+
+/** `node` without its common fields: the ones that source can spell are in the form. */
+function contentOf(node: Node): Node {
+  return node.type === 'inline_extension' ? { type: node.type, name: node.name, children: node.children } : node
 }
 
 interface FormPlace {

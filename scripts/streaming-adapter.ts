@@ -18,7 +18,8 @@ import { spoiler } from '../extensions/blocks/spoiler.ts'
 import { details } from '../extensions/blocks/details.ts'
 import { colorSwatchExtension, colorSwatchRenderer } from '../extensions/inline/color-swatch.ts'
 import { citations } from '../src/extensions/citations.ts'
-import { termExtension, termRenderer } from '../src/extensions/glossary.ts'
+import { glossary, termExtension } from '../src/extensions/glossary.ts'
+import { index, indexTermExtension } from '../src/extensions/index-terms.ts'
 import { wikilinks } from '../extensions/inline/wikilinks.ts'
 
 type Plan = number[] | { kind: 'text', lengths: number[] }
@@ -36,25 +37,30 @@ const hash = (value: string): string => `sha256:${createHash('sha256').update(va
 const citationStandard = citations()
 const bundles = [imgFence(), mermaid(), codeGroup(), listTable(), mathBlock(), chart(), spoiler(), details(), wikilinks()]
 const standardRenderers = { ...Object.assign({}, ...bundles.map(bundle => bundle.renderers)),
-  'carve.term': termRenderer, 'carve.colorSwatch': colorSwatchRenderer, ...citationStandard.renderers } as Record<string, unknown>
+  ...glossary().renderers, ...index().renderers, 'carve.colorSwatch': colorSwatchRenderer,
+  ...citationStandard.renderers } as Record<string, unknown>
+
+/** The extensions each name of a request selects, in the order they are registered. */
+const NAMED_EXTENSIONS: readonly (readonly [string, NonNullable<StreamingOptions['extensions']>])[] = [
+  ['carve.tabs', tabsExtensions],
+  ['carve.wiki', [wikiExtension]],
+  ['carve.cite', citationStandard.extensions],
+  ['carve.term', [termExtension]],
+  ['carve.indexTerm', [indexTermExtension]],
+  ['carve.imgFence.img', imgFenceExtensions],
+  ['carve.fencedRender.mermaid', mermaid().extensions],
+  ['carve.codeGroup', codeGroup().extensions],
+  ['carve.listTable', listTable().extensions],
+  ['carve.mathBlock', mathBlock().extensions],
+  ['carve.fencedRender.chart', chart().extensions],
+  ['carve.details', [detailsExtension]],
+  ['carve.spoiler', [spoilerExtension]],
+  ['carve.spoilerBlock', [spoilerBlockExtension]],
+  ['carve.colorSwatch', [colorSwatchExtension]],
+]
 
 function namedExtensions(names: readonly string[]): StreamingOptions['extensions'] {
-  return [
-    ...(names.includes('carve.tabs') ? tabsExtensions : []),
-    ...(names.includes('carve.wiki') ? [wikiExtension] : []),
-    ...(names.includes('carve.cite') ? citationStandard.extensions : []),
-    ...(names.includes('carve.term') ? [termExtension] : []),
-    ...(names.includes('carve.imgFence.img') ? imgFenceExtensions : []),
-    ...(names.includes('carve.fencedRender.mermaid') ? mermaid().extensions : []),
-    ...(names.includes('carve.codeGroup') ? codeGroup().extensions : []),
-    ...(names.includes('carve.listTable') ? listTable().extensions : []),
-    ...(names.includes('carve.mathBlock') ? mathBlock().extensions : []),
-    ...(names.includes('carve.fencedRender.chart') ? chart().extensions : []),
-    ...(names.includes('carve.details') ? [detailsExtension] : []),
-    ...(names.includes('carve.spoiler') ? [spoilerExtension] : []),
-    ...(names.includes('carve.spoilerBlock') ? [spoilerBlockExtension] : []),
-    ...(names.includes('carve.colorSwatch') ? [colorSwatchExtension] : []),
-  ]
+  return NAMED_EXTENSIONS.flatMap(([name, extensions]) => names.includes(name) ? extensions : [])
 }
 
 function rendererValues(values: Record<string, unknown>): StreamingOptions['renderers'] {

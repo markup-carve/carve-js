@@ -423,7 +423,7 @@ export function renderDocument(
     usedIds: Object.keys(settings.renderers).length === 0 
       ? { ids: new Set(), prefixes: new Set(), generated: new Set(), log: [] } : authoredIds(document),
     noteRefs: new ReferenceLog(),
-    renderInlineExtension: (node) => resumeContent(r, callRenderer(r, node)), failedExtension: null,
+    renderInlineExtension: (node) => resumeContent(r, callRenderer(r, node)), failedExtension: null, coreExtension: null,
     extensions: new RenderedExtensions(), blockWriter: contentBlocks,
   }
   if (settings.roundtrip) reportExpanded(r, document)

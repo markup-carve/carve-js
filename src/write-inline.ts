@@ -11,23 +11,27 @@ import {
   type InlineParent, isBreak,
   type MentionNode, type Node, type NodeOfType,
   type RubyNode, type TextNode,
-  writtenInlines
+  writtenInlines,
+  withContent
 } from './ast.ts'
 import { snippetUseSpelling } from './snippets.ts'
 import { isAsciiPunctuation, isWordCharacter } from './unicode.ts'
-import { braceBlock, withSpelledValues } from './write-attributes.ts'
+import { braceBlock } from './write-attributes.ts'
 import { parseChunk } from './write-check.ts'
 import { cellPipes, cellValue, commentValue } from './write-cell-values.ts'
-import { codeSpan } from './write-code-span.ts'
-import { isCanonicalInline, ownsExtension, sameHostFields } from './write-extension-source.ts'
+import { codeSpan, codeValue, joinBlankLines, joinsNextCode } from './write-code-span.ts'
+import { isCanonicalInline, ownsExtension } from './write-extension-source.ts'
 import { imageNode } from './write-inline-image.ts'
+import { BARE_CARETS } from './write-switches.ts'
+import { NO_HOSTS } from './write-writable.ts'
 import { containsCaretLabel, scanTextNoteClosers } from './write-check-openers.ts'
 import { escapeLeadingCaret, labelText, linkNode } from './write-inline-links.ts'
 import { setBracedForm, setEscapes } from './write-link-spellings.ts'
 import { caretStaysBare, startsWithCaret } from './write-pending-note.ts'
-import { braced, bracedPair, lastBeforeComments, loseAtomAttributes, NO_HOSTS, paired } from './write-inline-pairing.ts'
+import { behindComment, braced, bracedPair, lastBeforeComments, loseAtomAttributes, paired } from './write-inline-pairing.ts'
 import { textNode } from './write-inline-text.ts'
-import { withoutLineEnds } from './write-leaf-end.ts'
+import { omittedPair } from './write-pairs.ts'
+import { breakFlags, withoutLineEnds } from './write-leaf-end.ts'
 import { BEHIND_OPENER, lose, loseToFallback, trimEnd, type Edge, type RepairWriter, type Writer } from './write-state.ts'
 
 
@@ -212,9 +216,7 @@ function readsAsCore(w: Writer, node: InlineExtensionNode, form: string): boolea
 /** C2-X-049: whether no registered matcher takes `form` with the attribute block of `node`. */
 function staysCore(w: Writer, node: InlineExtensionNode, form: string): boolean {
   const read = soleInline(w, `${form}${braceBlock(node)}\n`)
-  return read?.type === 'inline_extension' && read.name === node.source?.name &&
-    // C2-W-050: a value with a line feed reads back with the spaces it is written with.
-    sameHostFields((w.lineFeedValues ? withSpelledValues(node) : undefined) ?? node, read)
+  return read?.type === 'inline_extension' && read.name === node.source?.name
 }
 
 function soleInline(w: Writer, source: string): Node | undefined {
@@ -262,7 +264,7 @@ const WRITERS: InlineWriters = {
   inline_footnote: (w, node, flags) => `^[${writeEnclosed(w, node.children, flags | IN_NOTE)}]`,
   inline_extension: inlineExtension,
   footnote_ref: (_w, node) => `[^${labelText(node.key)}]`,
-  code: (w, node, flags) => spanValue(w, node, node.value, flags),
+  code: (w, node, flags) => spanValue(w, node, codeValue(w, node), flags),
   literal_inline: (w, node, flags) => `!${spanValue(w, node, node.value, flags)}`,
   math: (w, node, flags) => `${node.display ? '$$' : '$'}${spanValue(w, node, node.value, flags)}`,
   raw_inline: (w, node, flags) => `${spanValue(w, node, node.value, flags)}{=${node.format}}`,
@@ -292,6 +294,8 @@ function writeOwn<T extends keyof NodeOfType>(w: Writer, type: T, node: NodeOfTy
 export function writeInline(w: Writer, node: Node, flags: number): string {
   const out = writeOwn(w, node.type, node, flags & ~AT_PAIRED_END)
   if (out === null) return childrenOnly(w, node, flags)
+  // C2-W-117: the attributes of a pair that is left out would be read at the node before it.
+  if (out === '' && omittedPair(node)) return out
   // C2-I-036, C2-W-117: an atom that hosts no attribute block leaves its attributes out.
   if (node.type === 'small_caps' || node.type === 'ruby') return out
   // C2-X-049: the loss of an extension covers its attributes, which the fallback of a refused source does not take.
@@ -312,12 +316,6 @@ function partEnd(w: RepairWriter, nodes: readonly Node[], at: number): number {
   return joinsNextCode(nodes, at) ? codeRunEnd(w, nodes, at) : at + 1
 }
 
-/** C2-W-112: the code span `nodes[at]` has the code span behind it glued to it, with no attribute block between. */
-export function joinsNextCode(nodes: readonly Node[], at: number): boolean {
-  const node = nodes[at]!
-  return node.type === 'code' && braceBlock(node) === '' && nodes[at + 1]?.type === 'code'
-}
-
 /** The written form of the part `nodes[at..end)`. */
 function writePart(w: Writer, nodes: readonly Node[], at: number, end: number, flags: number): string {
   const node = nodes[at]!
@@ -325,7 +323,7 @@ function writePart(w: Writer, nodes: readonly Node[], at: number, end: number, f
   if (ended !== null) return ended
   // C2-W-117, C2-W-124: two line endings make a blank line, so each soft break behind a break is lost.
   if (node.type === 'soft_break' && isBreak(nodes[at - 1])) lose(w, node, null)
-  const part = end > at + 1 ? codeRun(nodes, at, end) : writeInline(w, node, flags)
+  const part = end > at + 1 ? codeRun(w, nodes, at, end) : writeInline(w, node, flags)
   // C2-W-022: no space or tab of text stands at the end of a line. Before the backslash of a hard break it is text.
   if (nodes[at + 1]?.type === 'soft_break' && node.type === 'text') return trimEnd(part)
   return endsWithFold(node) && startsWithBreak(w, nodes, at + 1) ? trimEnd(part) : part
@@ -433,8 +431,7 @@ function followingCode(w: Writer, nodes: readonly Node[], at: number, edge: Edge
 function firstCode(w: Writer, nodes: readonly Node[], start: number, pastComments: boolean): number {
   for (let at = start; at < nodes.length; at++) {
     const node = nodes[at]!
-    if (pastComments && node.type === 'comment' && node.form === 'braced') continue
-    const value = node.type === 'text' ? node.value : atomSource(node)
+    const value = pastComments ? behindComment(node) ?? atomSource(node) : atomSource(node)
     if (value === '') continue
     if (value !== undefined) return value.codePointAt(0)!
     const inside = unmarkedContent(w, node)
@@ -445,7 +442,7 @@ function firstCode(w: Writer, nodes: readonly Node[], start: number, pastComment
 }
 
 function atomSource(node: Node): string | undefined {
-  return node.type === 'abbreviation' ? node.key : node.type === 'citation_group' ? node.raw : undefined
+  return node.type === 'text' ? node.value : node.type === 'abbreviation' ? node.key : node.type === 'citation_group' ? node.raw : undefined
 }
 
 /** The nodes written in the place of `node`, where it has no marks of its own. */
@@ -460,7 +457,10 @@ const UNMARKED: ReadonlySet<string> = new Set(['small_caps', 'ruby', 'inline_ext
 
 /** The character that `part`, the source of `node`, puts before the next delimiter: a braced comment leaves `before` (C2-I-026). */
 function visibleLast(node: Node, part: string, last: number, before: number): number {
-  if (part === '' || (node.type === 'comment' && node.form === 'braced')) return before
+  const behind = behindComment(node)
+  if (part === '' || behind === '') return before
+  // A comment inside the value can stand last.
+  if (behind !== undefined) return [...behind.slice(-2)].pop()?.codePointAt(0) ?? before
   return last === BRACE_CLOSE && UNMARKED.has(node.type) ? lastBeforeComments(part, before) : last
 }
 
@@ -576,6 +576,7 @@ function endsCellComment(nodes: readonly Node[], at: number): boolean {
 function inlinePart(w: Writer, nodes: readonly Node[], at: number, end: number, flags: number,
   last: number, visible: number, lineStart: boolean, edge: Edge | null): string {
   if ((flags & IN_CELL) !== 0 && endsCellComment(nodes, at)) return ' '
+  flags = breakFlags(nodes, at, flags)
   const first = (flags & HELD_BREAKS) !== 0 ? null : lineStartBreak(nodes[at]!, lineStart)
   const spaced = nodes[at]?.type === 'hard_break' && (flags & (BARE_BREAKS | HELD_BREAKS)) === BARE_BREAKS
     && (last === SPACE || last === TAB)
@@ -593,9 +594,13 @@ function fragmentStart(out: string): string {
   return joined.endsWith('\n') ? joined : `${joined}\n`
 }
 
-/** The same for a wrap inside a text node: in a cell its line break follows the line ending of a hard break. */
-function afterLineEnd(part: string, flags: number, last: number): string {
-  return (flags & IN_CELL) !== 0 && last === 10 && part.charCodeAt(0) === 10 ? part.slice(1) : part
+/**
+ * The same for a wrap inside a text node: in a cell its line break follows the line ending of a hard break. Two soft
+ * breaks are lost each, so each is written as its own space (C2-W-067).
+ */
+function afterLineEnd(part: string, flags: number, last: number, nodes: readonly Node[], at: number): string {
+  if ((flags & IN_CELL) === 0 || last !== 10 || part.charCodeAt(0) !== 10) return part
+  return nodes[at]?.type === 'soft_break' && nodes[at - 1]?.type === 'soft_break' ? part : part.slice(1)
 }
 
 /** Add spacing only after the preceding text is complete, without slicing the accumulated output. */
@@ -617,7 +622,14 @@ function partLast(node: Node, part: string): number {
 
 /** A pending note affects only labels in this inline sequence. Most sequences have no caret label. */
 function prepareCaretLabels(w: Writer, nodes: readonly Node[]): void {
-  if (w.bareCarets && nodes.length > 1 && nodes.some(containsCaretLabel)) scanTextNoteClosers(w, nodes, null, false)
+  if (nodes.length < 2 || !nodes.some(containsCaretLabel)) return
+  if (!w.switches.bareCarets) w.switches.note(BARE_CARETS)
+  else if (!w.switches.tests(BARE_CARETS)) scanTextNoteClosers(w, nodes, null, false)
+  else {
+    const before = [...w.caseEightLinks]
+    scanTextNoteClosers(w, nodes, null, false)
+    if (before.length !== w.caseEightLinks.size || before.some((link) => !w.caseEightLinks.has(link))) w.switches.note(BARE_CARETS)
+  }
 }
 
 /** The source of the content of a pair or a bracket. */
@@ -649,6 +661,8 @@ export function writeInlines(w: Writer, nodes: readonly Node[], flags: number): 
       prefix = ' '
       last = visible = SPACE
     }
+    // The place in the line stays a line start: a block opener behind the blanks is one too.
+    if (w.lineBlanks.size > 0) out += w.lineBlanks.get(node) ?? ''
     // C2-L-021: a fragment of a continuation row starts at this node; the joining space is the line break.
     if ((flags & IN_CELL) !== 0 && w.wrapStarts?.has(node) === true) {
       prefix += '\n'
@@ -657,7 +671,7 @@ export function writeInlines(w: Writer, nodes: readonly Node[], flags: number): 
     }
     const end = partEnd(w, nodes, at)
     const trailing = placeEscapes(w, nodes, at, end, flags, afterImageMark(last, out), edge)
-    const part = afterLineEnd(inlinePart(w, nodes, at, end, flags, last, visible, lineStart, edge), flags, last)
+    const part = afterLineEnd(inlinePart(w, nodes, at, end, flags, last, visible, lineStart, edge), flags, last, nodes, at)
     if (pending !== undefined) out += finishBackslash(w, pending, part)
     if (prefix !== '') out = appendPrefix(out, prefix)
     pending = trailing
@@ -716,12 +730,6 @@ export function withSpelledEnd(nodes: readonly Node[], flags: number): readonly 
   return tail === 0 ? nodes : [...nodes.slice(0, -tail), UNSPELLED_SPACE]
 }
 
-/** `node` with `children` in place of its own, or `node` itself where they are the same nodes. */
-export function withContent(node: Node, children: Node[]): Node {
-  const own = childNodes(node)
-  return children.length === own.length && children.every((child, at) => child === own[at]) ? node : { ...node, children } as Node
-}
-
 /** Adds the U+00A0 of a line end to `read`: it joins the text before it. */
 function pushSpelledSpace(read: Node[]): void {
   const before = read.at(-1)
@@ -775,14 +783,15 @@ function codeRunEnd(w: RepairWriter, nodes: readonly Node[], from: number): numb
 }
 
 /** C2-W-112: code spans with nothing between them have no spelling, so their content is written as one span. */
-function codeRun(nodes: readonly Node[], from: number, end: number): string {
+function codeRun(w: RepairWriter, nodes: readonly Node[], from: number, end: number): string {
   let value = ''
   for (let at = from; at < end; at++) {
     const node = nodes[at]
-    if (node?.type === 'code') value += node.value
+    // The spans behind the first are reported as a whole.
+    if (node?.type === 'code') value += at === from ? codeValue(w, node) : node.value
   }
   // Only the last span of the run can have an attribute block, which then stands behind the run.
-  return codeSpan(value) + braceBlock(nodes[end - 1]!)
+  return codeSpan(joinBlankLines(value)) + braceBlock(nodes[end - 1]!)
 }
 
 // Keep the narrow helper import used by existing writer tests.

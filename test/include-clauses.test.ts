@@ -85,6 +85,7 @@ describe('2. the option, the resolver interface and the path without a resolver'
     expect(() => parse('x', { includes: { resolver: 1 } as never })).toThrow('resolver is not a function')
     expect(() => parse('x', { includes: { resolver: () => ({ error: 'not-found' }), depth: 17 } })).toThrow('may be lowered and not raised')
     expect(() => parse('x', { includes: { resolver: () => ({ error: 'not-found' }), bytes: 8388609 } })).toThrow('may be lowered')
+    expect(() => parse('x', { includes: { resolver: () => ({ error: 'not-found' }), count: 1001 } })).toThrow('count may be lowered')
     expect(() => parse('x', { includes: { resolver: () => ({ error: 'not-found' }), root: '/' } as never })).toThrow('unknown field root')
     expect(render('{{ a }}', { includes: () => ({ text: 'A\n', id: 'a' }) })).toBe('<p>A</p>')
   })

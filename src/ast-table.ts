@@ -120,9 +120,15 @@ function cellAttributes(ctx: TreeContext, node: BlockNode): Attributes | null {
   return attributes
 }
 
+/** C2-I-098: a cell is inline flow like any other leaf. */
+function withTerms(ctx: TreeContext, nodes: Inline[]): Inline[] {
+  if (ctx.abbreviations.size > 0) applyAbbreviations(ctx, nodes)
+  return nodes
+}
+
 /** C2-B-184: each fragment of a cell is an inline content of its own. */
 function fragmentInlines(ctx: TreeContext, spans: number[], flow: number): Inline[] {
-  if (spans.length <= 2) return leafInlines(ctx, spans, flow)
+  if (spans.length <= 2) return withTerms(ctx, leafInlines(ctx, spans, flow))
   ctx.resolvable = false
   const children: Inline[] = []
   let joined = false
@@ -132,9 +138,10 @@ function fragmentInlines(ctx: TreeContext, spans: number[], flow: number): Inlin
   for (let at = 0; at < spans.length; at += 2) {
     // An empty fragment adds nothing.
     if (spans[at] === spans[at + 1]) continue
-    const nodes = ordered
+    // C2-A-158: a term is matched before the join, which takes the place of the text at the edge of a fragment.
+    const nodes = withTerms(ctx, ordered
       ? contentNodes(ctx, spans, at, at + 2, true, flow)
-      : contentNodes(ctx, [spans[at]!, spans[at + 1]!], 0, 2, true, flow)
+      : contentNodes(ctx, [spans[at]!, spans[at + 1]!], 0, 2, true, flow))
     if (joined) joinFragment(ctx, children, nodes, spans[at]!)
     else for (const child of nodes) children.push(child)
     joined = true
@@ -153,8 +160,6 @@ function cellNode(ctx: TreeContext, node: BlockNode, rowEnd: number): TableCellN
   const joined = spans.length > 2 || (spans.length === 2 && spans[1]! > node.end) || node.start >= rowEnd
   const flow = joined ? FLOW_CELL | FLOW_UNPLACED : FLOW_CELL
   const children = fragmentInlines(ctx, spans, flow)
-  // C2-I-098: a cell is inline flow like any other leaf. A term holds no space, so none matches across a join.
-  if (ctx.abbreviations.size > 0) applyAbbreviations(ctx, children)
   const paragraph: CellParagraphNode = noteLeaf(ctx, { type: 'cell_paragraph', children })
   const cell: TableCellNode = { type: 'table_cell', header: (node.flags & FLAG_HEADER) !== 0, children: [paragraph] }
   if (node.facts > 1) cell.colspan = node.facts

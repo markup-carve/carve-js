@@ -290,8 +290,10 @@ The same `document` to `tree` change applies to `parseWithLayout`, `importDocume
 | `parseWithDiagnostics` | as `parse` | `{ tree, diagnostics, suppressedDiagnostics }` | `CarveOptionError` |
 | `parseWithLayout` | as `parse` | the same and `layout`, the source-layout sidecar; the tree is the `parse` tree for the same options, so `positions: false` drops `pos` | `CarveOptionError` |
 | `render` | source or a tree, `RenderOptions` | HTML; a supplied tree is validated and resolved on a copy, never in place | `CarveOptionError`, `CarveInputError`, `CarveRenderError`, `CarveTreeError` |
+| `renderView` | as `render` | the resolved view before document transforms and HTML ([Named snippets](#named-snippets)) | `CarveOptionError`, `CarveInputError`, `CarveTreeError` |
+| `renderWithDocumentTransforms` | source or a tree, a list of `NamedDocumentTransform`, `RenderOptions` | as `renderWithDiagnostics` | as `renderWithDiagnostics` |
 | `renderDiff` | two trees, `RenderOptions` without `includes`, which only parse reads | readable HTML with `ins` and `del` for changes | as `render` |
-| `renderWithDiagnostics` | as `render` | `{ html, diagnostics, suppressedDiagnostics }` | as `render` |
+| `renderWithDiagnostics` | as `render` | `{ html, diagnostics, suppressedDiagnostics }`; under `strictLosses` a loss gives an empty `html` and entries of severity `error` | `CarveOptionError`, `CarveInputError`, `CarveTreeError` |
 | `createEditorSession` | source, `ParseOptions` | a revisioned UTF-16 editor session | `CarveOptionError` (also for `positions: false`), `EditorChangeError` for invalid edits |
 | `createStreamingSession` (staged) | fixed parse and render options | an append-only session with `append`, `snapshot` and `finish` | `CarveOptionError` after finish |
 | `createIncrementalLintSession` | `LintOptions` | a lint session for one document with `analyze` and `reset` | `CarveOptionError` |
@@ -302,9 +304,9 @@ The same `document` to `tree` change applies to `parseWithLayout`, `importDocume
 | `lint` | source, `{ rules, platforms, upgrade, includes, extensions, headingIds }` | diagnostics | `CarveOptionError` |
 | `lintWithDiagnostics` | as `lint` | `{ diagnostics, suppressedDiagnostics }` | `CarveOptionError` |
 | `prepareLint` | source, lint options | a handle with the resolved `document`, parse `diagnostics` and `suppressedDiagnostics` | `CarveOptionError` |
-| `fix` | source, `{ rules, platforms, extensions }` | `{ output, applied }`, as `carve lint --fix` writes it ([Lint fixes](#lint-fixes)) | `CarveOptionError` |
+| `fix` | source, `{ rules, platforms, upgrade, extensions, headingIds }` | `{ output, applied }`, as `carve lint --fix` writes it ([Lint fixes](#lint-fixes)) | `CarveOptionError` |
 | `fixEdits` | source, a diagnostic of `lint` | the edits that fix that finding, or null | `CarveOptionError` |
-| `importDocument` | HTML or BBCode as text or UTF-8 bytes, `{ from: 'html' \| 'bbcode', strictLosses, allowLosses, maxLosses }`; HTML also `rawHtml`, `labels`, `adapter`, `listTable`, [`alignmentClasses`](import.md) (default `{}`), `maxNodes`, `maxDepth` | `{ tree, source, diagnostics }` | `CarveOptionError`, `ImportInputError`, `ImportLimitError` |
+| `importDocument` | HTML or BBCode as text or UTF-8 bytes, `{ from: 'html' \| 'bbcode', strictLosses, allowLosses, maxLosses }`; HTML also `rawHtml`, `labels`, `adapter`, `listTable`, [`alignmentClasses`](import.md) (default `{}`), `maxNodes`, `maxDepth` | `{ tree, source, diagnostics }` | `CarveOptionError`, `ImportInputError`, `ImportLimitError`; `CarveRenderError` under `strictLosses` |
 | `includeDependencies` | a tree, `{ ranges }` | its include dependencies; with `ranges`, each directive's byte range | `CarveOptionError`, `CarveTreeError` |
 | `includeRegion` | file text, a region name, `{ code }` | `{ ok, text, start, end }` or `{ ok: false, reason }` | `CarveOptionError` |
 | `positionOf` | source, a UTF-8 byte offset | `{ line, column }` as the command line counts them (C2-T-041) | `CarveOptionError` |
@@ -313,6 +315,10 @@ The same `document` to `tree` change applies to `parseWithLayout`, `importDocume
 | `mergeTree` | base, ours, theirs, `{ extensions }` | a merged tree or typed conflicts | `CarveTreeError`, `CarveMergeError` |
 | `treesEqual` | two trees or nodes | whether they are the same document (C2-A-161) | |
 | `applyPatch` | a tree, a patch, `{ fingerprint, extensions }` | the patched tree | `CarveOptionError`, `CarveTreeError`, `CarvePatchError` |
+| `createReversibleTreePatch` | two trees, `{ extensions }` | a version 2 patch with the operations of both directions and the fingerprints of both trees | `CarveOptionError`, `CarveTreeError` |
+| `applyReversibleTreePatch` | a tree, a reversible patch, `'forward'` or `'inverse'`, `{ extensions }` | the patched tree | `CarveOptionError`, `CarveTreeError`, `CarveReversiblePatchError` |
+| `summarizeTreeChanges` | two trees, `{ extensions }` | a list of `TreeChange`, each `added`, `removed`, `moved` or `changed` with its `path` | `CarveOptionError`, `CarveTreeError` |
+| `assessTablePreservation`, `renderWithTablePreservation` | a tree (the second also source), a table target, options | the table report, alone or with the rendered output ([table preservation](table-preservation.md)) | `CarveOptionError`, `CarveTreeError`, `CarvePreservationError`; rendering also `CarveInputError` and, for an export target, `CarveExportError` |
 | `createSourcePatch` | a source snapshot, target tree, `{ extensions }` | ready patch or unresolved diagnostics | `CarveTreeError`, `CarveLayoutError`, `CarveOptionError` |
 | `applySourcePatch` | source and version 2 patch | patched text or bytes | `CarveSourcePatchError` |
 | `formatSourcePatch` | source and formatter options | ready patch or unresolved diagnostics | `CarveOptionError` |
@@ -381,7 +387,7 @@ const headings = prepared.document.children.filter((node) => node.type === 'head
 const diagnostics = lint(prepared)
 ```
 
-`lint` reports at most 100 failed includes, or fewer with a lowered `maxDiagnostics` (C2-T-024).
+`lint` reports at most 100 failed includes, or fewer with a lowered `maxDiagnostics` in the `includes` object (C2-T-024).
 `lintWithDiagnostics(source, options?)` returns the same findings with `suppressedDiagnostics`, the number of failed
 includes past that limit. It is 0 when none was left out, and `carve lint --json` writes it as `suppressed`. `rules`
 takes the ids of lint rules only. A code of the parse channel, such as `include-not-found`, is always reported, and
@@ -499,14 +505,16 @@ derived-text budget (C2-H-096).
 break (`br`), for output such as chat that shows no source line break (C2-H-203). `allowLosses` lists render-loss
 codes the host accepts: they are left out of the diagnostics and never fail a `strictLosses` render (C2-H-204).
 `maxLosses` keeps the first losses, 100 by default, and counts the rest in `suppressedDiagnostics` (C2-H-205).
+`strictLosses` counts every loss that is not allowed, also those `maxLosses` does not keep and failed extension transforms.
 The render option `symbols` maps symbol names to replacement text. It defaults to an empty map. On the CLI, pass the map as JSON with `carve render --symbols`.
 
 The HTML `importDocument` of the root entry and the `importDocument` of `@markup-carve/carve/import` read `allowLosses`, `maxLosses` and `labels` too. Supply the same `labels` map used to render HTML so generated accessible names are recognized during import. `lint` reads `headingIds` so fragment checks use the ids the renderer generates; the CLI flag is `carve lint --heading-ids lower`.
 
 ### Migration notices
 
-Five lint rules report valid 0.2 text only because 0.1 read it differently: `deprecated-indented-line-under-heading`,
-`comment-fence-closer-with-text`, `sigil-after-letter`, `blank-reference-label` and `tight-list-item-with-blank-line`.
+Some lint rules report valid 0.2 text only because 0.1 read it differently: the `deprecated-` rules,
+`blank-reference-label`, `code-span-padding-kept`, `comment-fence-closer-with-text`, `continuation-reading-changed`,
+`sigil-after-letter`, `thematic-break-spelling` and `tight-list-item-with-blank-line`.
 They are off for a 0.2 document. They turn on when the line-1 frontmatter declares Carve 0.1 (`carve: 0.1` or
 `carve-version: 0.1.13`), or when `lint` gets `{ upgrade: true }` (`carve lint --upgrade`). A setting in `rules` wins over
 both (C2-W-156).
@@ -609,6 +617,9 @@ const tree = parse('{{ chapter.crv }}', { includes: { resolver, file: 'main.crv'
 if (includeDependencies(tree)[0]?.file !== 'chapter.crv') throw new Error('no dependency')
 ```
 
+The object also takes lowered limits: `depth` (16), `bytes` (8388608) and `count` (1000), the number of includes one
+expansion tests, refused ones too. Past `bytes` or `count` an include stays unexpanded and reports `include-budget`.
+
 On Node, `fileSystemResolver(root, options)` from `@markup-carve/carve/node` reads files below `root`, as the
 command line does. `root` must be an absolute path: a relative, empty or blank root is refused with
 `CarveOptionError`, so expansion stays off until the host names a root (C2-N-014). `maxFileBytes` makes a larger file `unreadable` (it can lower the 8 MiB cap, not raise it), and
@@ -625,7 +636,7 @@ directive in its including file, where the tree has positions.
 ## Named snippets
 
 A `{$name}: value` definition and its `{{ $name }}` uses (spec `syntax.md`, C2-B-236, C2-I-128) stay in the tree
-that `parse` and `parseTree` give: a use is a `snippet_use` node and the definition a `snippet_definition`, so
+that `parse` gives: a use is a `snippet_use` node and the definition a `snippet_definition`, so
 `format` writes them back as typed. `render` and `renderWithDiagnostics` expand the uses in one pass on their own
 copy of the tree, after includes and before resolution and document transforms; a tree you pass in is not changed. A use with no definition, a cycle, nesting deeper than 16 or more than 100,000 copied nodes is
 written as its source text with a diagnostic. With `roundtrip` on, each expanded use carries `data-carve-snippet` and
@@ -736,15 +747,16 @@ if (result.output !== 'Some {_it_} text.\n' || result.edits?.[0]?.entry !== 'U-0
 ## Lint fixes
 
 `fix(source, options)` applies the fix pass of `carve lint --fix` (see [the CLI guide](cli.md)): each finding of a
-rule in `fixableRules` becomes the one replacement its message names. Every fixable rule is on unless `rules` turns
-it off, and a fix is kept only where its node stands at the finding after the rewrite. `applied` counts the fixes by
-rule id, as a frozen record. Includes are not read: a fix rewrites only the source it is given, so `includes` is refused.
+rule in `fixableRules` becomes the one replacement its message names. A rule fixes only where `lint` with the same options would report it, so
+the `djot-` rules and `plus-attach` need `rules`, and the migration notices need `rules`, `upgrade: true` or a declared
+version below 0.2. A fix is kept only where its node stands at the finding after the rewrite. `applied` counts the fixes
+by rule id, as a frozen record. Includes are not read: a fix rewrites only the source it is given, so `includes` is refused.
 
 `fixEdits(source, diagnostic)` returns the edits for one finding of `lint(source)`: each is a `SourceEdit` with
 `startOffset` and `endOffset` (UTF-8 bytes, as in the diagnostic) and its `replacement`. It returns null where the rule has no
-fix, or where the fix would not hold. Where two rules report one range with different replacements (`~x~` under
-`djot-subscript-tilde` and `deprecated-bare-strike`), `fix` leaves the range as written, while `fixEdits` gives each
-finding its own edits, so an editor can offer both choices.
+fix, where the fix would not hold, or where it would end a reference that resolves under the default options. Where two
+rules report one range with different replacements (`~x~` under `djot-subscript-tilde` and `deprecated-bare-strike`),
+`fix` leaves the range as written, while `fixEdits` gives each finding its own edits, so an editor can offer both choices.
 
 ```js
 import { fix, fixEdits, lint } from '@markup-carve/carve'
@@ -836,8 +848,8 @@ merges several. [Fenced renderers](fenced-renderers.md) covers the diagram prese
 [navigation](extensions-navigation.md) the table of contents, heading and link extensions. The parts of some bundles
 are exported on their own for a host that registers one piece: `detailsExtension`, `spoilerExtension`,
 `spoilerBlockExtension`, `spoilerExtensions`, `glossaryExtension`, `glossaryRenderer`, `termExtension`, `termRenderer`,
-`indexExtension`, `indexRenderer`, `indexTermExtension`, `indexTermRenderer`, `citeExtension`, `referencesExtension`
-and `referencesRenderer`. `fencedRenderName(word)` gives the extension name of a fenced renderer
+`indexExtension`, `indexRenderer`, `indexTermExtension`, `indexTermRenderer`, `citeExtension`, `referencesExtension`,
+`referencesRenderer` and `tocRenderers`. `fencedRenderName(word)` gives the extension name of a fenced renderer
 (`carve.fencedRender.mermaid`), the key of its renderer.
 
 ```ts
@@ -858,6 +870,8 @@ const kbd = render(':kbd[Ctrl]', {
 })
 if (kbd !== '<p><kbd>Ctrl</kbd></p>') throw new Error(kbd)
 ```
+
+A transform may keep the claimed node in the node it makes, as a child or in a slot: that node stays core, while the nodes in it are claimed as usual. An inline or leaf extension that a transform builds is claimed too. If that never ends, the claimed node stays core and the parse reports `extension-transform-failed` with the name of the extension; the limit is 32 claims, one in the result of the other.
 
 ## Types from 0.1
 

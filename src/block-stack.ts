@@ -1,12 +1,12 @@
 // The event stack of the block pass: entering, pushing and closing blocks, the spans of leaf lines, and the column
 // reads every phase of the pass shares.
 import { FIRST_CHARACTER_SHAPES } from './dispatch.ts'
-import { ENTER, eventTag, EXIT, SPAN } from './events.ts'
+import { ENTER, EventCursor, eventTag, EXIT, SPAN } from './events.ts'
 import {
-  COMMENT, DIV, FLAG_ATTRIBUTES, FLAG_BLOCK_MATH, FLAG_IMAGE, FLAG_TIGHT, FLAG_UNCLOSED, isIndentContainer, isList, isOpaqueLeaf,
-  PARAGRAPH, QUOTE, TABLE,
+  ATTRIBUTES, COMMENT, DIV, FLAG_ATTRIBUTES, FLAG_BLOCK_MATH, FLAG_IMAGE, FLAG_TIGHT, FLAG_UNCLOSED, isIndentContainer, isList,
+  isOpaqueLeaf, PARAGRAPH, QUOTE, TABLE,
 } from './kinds.ts'
-import { divRunLength, isDisplayMathOnly } from './lines.ts'
+import { attributeKeyValues, divRunLength, isDisplayMathOnly } from './lines.ts'
 import { isImageOnly } from './image-line.ts'
 import { advanceColumn, isSpaceOrTab } from './source.ts'
 import { blanksAbove, type BlockState, NO_LEAF, NO_LINE, writeEvent } from './state.ts'
@@ -97,8 +97,29 @@ export function writeLeafLine(state: BlockState, tag: number, kind: number, end:
   writeEvent(state, eventTag(EXIT, kind, 0), end, 0)
 }
 
+/** Start and end of each pending attribute line. A comment line between two of them stands in no span (C2-B-137). */
+export function pendingAttributeSpans(state: BlockState): [start: number, end: number][] {
+  const spans: [start: number, end: number][] = []
+  const cursor = new EventCursor(state.events, state.eventLength, state.above.attributesEvent)
+  for (; cursor.more(); cursor.next()) {
+    if (cursor.type() !== ENTER || cursor.kind() !== ATTRIBUTES) continue
+    cursor.next()
+    spans.push([cursor.start(), cursor.end()])
+  }
+  return spans
+}
+
+/** The values of `keys` on the pending attribute lines (C2-B-180, C2-B-187), as `attributeKeyValues` gives them. */
+export function pendingAttributeValues(state: BlockState, keys: readonly string[]): (string | null)[] {
+  const { attributesStart, attributesEnd, attributesSplit } = state.above
+  if (!attributesSplit) return attributeKeyValues(state.src, attributesStart, attributesEnd, keys)
+  const lines = pendingAttributeSpans(state).map(([start, end]) => attributeKeyValues(state.src, start, end, keys))
+  return keys.map((_, at) => lines.reduce<string | null>((value, line) => line[at] ?? value, null))
+}
+
 export function writeComment(state: BlockState, end: number): void {
   writeLeafLine(state, eventTag(ENTER, COMMENT, 0), COMMENT, end)
+  state.above.attributesSplit = true
   state.contentEnd = end
 }
 

@@ -43,7 +43,8 @@ function emit(flags: Flags, file: string, result: UpgradeResult): void {
   const blocked = !canWriteUpgrade(result)
   if (blocked && flags.force) process.stderr.write('carve: --force cannot override the HTML check\n')
   if (flags.write) {
-    if (result.changed && !blocked) writeFileSync(file, result.output)
+    if (blocked && !flags.json) process.stderr.write(`carve: ${file} not written: its HTML would change\n`)
+    if (!blocked && result.changed) writeFileSync(file, result.output)
   } else if (flags.files.length === 1 && !flags.json) {
     process.stdout.write(result.output)
   }

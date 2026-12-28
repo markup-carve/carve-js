@@ -104,6 +104,8 @@ export interface InlineState extends AttributeMemo {
   notesStayOpen: boolean
   /** Whether it stopped in notes that it did not read to their close, and whether one of those turned out to be text. */
   stoppedShort: boolean
+  /** How far a note reaches that closes only as the passes read ahead: what is settled up to there may open it again. */
+  hiddenTo: number
   spanUnknown: boolean
   /** Where the first pass comes to as it goes on to the end of the part. */
   firstEnd: number
@@ -219,6 +221,7 @@ function createState(): InlineState {
     caretInNote: false,
     notesStayOpen: false,
     stoppedShort: false,
+    hiddenTo: 0,
     spanUnknown: false,
     firstEnd: 0,
     ranTo: NONE,
@@ -305,8 +308,6 @@ export function releaseInlineState(state: InlineState): void {
   state.charactersRead = 0
   state.images.cutsLabels = false
   state.images.reset('')
-  state.images.startRead()
-  state.images.startPass(0)
   state.codeRuns = null
   if (pool.length < POOL_SIZE) pool.push(state)
 }

@@ -26,20 +26,6 @@ export function closesBehindColon(ctx: Context, visit: Visit): boolean {
   return CLOSES_BEFORE.has(ctx.src[ctx.src[at] === '\\' ? at + 1 : at] ?? '')
 }
 
-const labeled = new WeakSet<Node01>()
-
-/** Writes the key of the collapsed reference around `visit` as its label, since the change of its text changes the key. */
-function keepKey(ctx: Context, visit: Visit): void {
-  let link = visit.parent
-  while (link !== null && link.node.type !== 'link') link = link.parent
-  if (link === null || labeled.has(link.node)) return
-  const { href, rawRef, ref, pos } = link.node
-  if (typeof ref !== 'string' || typeof rawRef !== 'string' || !rawRef.endsWith('][]') || href === '' || pos === undefined) return
-  labeled.add(link.node)
-  const at = pos.endOffset - 1
-  change(ctx, 'U-451', at, at, ref, 'key of a collapsed reference written out, since its text changes')
-}
-
 /** U-451: 0.1 opened every quote behind `:` or `=`; the opening glyph keeps the ones that 0.2 closes. */
 export function closingQuote(ctx: Context, visit: Visit): void {
   const { node } = visit
@@ -48,5 +34,4 @@ export function closingQuote(ctx: Context, visit: Visit): void {
   if (ctx.src[start] !== '"' && ctx.src[start] !== "'" || !closesBehindColon(ctx, visit)) return
   change(ctx, 'U-451', start, start + 1, node.kind === 'left_double_quote' ? '\u201c' : '\u2018',
     'quote behind a colon or an equals sign that 0.1 opened written as the opening glyph')
-  keepKey(ctx, visit)
 }

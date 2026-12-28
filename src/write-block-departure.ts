@@ -11,7 +11,7 @@ import { commentBlankLines, followingAttributes, isCommentLine } from './write-b
 import type { Writer } from './write-state.ts'
 
 type DepartureSyntax = Pick<Writer, 'facts' | 'forms' | 'topBlocks'>
-type DepartureWriter = DepartureSyntax & Pick<Writer, 'openerRuns' | 'bareDotLead' | 'lead' | 'extensions'>
+type DepartureWriter = DepartureSyntax & Pick<Writer, 'openerRuns' | 'bareDotLead' | 'lead' | 'extensions' | 'softBreakDivs'>
 
 
 export function keptByDeparture(w: DepartureWriter, node: Node): boolean {

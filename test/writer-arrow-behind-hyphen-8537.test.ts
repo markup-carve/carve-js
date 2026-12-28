@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { formatWithDiagnostics, parse, writeWithDiagnostics } from '../src/index.ts'
+import { writtenAs } from './support/written-as.ts'
 
 const paths = (diagnostics: readonly { code: string, path?: string }[]) => diagnostics.map(({ code, path }) => `${code} ${path}`)
 
@@ -26,7 +27,7 @@ describe('C2-W-090: text that joins the sign behind it to a longer run (carve#85
     ['::: |\n\\---->\n:::', '::: |\n\\---->\n:::'],
   ])('writes the tree of %j without its source', (input, expected) => {
     const result = writeWithDiagnostics(parse(input))
-    expect(result).toEqual({ source: `${expected}\n`, diagnostics: [] })
+    expect(result).toEqual({ source: writtenAs(`${expected}\n`), diagnostics: [] })
     expect(tree(result.source)).toEqual(tree(input))
   })
 

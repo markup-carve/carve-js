@@ -11,20 +11,27 @@ import { trimEndLine, trimLine } from './markdown-line.ts'
 import { trimSpaceTabEnd } from '../source.ts'
 
 import {
-  type Block, type CaptionNode, type CodeBlockNode, type DocumentNode, type HeadingNode, type Inline,
+  type Block, type BlockExtensionNode, type CaptionNode, type CodeBlockNode, type DocumentNode, type HeadingNode, type Inline,
   type InlineFootnoteNode, type ListNode, type Node, type NodeHandlers, SOURCE_ORDER, type TableCellNode, type TableNode,
   type TableRowNode, forEachSlot
 } from '../ast.ts'
 
 import { write } from '../write.ts'
 
-import { listTableAsTable, listTableDivAsTable, listTableSpanSource } from './list-table.ts'
+import {
+  fillRows, flattenedCaptionHosts, listTableAsTable, listTableCaption, listTableDivAsTable, listTableRows, listTableSpanSource,
+} from './list-table.ts'
 
 import { isCandidate } from './markdown-autolinks.ts'
 
+import { gfmNoteLabels } from './markdown-note-labels.ts'
+import { headingSlugs } from './markdown-slugs.ts'
+import { collectNoteLabels } from './note-labels.ts'
+
 import {
-  allowedDestination, dispatch, eachNode, type Exporter, footnoteDefinitions, isUnresolved, loss, nested, plainInlineText,
-  profileAdmitsBlock, rawDropped, standingFor, stripBidi, unexpandedInclude
+  allowedDestination, dispatch, eachNode, type Exporter, footnoteDefinitions, isUnresolved, loss, nested,
+  plainInlineText,
+  profileAdmitsBlock, rawDropped, slotsHoldInclude, stripBidi, unexpandedInclude, withoutStrong
 } from './common.ts'
 
 export interface MarkdownState {
@@ -32,6 +39,8 @@ export interface MarkdownState {
   /** Heading slugs by the id the document gave each heading: GFM has no id syntax, so a link uses the GFM slug. */
   slugs: Map<string, string>
   footnotes: Set<string>
+  /** The GFM label of each note label (`gfmNoteLabels`). */
+  noteLabels: ReadonlyMap<string, string>
   reservedFootnoteKeys: Set<string>
   inlineNotes: Map<InlineFootnoteNode, { key: string, definition: string }>
   nextInlineNote: number
@@ -104,8 +113,10 @@ function isDelimiterRow(line: string, above: string): boolean {
 
 function protectLines(text: string): string[] {
   const lines = text.split('\n')
+  let first = true
   return lines.map((line, at) => {
-    const written = protectLine(line, at === 0)
+    const written = protectLine(line, first)
+    first &&= written === ''
     if (at === 0 || written.startsWith('\\') || !isDelimiterRow(line, lines[at - 1]!)) return written
     return written.includes('|') ? written.replace('|', '\\|') : `\\${written}`
   })
@@ -118,8 +129,7 @@ function rawParagraphs(text: string): string {
 
 export function paragraphText(text: string): string {
   const content = text.endsWith('\n') ? text.replace(/\n+$/u, '') : text
-  return protectLines(content).filter((line, at, lines) =>
-    line !== '' || at === 0 || at === lines.length - 1).join('\n')
+  return protectLines(content).filter((line, at, lines) => line !== '' || at === lines.length - 1).join('\n')
 }
 
 /** The Markdown written so far for a run of blocks, and the marker of the list it ends with. */
@@ -363,8 +373,9 @@ const BLOCKS: NodeHandlers<string, MarkdownState> = {
       return ''
     }
     loss(m.x, node, 'raw-html-escaped', 'Escaped raw HTML in Markdown')
-    const text = rawParagraphs(escapeRawHtml(node.value))
-    return `${m.quoteDepth > 0 ? text.replace(/\n$/u, '') : trimEndLine(text)}\n\n`
+    const raw = rawParagraphs(escapeRawHtml(node.value))
+    const text = m.quoteDepth > 0 ? raw.replace(/\n$/u, '') : trimEndLine(raw)
+    return text === '' ? '' : `${text}\n\n`
   },
   abbreviation_def: (node, m) => profileAdmitsBlock(m.x, node.type)
     ? `*[${escapeHtml(node.key)}]: ${escapeHtml(node.expansion)}\n\n` : '',
@@ -400,7 +411,8 @@ function captioned(m: MarkdownState, host: Node, written: string, caption: Capti
   if (caption === undefined) return written
   loss(m.x, host, 'markdown-caption-flattened', 'Flattened a caption in Markdown')
   // CARVE-P11-025: the flattened caption starts a line, so it is protected like a paragraph line.
-  return `${trimEndLine(written)}${separator}${protectLine(captionText(m, caption), true)}\n\n`
+  const text = protectLine(captionText(m, caption), true)
+  return `${trimEndLine(written)}${text === '' ? '' : separator}${text}\n\n`
 }
 
 /** A panel of a figure group: the host, then its caption emphasized, subordinate to the group's bold one. */
@@ -460,6 +472,11 @@ export function withMarker(marker: string, content: string, pad: number): string
   return `${lines.map((line, at) => (at === 0 ? trimEndLine(`${marker}${line}`) : line === '' ? '' : `${indent}${line}`)).join('\n')}\n`
 }
 
+/** CommonMark reads at most nine digits in a marker, and takes the number of the first item alone. */
+function itemNumber(count: number): number {
+  return count > 999_999_999 ? 1 : count
+}
+
 function list(m: MarkdownState, node: ListNode, mark: string): string {
   const marker = node.marker
   const ordered = marker.kind === 'ordered'
@@ -469,12 +486,12 @@ function list(m: MarkdownState, node: ListNode, mark: string): string {
   const tight = node.spacing === 'tight' && !paragraphsAllWrapped(node)
   const bullet = mark
   const delimiter = mark
-  let counter = marker.start ?? 1
+  const start = marker.start ?? 1
   let out = ''
   for (const [at, item] of node.children.entries()) {
     if (!tight && at > 0) out += '\n'
     let prefix: string
-    if (ordered) prefix = `${counter++}${delimiter} `
+    if (ordered) prefix = `${itemNumber(start + at)}${delimiter} `
     else prefix = `${bullet} `
     const pad = prefix.length
     if (item.task !== undefined) prefix += item.task.mark === 'x' || String(item.task.mark) === 'X' ? '[x] ' : '[ ] '
@@ -542,6 +559,7 @@ function itemContent(m: MarkdownState, children: readonly Block[], tight: boolea
 }
 
 function cellText(m: MarkdownState, cell: TableCellNode): string {
+  for (const host of flattenedCaptionHosts(cell)) loss(m.x, host, 'markdown-caption-flattened', 'Flattened a caption in Markdown')
   const text = singleLine(m, () => cell.children.map((child) =>
     child.type === 'cell_paragraph' ? inlines(m, child.children) : cellBlockText(m, child)).join(' '))
   return escapePipes(trimLine(text.replace(/[\r\n]/gu, ' ')))
@@ -550,7 +568,10 @@ function cellText(m: MarkdownState, cell: TableCellNode): string {
 function cellBlockText(m: MarkdownState, child: Block): string {
   if (child.type === 'code_block') {
     const content = child.value.replace(/\r\n|\r|\n/gu, ' ')
-    return trimLine(/[\\`*~\[\]_<&]/u.test(content) ? escapeText(content) : clean(content))
+    const code = trimLine(/[\\`*~\[\]_<&]/u.test(content) ? escapeText(content) : clean(content))
+    if (child.caption === undefined) return code
+    loss(m.x, child, 'markdown-caption-flattened', 'Flattened a caption in Markdown')
+    return [code, captionText(m, child.caption)].filter((part) => part !== '').join(' ')
   }
   return trimLine(blocks(m, [child])).replace(/\n+/gu, ' ')
 }
@@ -641,15 +662,12 @@ function withoutCaption<T>(node: Block & { caption?: CaptionNode }, write: () =>
 
 /** Bold in a bold title line would close the run early. */
 function unwrapStrong(nodes: readonly Inline[]): Inline[] {
-  return nodes.flatMap((node): Inline[] => {
-    if (node.type === 'strong' && !hasAttributes(node.attrs)) return unwrapStrong(node.children)
-    // Its text goes to the footnote section, outside the strong line; footnoteSection looks the node up by identity.
-    if (node.type === 'inline_footnote') return [node]
-    if ('children' in node && Array.isArray(node.children)) {
-      return [standingFor(node, { ...node, children: unwrapStrong(node.children as Inline[]) } as Inline)]
-    }
-    return [node]
-  })
+  // The text of an inline note goes to the footnote section, outside the strong line; footnoteSection looks the node up by identity.
+  return withoutStrong(nodes, (node) => !hasAttributes(node.attrs), (node) => node.type === 'inline_footnote')
+}
+
+export function gfmLabel(m: MarkdownState, label: string): string {
+  return m.noteLabels.get(label) ?? label
 }
 
 function footnoteSection(m: MarkdownState): string {
@@ -658,7 +676,8 @@ function footnoteSection(m: MarkdownState): string {
     const depth = m.x.linkDepth
     m.x.linkDepth = 0
     try {
-      definitions.set(child, withMarker(`[^${escapeHtml(child.key)}]: `, blocks(m, child.children), 4))
+      const label = gfmLabel(m, m.x.notes?.labelOf(child) ?? child.key)
+      definitions.set(child, withMarker(`[^${escapeHtml(label)}]: `, blocks(m, child.children), 4))
     } finally {
       m.x.linkDepth = depth
     }
@@ -683,74 +702,32 @@ function frontmatter(x: Exporter): string {
   return `---${node.format === 'yaml' ? '' : node.format}\n${value}\n---\n\n`
 }
 
-const SLUG_CONTAINERS: ReadonlySet<string> = new Set([
-  'section', 'include', 'block_quote', 'div', 'admonition', 'directive', 'list', 'list_item', 'footnote',
-  'figure_group',
-])
-
-/** The text GFM slugs: `<br>` adds none, a no-break space and an emoji shortcode are dropped, as 0.1 slugged them. */
-const GFM_HEADING_TEXT: NodeHandlers<string, Exporter> = {
-  hard_break: () => '', non_breaking_space: () => '\u00a0', symbol: () => '',
-}
-
-/** GFM's slug of the text of a heading: lower case, punctuation dropped, spaces as hyphens. */
-function gfmSlug(x: Exporter, heading: HeadingNode, cache: Map<string, string>): string {
-  const text = heading.children.length === 1 && heading.children[0]?.type === 'text'
-    ? heading.children[0].value : plainInlineText(x, heading.children, GFM_HEADING_TEXT)
-  const known = cache.get(text)
-  if (known !== undefined) return known
-  const slug = text.normalize('NFC').replace(/^[ \t\n]+|[ \t\n]+$/gu, '').toLowerCase()
-    .replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, '').replace(/ /gu, '-')
-  cache.set(text, slug)
-  return slug
-}
-
-/** The GFM slug of each heading with an id, in document order, with GFM's numbering of repeats. */
-function recordHeadingSlug(x: Exporter, heading: HeadingNode, slugs: Map<string, string>, counts: Map<string, number>,
-  cache: Map<string, string>): void {
-  const id = heading.attrs?.id ?? heading.generatedId
-  const base = gfmSlug(x, heading, cache)
-  const seen = counts.get(base) ?? 0
-  counts.set(base, seen + 1)
-  if (id !== undefined && !slugs.has(id)) slugs.set(id, seen === 0 ? base : `${base}-${seen}`)
-}
-
-/** Number only headings whose containing block contributes to the rendered Markdown document. */
-function headingSlugs(x: Exporter, document: DocumentNode): Map<string, string> {
-  const slugs = new Map<string, string>()
-  const counts = new Map<string, number>()
-  const cache = new Map<string, string>()
-  const usedFootnotes = new Set(x.resolution.notes.map((note) => note.definition))
-  const visit = (children: readonly Node[]): void => {
-    for (const child of children) {
-      if (child.type === 'heading') {
-        recordHeadingSlug(x, child, slugs, counts, cache)
-      } else if (SLUG_CONTAINERS.has(child.type) && (child.type !== 'footnote' || usedFootnotes.has(child)) &&
-        'children' in child && Array.isArray(child.children)) {
-        visit(child.children as Node[])
-      }
-    }
-  }
-  visit(document.children)
-  return slugs
-}
-
 function collectKeys(document: DocumentNode): {
-  footnotes: Set<string>, reservedFootnoteKeys: Set<string>, referenced: Set<string>, autolinkCandidates: boolean
+  footnotes: Set<string>, reservedFootnoteKeys: Set<string>, referenced: Set<string>
+  autolinkCandidates: boolean, includes: boolean, numbered: boolean, extensions: BlockExtensionNode[]
 } {
   const footnotes = new Set<string>()
   const reservedFootnoteKeys = new Set<string>()
   const referenced = new Set<string>()
   let autolinkCandidates = false
-  eachNode(document, (node) => {
+  let includes = false
+  let numbered = false
+  const extensions: BlockExtensionNode[] = []
+  const visit = (node: Node): void => {
     if (node.type === 'footnote') {
       footnotes.add(node.key)
       reservedFootnoteKeys.add(node.key)
     } else if (node.type === 'footnote_ref') reservedFootnoteKeys.add(node.key)
+    else if (node.type === 'include') includes ||= node.children !== undefined
+    else if (node.type === 'block_extension') {
+      extensions.push(node)
+      if (listTableRows(node) !== undefined) for (const inline of listTableCaption(node)) eachNode(inline, visit)
+    } else if (node.type === 'caption_number') numbered = true
     else if ((node.type === 'link' || node.type === 'image') && node.key !== undefined && !isUnresolved(node)) referenced.add(node.key)
     else if (!autolinkCandidates) autolinkCandidates = mayAutolink(node as Inline)
-  })
-  return { footnotes, reservedFootnoteKeys, referenced, autolinkCandidates }
+  }
+  eachNode(document, visit)
+  return { footnotes, reservedFootnoteKeys, referenced, autolinkCandidates, includes, numbered, extensions }
 }
 
 /** Whether a node's text could take part in a bare autolink; an inline extension's fallback is no child of the walk. */
@@ -763,11 +740,18 @@ function mayAutolink(node: Inline): boolean {
 
 /** The Markdown of a resolved tree. */
 export function exportMarkdown(x: Exporter, roundtrip = false): string {
-  const keys = collectKeys(x.document)
+  const { includes, numbered, extensions, ...keys } = collectKeys(x.document)
+  if (numbered || includes) extensions.forEach(fillRows)
+  if (includes || slotsHoldInclude(extensions)) {
+    x.notes = collectNoteLabels(x)
+    for (const { key } of x.notes.definitions) keys.reservedFootnoteKeys.add(key)
+  }
+  const noteLabels = gfmNoteLabels(x)
+  for (const label of noteLabels.values()) keys.reservedFootnoteKeys.add(label)
   const m: MarkdownState = {
-    x, slugs: headingSlugs(x, x.document), abbrDepth: 0, inlineLevel: 0, open: [], starSeparated: false, htmlBoundary: false,
+    x, slugs: headingSlugs(x), abbrDepth: 0, inlineLevel: 0, open: [], starSeparated: false, htmlBoundary: false,
     starChildren: undefined, combinedStrong: false, singleLine: 0, quoteDepth: 0, roundtrip, carrierDepth: 0, admonitionDepth: 0,
-    underscorePairs: undefined, autolinks: undefined, autolinkLine: false, verse: false,
+    underscorePairs: undefined, autolinks: undefined, autolinkLine: false, verse: false, noteLabels,
     inlineNotes: new Map(), nextInlineNote: 1, ...keys,
   }
   const written = `${blocks(m, x.document.children)}${footnoteSection(m)}`

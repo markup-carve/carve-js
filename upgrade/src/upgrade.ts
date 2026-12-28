@@ -1,6 +1,6 @@
 import { compareHtml, compareHtmlExact, dropOnlyItemParagraphs, keepImageParagraphs } from './compare.ts'
 import { type Context, type Finding, makeContext, type Rule } from './context.ts'
-import { applyEdits, type Edit, offsetAfter, offsetBefore, selectEdits } from './edits.ts'
+import { applyEdits, changeOf, type Edit, offsetAfter, offsetBefore, selectEdits } from './edits.ts'
 import { ENGINE_01_VERSION, html01, html02, withUpgradeSession, type Node01 } from './engines.ts'
 import { ENTRIES, needsPerson, recordOf, type ReportRecord } from './report.ts'
 import { readWithoutPlusForms } from '../../src/plus.ts'
@@ -22,6 +22,7 @@ import { applyTabs, planTabs, sameHost } from './tabs.ts'
 import { inputLine, rescueHiddenRuns, rescueMismatch } from './rescue-chain.ts'
 import { respellExtensions, sameExtensionHosts, type RegisteredExtension } from './extension-respell.ts'
 import { includeExplainsMismatch, withoutIncludeEdits } from './include-preservation.ts'
+import { referenceKeys } from './reference-keys.ts'
 
 export interface UpgradeResult {
   output: string
@@ -56,13 +57,17 @@ function rewrite(input: string, rules: readonly Rule[] = RULES, late = false, pa
   }
   const selected = selectEdits(withoutIncludeEdits(input, collected))
   const rawHtml = ctx.findings.some((finding) => finding.record.entry === 'U-076' || finding.record.entry === 'U-077')
-  const edits = removeNoEffectEntries(input, selected, rawHtml)
+  const edits = removeNoEffectEntries(input, selected, rawHtml, referenceKeys(ctx))
   const kept = new Set(edits)
-  const accepted = new Set(selected)
+  const made = new Set(selected.map(changeOf))
   const records: ReportRecord[] = [...failures]
   for (const finding of ctx.findings) {
     if (finding.edit === null || kept.has(finding.edit)) records.push(finding.record)
-    else if (!accepted.has(finding.edit)) records.push(conflict(finding))
+    // Two entries that write the same text at the same place agree.
+    else if (!made.has(changeOf(finding.edit))) records.push(conflict(finding))
+  }
+  for (const { entry, start } of edits.filter((edit) => edit.label === true)) {
+    records.push(recordOf(entry, lineOf(ctx.lines, start), 'key of a collapsed reference written out, since its text changes'))
   }
   const output = applyEdits(input, edits)
   if (output !== input && !edits.some((edit) => edit.diagnosed === true) && noHtmlEffect(input, output, records)) {
@@ -79,18 +84,18 @@ function sameBothEngines(left: string, right: string, rawHtml: boolean): boolean
   } catch { return false }
 }
 
-function removeNoEffectEntries(input: string, selected: Edit[], rawHtml: boolean): Edit[] {
+function removeNoEffectEntries(input: string, selected: Edit[], rawHtml: boolean, withKeys: (edits: Edit[]) => Edit[]): Edit[] {
   let kept = selected
-  let output = applyEdits(input, kept)
+  let output = applyEdits(input, withKeys(kept))
   for (const entry of new Set(selected.map((edit) => edit.entry))) {
     if (selected.some((edit) => edit.entry === entry && edit.diagnosed === true)) continue
     const without = kept.filter((edit) => edit.entry !== entry)
-    const candidate = applyEdits(input, without)
+    const candidate = applyEdits(input, withKeys(without))
     if (!sameBothEngines(output, candidate, rawHtml)) continue
     kept = without
     output = candidate
   }
-  return kept
+  return withKeys(kept)
 }
 
 function noHtmlEffect(input: string, output: string, records: ReportRecord[]): boolean {
@@ -573,6 +578,7 @@ function lateHosts(input: string, parsed: Context): boolean[] {
     true,
     types.has('definition_list'), parsed.doc.footnoteDefPos !== undefined,
     types.has('link') && input.includes(']['),
+    inline,
   ]
 }
 

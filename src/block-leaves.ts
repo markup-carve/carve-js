@@ -21,8 +21,8 @@ import { isFigureOpener, readOpenerInfo } from './opener.ts'
 import { type BlockState, MAX_DEPTH, writeEvent } from './state.ts'
 import { FENCE_SHAPES, interruptsLeaf } from './block-interrupts.ts'
 import {
-  closeLeaf, closeTo, divLength, enterTag, lineBlockStrip, openOpaqueLeaf, openTextLeaf, push, shapesAt, SPAN_TAG, writeComment,
-  writeLeafLine,
+  closeLeaf, closeTo, divLength, enterTag, lineBlockStrip, openOpaqueLeaf, openTextLeaf, pendingAttributeSpans, pendingAttributeValues,
+  push, shapesAt, SPAN_TAG, writeComment, writeLeafLine,
 } from './block-stack.ts'
 import { openTable } from './block-tables.ts'
 
@@ -103,6 +103,8 @@ function openThematicBreak(state: BlockState, end: number): boolean {
   return true
 }
 
+const TABLE_KEY = ['table']
+
 /** C2-B-189: the fence opens whether or not a closer follows. */
 function openFence(state: BlockState, end: number): boolean {
   const above = state.above
@@ -115,7 +117,7 @@ function openFence(state: BlockState, end: number): boolean {
   let flags = word.charCodeAt(0) === EQUALS ? FLAG_RAW : 0
   // C2-B-180: a `csv` or `tsv` fence that the `table` attribute marks is a delimited table.
   if (word === 'csv' || word === 'tsv') {
-    const marked = above.takeAttributes && attributeKeyValue(src, above.attributesStart, above.attributesEnd, 'table') !== null
+    const marked = above.takeAttributes && pendingAttributeValues(state, TABLE_KEY)[0] !== null
     if (marked || (info.attributesStart !== undefined && attributeKeyValue(src, info.attributesStart, end, 'table') !== null)) {
       flags = FLAG_DELIMITED
     }
@@ -131,7 +133,11 @@ function openAttributeLine(state: BlockState, end: number): boolean {
   const above = state.above
   const cursor = state.cursor
   if (!isAttributeLine(state.src, cursor.pos, end)) return false
-  if (!above.takeAttributes) above.attributesStart = cursor.pos
+  if (!above.takeAttributes) {
+    above.attributesStart = cursor.pos
+    above.attributesEvent = state.eventLength
+    above.attributesSplit = false
+  }
   above.attributesEnd = end
   writeLeafLine(state, enterTag(state, ATTRIBUTES, 0), ATTRIBUTES, end)
   above.attributesDepth = state.containers.depth
@@ -145,7 +151,7 @@ function openSnippetDefinition(state: BlockState, lineStart: number, end: number
   if (state.containers.depth !== 1 || cursor.pos !== lineStart) return false
   if (snippetValueStart(src, end, readSnippetMarker(src, cursor.pos, end)) < 0) return false
   const above = state.above
-  if (above.takeAttributes && attributeLinesHoldId(src, above.attributesStart, above.attributesEnd)) return false
+  if (above.takeAttributes && pendingAttributeSpans(state).some(([start, stop]) => attributeLinesHoldId(src, start, stop))) return false
   writeLeafLine(state, enterTag(state, SNIPPET_DEFINITION, 0), SNIPPET_DEFINITION, end)
   return true
 }

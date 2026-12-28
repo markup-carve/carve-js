@@ -5,8 +5,8 @@ import { attributeLines, openers } from './attributes.ts'
 import { blankLines } from './blank-lines.ts'
 import { blockImageComments } from './block-image-comments.ts'
 import {
-  commentLineBreaks, descriptionColumns, explicitInline, itemColumns, itemParagraphBreaks, lineComments, nestedOrderedBreaks,
-  typedQuotes,
+  commentLineBreaks, descriptionColumns, explicitInline, explicitInlineAround, itemColumns, itemParagraphBreaks, lineComments,
+  nestedOrderedBreaks, typedQuotes,
 } from './late.ts'
 import {
   abbreviationContinuation, definitions, definitionsAtTop, definitionsKept, definitionsKeptAfter, definitionsNested
@@ -81,6 +81,7 @@ export const LATE_VARIANTS: readonly (readonly Rule[])[] = [
   [...RULES, ...LATE_RULES, termDescriptionMarks],
   [...RULES.filter((rule) => rule !== definitions), noteBoundaries],
   [literalEscapes, ...RULES, ...LATE_RULES],
+  [...RULES, ...LATE_RULES, explicitInlineAround],
 ]
 
 /** The repairs variant, which a fused comment block opener tries first. */

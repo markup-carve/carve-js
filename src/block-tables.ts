@@ -4,12 +4,12 @@ import { SHAPE_CONTINUATION_ROW } from './dispatch.ts'
 import { ENTER, eventTag, EXIT } from './events.ts'
 import { CELL, FLAG_CELL_ATTRIBUTES, FLAG_CONTINUATION, FLAG_HEADER, FLAG_SPAN_LEFT, FLAG_SPAN_UP, ROW, TABLE } from './kinds.ts'
 import {
-  attributeBlocksEnd, attributeKeyValues, cellMarksLength, continuationClosingPipe, countValue, rowAttributeStart, rowClosingPipe,
+  attributeBlocksEnd, cellMarksLength, continuationClosingPipe, countValue, rowAttributeStart, rowClosingPipe,
   separatorPipes, skipSpaces, trimEnd,
 } from './lines.ts'
 import { trimSpaces } from './source.ts'
 import { type BlockState, writeEvent } from './state.ts'
-import { enterTag, shapesAt, SPAN_TAG } from './block-stack.ts'
+import { enterTag, pendingAttributeValues, shapesAt, SPAN_TAG } from './block-stack.ts'
 
 const TABLE_COUNT_KEYS = ['footer-rows', 'header-rows', 'body-rows', 'body-header-rows', 'body-header-cols']
 
@@ -25,8 +25,7 @@ export function openTable(state: BlockState, end: number): boolean {
   let headLimit = -1
   let endsAtFoot = false
   if (above.takeAttributes) {
-    const [footer, header, bodyRows, bodyHeaderRows, bodyHeaderCols] = attributeKeyValues(src, above.attributesStart,
-      above.attributesEnd, TABLE_COUNT_KEYS)
+    const [footer, header, bodyRows, bodyHeaderRows, bodyHeaderCols] = pendingAttributeValues(state, TABLE_COUNT_KEYS)
     // C2-B-210: a value that is no count has no effect.
     footerRows = Math.max(0, countValue(footer!))
     headLimit = countValue(header!)

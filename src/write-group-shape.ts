@@ -11,7 +11,7 @@ import { escapeKindsBeside, escapePartnerClosers, locateTexts, type TextStarts }
 import { noteRead, noteWholeTest, READ_CLOSER_KINDS, READ_WHOLE_TRIALS } from './write-passes.ts'
 import { addEscapes } from './write-layout-sidecar.ts'
 import { collapsedReferenceTexts } from './write-lint.ts'
-import { certainPairs, holdsCaretPair, startsWithCaret } from './write-pending-note.ts'
+import { certainPairs, countsCaretPair, startsWithCaret } from './write-pending-note.ts'
 import { pruneGroupEscapes } from './write-prune-rounds.ts'
 import { leafBlocks } from './write-text-nodes.ts'
 import { RecoveryLimit } from './write-readback.ts'
@@ -87,7 +87,7 @@ export function refuseLeafLines(w: RepairWriter, node: Node, depth: number, leav
 }
 
 type GroupBoundaryWriter = RepairWriter & Pick<Writer,
-  'facts' | 'forms' | 'topBlocks' | 'bareDotLead' | 'lead' | 'extensions' | 'openerRuns' | 'readComments'>
+  'facts' | 'forms' | 'topBlocks' | 'bareDotLead' | 'lead' | 'extensions' | 'softBreakDivs' | 'openerRuns' | 'readComments'>
 
 /** Whether `node` is written into one group with the block `before` above it. */
 function joinsGroup(w: GroupBoundaryWriter, before: Node, node: Node): boolean {
@@ -103,7 +103,7 @@ function joinsGroup(w: GroupBoundaryWriter, before: Node, node: Node): boolean {
  * separates from it, and what the block before reads differently.
  */
 // `prior` is the block before `at` behind its comments, and `following` the block after the comment lines behind `at`.
-function isBridged(w: Pick<Writer, 'bareDotLead' | 'lead' | 'facts' | 'extensions'>,
+function isBridged(w: Pick<Writer, 'bareDotLead' | 'lead' | 'facts' | 'extensions' | 'softBreakDivs'>,
   nodes: readonly Node[], prior: Node | undefined, at: number, following: Node | undefined): boolean {
   if (prior?.type !== 'list' && prior?.type !== 'definition_list' && prior?.type !== 'footnote') return false
   const node = nodes[at]
@@ -325,7 +325,7 @@ export function spellPendingNotes(w: Writer, document: DocumentNode, group: read
   if (w.losses.entries.slice(mark.entries).some((entry) => entry.code === 'writer-refused')) return false
   const labels = collapsedReferenceTexts(group)
   const leaves = leafBlocks(group).filter((leaf) => groupNodes([leaf]).some((node) =>
-    startsWithCaret(node) && (brackets || !holdsCaretPair(w.caretPairs, node))))
+    startsWithCaret(node) && (brackets || !countsCaretPair(w, node))))
     .map((leaf) => textsBelow(leaf).filter((text) => !labels.has(text)))
     .filter((texts) => texts.some((text) => text.value.includes(NOTE_OPEN)))
   if (leaves.length === 0) return false

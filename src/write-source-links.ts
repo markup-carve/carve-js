@@ -12,7 +12,10 @@ import { referenceHeadingKey } from './resolve.ts'
 import { slugify } from './slug.ts'
 import { lose, type RepairWriter, type Writer } from './write-state.ts'
 
-type SourceLinkWriter = RepairWriter & Pick<Writer, 'keyedLinkHrefs'>
+/** The trees that were read from a source and not edited since. Without a loss the written source has their headings. */
+export const readTrees = new WeakSet<DocumentNode>()
+
+type SourceLinkWriter = RepairWriter & Pick<Writer, 'keyedLinkHrefs' | 'extensions'>
 interface HeadingTargetWalk {
   document: DocumentNode
   found: Map<string, string | undefined>
@@ -111,12 +114,16 @@ function referenceHrefLost(link: LinkNode, targets: ReferenceHrefTargets): boole
   return link.href !== referenceHref(link, targets)
 }
 
+function keepsHeadings({ document, w }: ReferenceHrefTargets): boolean {
+  return readTrees.has(document) && w.losses.entries.length === 0 && w.extensions.length === 0
+}
+
 /** The heading target read from source, unless the supplied IDs are provably current. */
 function headingHref(targets: ReferenceHrefTargets, key: string): string | undefined {
   if (targets.cache.has(key)) return targets.cache.get(key)
   if (targets.headings === null) {
     const simple = simpleHeadingHrefs(targets.document, targets.source, targets.w)
-    targets.simpleHeadings = simple !== null
+    targets.simpleHeadings = simple !== null || keepsHeadings(targets)
     targets.headings = simple ?? headingHrefs(targets.document)
   }
   const headingKey = referenceHeadingKey(key)
@@ -125,7 +132,7 @@ function headingHref(targets: ReferenceHrefTargets, key: string): string | undef
     return undefined
   }
   if (!targets.simpleHeadings) {
-    targets.written ??= readCore(targets.source)
+    targets.written ??= readCore(targets.source, false)
     targets.writtenHeadings ??= headingHrefs(targets.written)
   }
   const href = (targets.writtenHeadings ?? targets.headings).get(headingKey)
@@ -137,7 +144,7 @@ function headingHref(targets: ReferenceHrefTargets, key: string): string | undef
 export function referenceHrefLosses(w: SourceLinkWriter, document: DocumentNode, source: string, externalKeys?: ReadonlySet<string>): void {
   if (w.keyedLinkHrefs.size === 0) return
   const lostDefinition = document.children.some((child) => child.type === 'link_reference_definition' && w.lost.has(child))
-  const written = lostDefinition ? readCore(source) : null
+  const written = lostDefinition ? readCore(source, false) : null
   const first = new Map<string, string>()
   for (const child of (written ?? document).children) {
     if (child.type === 'link_reference_definition') {

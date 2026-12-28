@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { importDocument } from '../import/src/index.ts'
 import { format, formatWithDiagnostics, parse, treesEqual, writeWithDiagnostics } from '../src/index.ts'
 import { childNodes, type DocumentNode } from '../src/ast.ts'
+import { writtenAs } from './support/written-as.ts'
 
 const link = (text: string): string => `<a href="u">${text}</a>`
 
@@ -32,7 +33,7 @@ describe('C2-W-125 case eight: a text ^[ stays bare only before a caret pair tha
     const source = `^[a\\][${text}](u)\n`
     const result = writeWithDiagnostics(parse(source))
     expect(result.diagnostics).toEqual([])
-    expect(result.source).toBe(source)
+    expect(result.source).toEqual(writtenAs(source))
     expect(treesEqual(parse(result.source), parse(source))).toBe(true)
   })
 

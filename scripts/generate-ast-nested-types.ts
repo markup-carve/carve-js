@@ -1,7 +1,7 @@
 // Writes the finite nested record types from the AST schema used by the tree reader.
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { isMain } from './is-main.mjs'
 
 interface EnumField { enum: string[] }
 interface MarkerVariant {
@@ -49,7 +49,7 @@ export function generateAstNestedTypes(json: string): string {
   ].join('\n')
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   const root = join(import.meta.dirname, '..')
   const schema = readFileSync(join(root, 'data/ast-schema.json'), 'utf8')
   writeFileSync(join(root, 'src/ast-nested-types.ts'), generateAstNestedTypes(schema))

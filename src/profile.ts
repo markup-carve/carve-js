@@ -5,8 +5,8 @@ import { renderDestination, unresolvedFallback } from './resolve-extension.ts'
 import { pushReversed } from './arrays.ts'
 import {
   type Block, type BlockQuoteNode, type CaptionNode, captionOf, DEFINITION_TYPES, type DocumentNode, type ExtensionDeclaration,
-  forEachSlot, type HeadingNode, type Inline,
-  isBlockParent, isInlineParent, isQualifiedExtension, type ListItemNode,
+  type FootnoteRefNode, forEachSlot, type HeadingNode, type Inline,
+  isBlockParent, isInlineParent, isQualifiedExtension, type LinkNode, type ListItemNode,
   type Node, type NodeHandlers, type NodeOfType, type ParagraphNode, SOURCE_ORDER,
   type TableCellNode, type TableNode, type TableRowNode, titleOf, type XrefNode,
 } from './ast.ts'
@@ -15,6 +15,7 @@ import { NODE_TABLE } from './ast-validate.ts'
 import { addFinding, type Findings, walkPlaces } from './diagnostics.ts'
 import { passesPolicy } from './html-attributes.ts'
 import { onlyComments } from './comment-lines.ts'
+import { listTableCaption } from './export/list-table.ts'
 import { includeSource } from './include.ts'
 import { type Settings } from './options.ts'
 import { type ProfileRule, PROFILES } from './render-tables.ts'
@@ -53,12 +54,15 @@ interface Filter {
   goneTargets: Set<string>
   /** C2-H-163: whether a link the profile keeps is written as the plain text of its children, so nothing in it degrades. */
   writesAsText: (node: Node) => boolean
+  /** Whether the walk is in the text of a link, where C2-H-081 unwraps every link. */
+  inLink: boolean
+  textLinks: Set<Node>
+  references: ReferenceTargets
   rootOwners?: number[]
   rootList?: DocumentNode['children']
-  /** Leaves inline lists alone: only blocks are degraded. */
-  blocksOnly?: boolean
   output: ProfileOutput
   titleLast: TitlePlace
+  degradeInline: (node: Inline) => Inline[]
   /** C2-H-080: the long descriptions met in the block the filter is in, which HTML writes behind that block. */
   descriptions: Descriptions | null
   openings: Map<readonly Node[], number>
@@ -77,9 +81,10 @@ export type TitlePlace = (node: Node) => (() => boolean) | undefined
 
 export interface ProfileOptions {
   captureRootOwners?: boolean
-  blocksOnly?: boolean
   output?: ProfileOutput
   titleLast?: TitlePlace
+  /** What stands for an inline node outside the profile; its text by default. */
+  degradeInline?: (node: Inline) => Inline[]
   /** Makes the charge of derived text, which reports to the losses it is given. */
   charge?: (losses: Findings) => XrefCharge
 }
@@ -94,6 +99,8 @@ export interface ProfileRun {
   readonly gone: ReadonlySet<Node>
   /** C2-H-177: the targets of the headings that the profile degraded. */
   readonly goneTargets: ReadonlySet<string>
+  /** The refused links whose children the profile left as they are, since the render writes their text. */
+  readonly textLinks: ReadonlySet<Node>
   /** Source indexes of the blocks left by profile degradation, when requested. */
   readonly rootOwners?: readonly number[]
   /** What `list` held before the profile. */
@@ -145,13 +152,14 @@ function leafText<T extends keyof NodeOfType>(type: T, node: NodeOfType[T]): str
 }
 
 /** C2-H-165: the inline form keeps note spellings, whereas a degraded block omits notes and index entries. */
-function degradedText(nodes: readonly Inline[], inline: boolean): string {
+function degradedText(nodes: readonly Inline[], inline: boolean,
+  onReference: (node: FootnoteRefNode, text: string) => string = (node, text) => `${text}[^${node.key}]`): string {
   const pending = [...nodes].reverse()
   let out = ''
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     const leaf = leafText(node.type, node)
     if (leaf !== undefined) out += leaf
-    else if (inline && node.type === 'footnote_ref') out += `[^${node.key}]`
+    else if (inline && node.type === 'footnote_ref') out = onReference(node, out)
     else if (isInlineParent(node) && (inline || (node.type !== 'inline_footnote' && !isIndexEntry(node)))) {
       const children = viewOf(node)
       pushReversed(pending, children)
@@ -165,9 +173,12 @@ function viewOf(node: Inline & { children: Inline[] }): readonly Inline[] {
   return node.type === 'inline_extension' && node.name.includes('.') ? node.fallback ?? node.children : node.children
 }
 
-/** The block-level text of `nodes`; `texts` gives the link texts of the cross-references where the caller has them. */
+/**
+ * The text of `nodes`, in the inline forms of C2-H-165 (a link written as text) or the block forms; `texts` gives the link
+ * texts of the cross-references where the caller has them.
+ */
 export function inlinesText(
-  nodes: readonly Inline[], texts?: XrefTexts, typography?: boolean, charge?: XrefCharge,
+  nodes: readonly Inline[], inline: boolean, texts?: XrefTexts, typography?: boolean, charge?: XrefCharge,
 ): string {
   const outer = xrefTexts
   const outerTypography = smartTypography
@@ -176,7 +187,7 @@ export function inlinesText(
   if (typography !== undefined) smartTypography = typography
   if (charge !== undefined) chargeXref = charge
   try {
-    return degradedText(nodes, false)
+    return degradedText(nodes, inline)
   } finally {
     xrefTexts = outer
     smartTypography = outerTypography
@@ -199,11 +210,11 @@ function withoutLineEnd(value: string): string {
 
 /** The text of the title and of the blocks of a container, joined by spaces. */
 function containerText(node: Node): string {
-  const title = titleOf(node)
+  const title = node.type === 'block_extension' ? listTableCaption(node) : titleOf(node)
   const caption = captionOf(node)
   const rest = [node.type === 'block_extension' ? joined(node.fallback, '') : 'children' in node ? joined(node.children, '') : '',
     caption === undefined ? '' : blockText(caption)]
-  return [title === undefined ? '' : inlinesText(title), ...rest].filter((part) => part !== '').join(' ')
+  return [title === undefined ? '' : inlinesText(title, false), ...rest].filter((part) => part !== '').join(' ')
 }
 
 /** A quote whose blocks leave no text leaves none either. */
@@ -213,7 +224,7 @@ function quoteText(node: BlockQuoteNode): string {
 }
 
 function headingText(node: HeadingNode): string {
-  return `${'#'.repeat(node.level)} ${inlinesText(node.children)}`
+  return `${'#'.repeat(node.level)} ${inlinesText(node.children, false)}`
 }
 
 function rowText(node: TableRowNode): string {
@@ -250,7 +261,7 @@ function blockText(node: Node): string {
 function ownText(node: Node): string {
   const marked = markedText(node.type, node)
   if (marked !== undefined) return marked
-  return isInlineParent(node) ? inlinesText(node.children) : containerText(node)
+  return isInlineParent(node) ? inlinesText(node.children, false) : containerText(node)
 }
 
 /** C2-A-082: the caption of an image paragraph, a math block, a code block or a quote, which HTML writes as a `<figure>`. */
@@ -298,6 +309,8 @@ function degradedBlocks(node: Node): ParagraphNode[] {
   const caption = degradedCaption(node)
   if (caption !== undefined) return [...textParagraph(ownText(node)), ...degradedBlocks(caption)]
   if (node.type in MARKED_TEXT || isInlineParent(node) || !('children' in node)) return textParagraph(blockText(node))
+  // The fallback of a list table does not hold its caption, so it degrades as the div it claimed.
+  if (node.type === 'block_extension' && listTableCaption(node).length > 0) return textParagraph(containerText(node))
   const out: ParagraphNode[] = []
   // C2-H-165: a block extension gives the blocks of its fallback.
   const blocks: readonly Node[] = node.type === 'block_extension' ? node.fallback : node.children
@@ -312,6 +325,19 @@ function degradedInline(node: Inline): Inline[] {
   if (node.type === 'critic_comment') return [{ type: 'comment', form: 'braced', value: node.value }]
   const text = degradedText([node], true)
   return text === '' ? [] : [{ type: 'text', value: text }]
+}
+
+/** The text of an inline node outside the profile, with the footnote references in it, whose mark is text of its own. */
+export function degradedParts(node: Inline): Inline[] {
+  const out: Inline[] = []
+  const flush = (text: string): void => { if (text !== '') out.push({ type: 'text', value: text }) }
+  flush(degradedText([node], true, (reference, text) => {
+    flush(text)
+    // Without its attributes and its note, a reference writes its mark.
+    out.push({ type: 'footnote_ref', namespace: reference.namespace, key: reference.key })
+    return ''
+  }))
+  return out
 }
 
 /** Notes the footnote references and inline footnotes inside the degraded node `node`. */
@@ -400,7 +426,6 @@ function filterUnwritten(filter: Filter, node: Node, block: boolean, depth: numb
 function filterList<N extends Node>(
   filter: Filter, owner: Node, list: N[], block: boolean, depth: number, degrade: (node: N) => N[],
 ): void {
-  if (!block && filter.blocksOnly === true) return
   const kept: N[] = []
   // Two slots can share a list. The second visit reads what it held and changes nothing.
   const seen = filter.undo.get(list)
@@ -435,9 +460,10 @@ function filterList<N extends Node>(
       rememberRoot(filter, list, index, out.length)
       degraded.push(out)
       return
-    } else if (filter.writesAsText(node)) {
+    } else if (!filter.inLink && filter.writesAsText(node)) {
       keepTextLink(filter, node)
     } else {
+      enterLink(filter, node)
       notePlacement(filter, list, node)
       placeBlockDescriptions(filter, owner, node, index, nodes)
       filterNode(filter, node, depth + containerLevel(node))
@@ -524,11 +550,54 @@ function outermost(view: ExtensionView, outer: ExtensionView | null): ExtensionV
   return around
 }
 
+/** C2-H-177: finds the references that lose their target because the profile takes out the heading. */
+class ReferenceTargets {
+  private readonly headings = new Set<string>()
+  private readonly definedKeys = new Set<string>()
+  /** The nodes in the note bodies that the profile leaves unwritten. */
+  private readonly unwritten = new Set<Node>()
+  private readonly keepsHeadings: boolean
+  private readonly keepsNotes: boolean
+  private readonly declarations: readonly ExtensionDeclaration[]
+
+  constructor(rule: ProfileRule, declarations: readonly ExtensionDeclaration[]) {
+    this.keepsHeadings = admitsType(rule, 'heading', true)
+    this.keepsNotes = admitsType(rule, 'footnote', true)
+    this.declarations = declarations
+  }
+
+  /** Takes every node of the document, a parent before its children. */
+  meet(node: Node): void {
+    if (node.type === 'link_reference_definition') this.definedKeys.add(node.key)
+    if (this.keepsHeadings) return
+    if (this.unwritten.has(node) || (!this.keepsNotes && node.type === 'footnote')) {
+      forEachSlot(node, (nodes) => { for (const child of nodes) this.unwritten.add(child) }, undefined, this.declarations)
+    } else if (node.type === 'heading') {
+      const id = node.attrs?.id ?? node.generatedId
+      if (id !== undefined) this.headings.add(`#${id}`)
+    }
+  }
+
+  loses(node: LinkNode, href: string): boolean {
+    return node.key !== undefined && !this.definedKeys.has(node.key) && this.headings.has(href)
+  }
+}
+
+/** C2-H-085, C2-H-177: an unresolved reference is no link, nor is a reference to a heading that the profile takes out. */
+function enterLink(filter: Filter, node: Node): void {
+  if (node.type !== 'link' || filter.inLink) return
+  const href = linkDestination(node)
+  if (href === undefined || filter.references.loses(node, href)) return
+  filter.pending.push(() => { filter.inLink = false })
+  filter.inLink = true
+}
+
 function keepTextLink(filter: Filter, node: Node): void {
   // A text-only link writes no nested references, so they cannot keep notes live.
   noteGone(filter, node)
+  filter.textLinks.add(node)
   // C2-H-201: its cross-reference labels draw on the budget here, in output order, and the render reuses the result.
-  if (chargeXref !== undefined && isInlineParent(node)) inlinesText(node.children)
+  if (chargeXref !== undefined && isInlineParent(node)) inlinesText(node.children, true)
   filter.losses.settle({ owner: node, nodes: [node], visit: filter.losses.reached })
 }
 
@@ -560,11 +629,30 @@ function rememberRoot(filter: Filter, list: Node[], index: number, count: number
   for (let at = 0; at < count; at++) filter.rootOwners.push(index)
 }
 
+function linkDestination(node: LinkNode): string | undefined {
+  return node.key === undefined ? node.href : renderDestination(node).href
+}
+
 /** C2-H-163: a resolved link whose destination fails the URL policy; an unresolved reference keeps its brackets. */
 function isDeniedLink(node: Node, policy: Pick<Settings, 'allowed' | 'denied'>): boolean {
   if (node.type !== 'link') return false
-  const href = node.key === undefined ? node.href : renderDestination(node).href
+  const href = linkDestination(node)
   return href !== undefined && !passesPolicy(policy, href)
+}
+
+/** Whether the profile writes `node`, a type inside it that stands outside any link, as text: its destination is refused. */
+export function writesAsRefusedText(settings: Settings, node: Node): boolean {
+  return writesLinkText(settings.profile, node, settings) ||
+    (settings.profile === 'comment' && node.type === 'autolink' && !passesPolicy(settings, node.href))
+}
+
+export function admitsInline(settings: Settings, type: Inline['type']): boolean {
+  const rule = PROFILES.get(settings.profile)
+  return rule === undefined || admitsType(rule, type, false)
+}
+
+function writesLinkText(name: string, node: Node, policy: Pick<Settings, 'allowed' | 'denied'>): boolean {
+  return name === 'comment' && isDeniedLink(node, policy)
 }
 
 /** A member keeps its place: every profile allows the members of the constructs it allows. */
@@ -574,9 +662,11 @@ function keep<N extends Node>(node: N): N[] {
 
 /** C2-H-129: filters the children of `node`, whose nodes stand at `depth`, by the kind of list they make. */
 function filterChildren(filter: Filter, node: Node, depth: number): void {
-  if (isInlineParent(node)) filterList<Inline>(filter, node, node.children, false, depth, degradedInline)
+  if (isInlineParent(node)) filterList<Inline>(filter, node, node.children, false, depth, filter.degradeInline)
   else if (node.type === 'list') filterList(filter, node, node.children, true, depth, degradedItem)
-  else if (node.type === 'document') filterList<DocumentNode['children'][number]>(filter, node, node.children, true, depth, degradedBlocks)
+  else if (node.type === 'document' || node.type === 'include') {
+    filterList<DocumentNode['children'][number]>(filter, node, node.children ?? [], true, depth, degradedBlocks)
+  }
   else if (isBlockParent(node)) filterList<Block>(filter, node, node.children, true, depth, degradedBlocks)
   else if (node.type === 'table_cell') {
     filterList<TableCellNode['children'][number]>(filter, node, node.children, true, depth, degradedBlocks)
@@ -644,7 +734,7 @@ function filterSlot(filter: Filter, node: Node, depth: number, list: Node[], ste
   else if (isBlockSlot(node, step, list)) {
     filterList<Block>(filter, node, list as Block[], true, depth, degradedBlocks)
   }
-  else filterList<Inline>(filter, node, list as Inline[], false, depth, degradedInline)
+  else filterList<Inline>(filter, node, list as Inline[], false, depth, filter.degradeInline)
 }
 
 /**
@@ -655,18 +745,21 @@ function filterSlot(filter: Filter, node: Node, depth: number, list: Node[], ste
 export function applyProfile(
   document: DocumentNode, name: string, rule: ProfileRule, texts: ReadonlyMap<Node, string>,
   policy: Pick<Settings, 'allowed' | 'denied' | 'smartTypography'>,
-  { captureRootOwners = false, blocksOnly = false, output = 'html', titleLast = () => undefined, charge }: ProfileOptions = {},
+  { captureRootOwners = false, output = 'html', titleLast = () => undefined, charge, degradeInline = degradedInline }: ProfileOptions = {},
 ): ProfileRun {
   const taskLabels = new Map<ListItemNode, string>()
+  const references = new ReferenceTargets(rule, document.extensions ?? [])
   let describes = false
   walkPlaces(document, ({ node }) => {
+    references.meet(node)
     if (node.type === 'image' && node.longDescription !== undefined) describes = true
     if (node.type === 'list_item' && node.task !== undefined) taskLabels.set(node, taskText(node.children, document.extensions ?? []))
   })
   const filter: Filter = {
     pending: [], name, rule, losses: new ProfileLosses(), topLists: new Set(output === 'html' ? [document.children] : []),
     declarations: document.extensions ?? [], undo: new Map(), gone: new Set(), goneTargets: new Set(),
-    writesAsText: (node) => name === 'comment' && isDeniedLink(node, policy), blocksOnly, output, titleLast, panels: new Set(),
+    inLink: false, textLinks: new Set(), references,
+    writesAsText: (node) => writesLinkText(name, node, policy), output, titleLast, degradeInline, panels: new Set(),
     descriptions: describes && output === 'html' ? { around: null, waiting: [] } : null, openings: new Map(),
     ...(captureRootOwners ? { rootOwners: [], rootList: document.children } : {}),
   }
@@ -688,6 +781,7 @@ export function applyProfile(
     taskLabels,
     gone: filter.gone,
     goneTargets: filter.goneTargets,
+    textLinks: filter.textLinks,
     ...(filter.rootOwners === undefined ? {} : { rootOwners: filter.rootOwners }),
     before: (list) => filter.undo.get(list as Node[])?.before ?? list,
     restore: () => {
@@ -704,18 +798,7 @@ export function applyProfile(
  * The resolution as the render sees it under a profile: a note keeps its number, and only the
  * references that the degraded forms left write a backlink. A note with none writes nothing.
  */
-export function liveResolution(resolution: Resolution, gone: ReadonlySet<Node>, goneTargets: ReadonlySet<string>): Resolution {
-  if (gone.size === 0 && goneTargets.size === 0) return resolution
-  return { ...resolution, notes: writtenNotes(resolution.notes, gone), goneTargets }
-}
-
-/**
- * Degrades the blocks of `document` in place as its render does; inline nodes are left to the render. The run keeps
- * the task labels of the authored items, which a later render of the degraded tree cannot see.
- */
-export function profiledBlocks(document: DocumentNode, resolution: Resolution, settings: Settings):
-  Pick<ProfileRun, 'restore' | 'taskLabels'> {
-  const rule = PROFILES.get(settings.profile)
-  if (rule === undefined || settings.profile === 'full') return { restore: () => undefined, taskLabels: new Map() }
-  return applyProfile(document, settings.profile, rule, resolution.xrefText, settings, { blocksOnly: true })
+export function liveResolution(resolution: Resolution, { gone, goneTargets, textLinks }: ProfileRun): Resolution {
+  if (gone.size === 0 && goneTargets.size === 0) return textLinks.size === 0 ? resolution : { ...resolution, textLinks }
+  return { ...resolution, notes: writtenNotes(resolution.notes, gone), goneTargets, textLinks }
 }

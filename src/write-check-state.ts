@@ -2,6 +2,7 @@
 import type { Node, TextNode } from './ast.ts'
 import type { AttributeMemo } from './attributes.ts'
 import type { SignRun } from './write-sign-runs.ts'
+import type { SpelledCells } from './table-grid.ts'
 import type { Writer } from './write-state.ts'
 
 /** The last brace of a parsed text read up to `offset`, and where its attribute block ends. */
@@ -35,6 +36,13 @@ export interface Check {
   respelled: Set<Node>
   /** A block read back as another block, so the blocks behind it were not compared one by one. */
   misaligned: boolean
+  /** C2-B-067, C2-W-124: the blocks hold a lost list or node that other blocks are read from, so the texts alone tell what to repair. */
+  settlesByText: boolean
+  /**
+   * C2-W-088: the first byte of the nodes under comparison where these are the lines of a list that no term opens, found
+   * by their text (`comparePlaced`). Null elsewhere.
+   */
+  places: ReadonlyMap<Node, number> | null
   /** What no change repairs. It is reported when a round asks for no change. */
   losses: [Node, string | null][]
   /** Cached shape comparison for this readback; text fields are judged only after its nodes survive. */
@@ -45,8 +53,9 @@ export interface Check {
   readback: readonly Node[] | null
   /** The flags the content under comparison was written with: in a table cell, inside emphasis, inside strong. */
   flags: number
-  /** C2-A-093: the counts of a cell are a resolution result in a table that has span marks. */
-  spanMarks: boolean
+  /** C2-A-093: the counts that the marks of the table under comparison spell, in the tree and in its parse. */
+  spelled: SpelledCells | null
+  parsedSpelled: SpelledCells | null
   /** The run of smart punctuation that was read last. */
   signRun?: SignRun
   /** The node whose inline content is under comparison. */
@@ -158,8 +167,8 @@ export interface Check {
 export function createCheck(w: Writer, stageB = false, rescueRound = false): Check {
   return {
     w, stageB, rescueRound, readsBack: false, escapes: [], retracted: [], trials: [], marks: new Map(), forms: [], respelled: new Set(),
-    misaligned: false, losses: [], structureMatches: null, group: null, readback: null, flags: 0,
-    spanMarks: false, owner: null, chains: [], source: null, bytes: null, ascii: null,
+    misaligned: false, settlesByText: false, places: null, losses: [], structureMatches: null, group: null, readback: null, flags: 0,
+    spelled: null, parsedSpelled: null, owner: null, chains: [], source: null, bytes: null, ascii: null,
     lineEscapes: new Map(), ownEscapes: new Map(),
     boxed: null, openedLines: [],
     cut: false, codeTrials: new Set(), leadTrials: new Set(), closers: new Set(), labelBrackets: new Map(), textStarts: new Map(),
@@ -176,4 +185,19 @@ export function createCheck(w: Writer, stageB = false, rescueRound = false): Che
 /** The number of changes the comparison has asked for so far. */
 export function changes(c: Check): number {
   return c.escapes.length + c.forms.length + c.retracted.length
+}
+
+/**
+ * The text `value` that stands in a probe for markup beside `anchor`, as the word before a content. A probe below
+ * may escape it, so a probe made again must see the same node, or its result names a node no longer written.
+ */
+export function standIn(w: Pick<Writer, 'standIns'>, anchor: Node, role: string, value: string): TextNode {
+  const roles = w.standIns.get(anchor) ?? new Map<string, TextNode>()
+  w.standIns.set(anchor, roles)
+  const name = `${role} ${value}`
+  const known = roles.get(name)
+  if (known !== undefined) return known
+  const node: TextNode = { type: 'text', value }
+  roles.set(name, node)
+  return node
 }

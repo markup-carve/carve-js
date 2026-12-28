@@ -391,3 +391,61 @@ it('respells a case-only fragment to a heading whose own text ends in a number, 
     { target: 'b.md#twin-2', status: 'unresolved', reason: 'fragment missing from target' },
   ])
 })
+
+it('keeps template, SVG and text content apart past the depth limit (carve#8840)', () => {
+  const root = mkdtempSync(join(tmpdir(), 'carve-migrate-'))
+  roots.push(root)
+  const source = join(root, 'source')
+  mkdirSync(source)
+  const deep = '<div>'.repeat(700)
+  const bold = Array.from({ length: 610 }, (_, at) => `<b id="b${at}">`).join('')
+  const cases: Record<string, [html: string, found: boolean]> = {
+    'svg-template': [`${deep}<svg><template/></svg><i id="x">`, true],
+    'svg-template-content': [`${deep}<svg><template><a id="x"></a></template></svg>`, true],
+    'svg-title': [`${deep}<svg><title/><style/></svg><i id="x">`, true],
+    'svg-exit': [`${deep}<svg><p><template><i id="x"></i></template>`, false],
+    'svg-html': [`${deep}<svg><foreignObject><template><i id="x"></i></template></foreignObject></svg>`, false],
+    'html-template': [`${deep}<template/><i id="x"></i>`, false],
+    'html-script': [`${deep}<script/>"<i id='x'>"</script>`, false],
+    'svg-left-open': [`${deep}<div><svg></div><style>/*<!--*/</style><i id="x">`, true],
+    'svg-cdata': [`${deep}<svg><style><![CDATA[ a > b <!-- ]]></style></svg><i id="x">`, true],
+    'svg-desc': [`${deep}<svg><desc><template><i id="x"></i></template></desc></svg>`, false],
+    'math-text': [`${deep}<math><mtext><script>"<i id='x'>"</script></mtext></math>`, false],
+    'template-svg-template': [`${deep}<template><svg><template></template></svg><i id="x"></i></template>`, false],
+    'templates': [`<div>${'<template>'.repeat(700)}${deep}${'</template>'.repeat(699)}<i id="x"></i>`, false],
+    'templates-closed': [`<div>${'<template>'.repeat(700)}${deep}${'</template>'.repeat(700)}<i id="x"></i>`, true],
+    'templates-left-open': [`<div>${'<template>'.repeat(700)}${deep}${'</template>'.repeat(200)}<i id="x"></i>`, false],
+    'select': [`<select><template>${deep}${'</div>'.repeat(700)}</template><i id="x">`, false],
+    'form-in-form': [`<form>${deep}<form id="x">`, false],
+    'row-without-table': [`${deep}<tr id="x">`, false],
+    // The text, or the tag of the template, opens the elements that pass the limit.
+    'tag-switch': [`<div><p>${bold}</p>${'<div>'.repeat(20)}<span><template><i id="x"></i></template></span></div>`, false],
+    'text-switch': [`<div><template><p>${bold}</p>${'<div>'.repeat(20)}x<i id="x"></i></template></div>`, false],
+  }
+  for (const [name, [html]] of Object.entries(cases)) writeFileSync(join(source, `${name}.md`), `[x](#x)\n\n${html}\n`)
+  const report = reportOf(migrateMarkdownDirectory(source, join(root, 'output')).report)
+  for (const [name, [, found]] of Object.entries(cases)) {
+    expect([name, fileOf(report, `${name}.md`).links[0]?.status]).toEqual([name, found ? 'valid' : 'unresolved'])
+  }
+})
+
+it('checks raw HTML nested 100,000 levels deep (carve#8840)', () => {
+  const root = mkdtempSync(join(tmpdir(), 'carve-migrate-'))
+  roots.push(root)
+  const source = join(root, 'source')
+  mkdirSync(source)
+  const deep = '<div>'.repeat(100_000)
+  writeFileSync(join(source, 'image.md'), `${deep}<img src="g.png">\n`)
+  writeFileSync(join(source, 'mixed.md'), `[a](#deep) [b](#hidden)\n\n${deep}<p id="deep"><script>"<img src='no.png'>"</script>`
+    + '<template><i id="hidden"></i></template><svg><title/><use xlink:href="u.svg"/></svg><a href="image.md">x</a>\n')
+  const report = reportOf(migrateMarkdownDirectory(source, join(root, 'output')).report)
+  expect(fileOf(report, 'image.md').links).toEqual([
+    { target: 'g.png', status: 'unresolved', reason: 'target missing from output' },
+  ])
+  expect(fileOf(report, 'mixed.md').links).toEqual([
+    { target: '#deep', status: 'valid' },
+    { target: '#hidden', status: 'unresolved', reason: 'fragment missing from target' },
+    { target: 'u.svg', status: 'unresolved', reason: 'target missing from output' },
+    { target: 'image.md', status: 'unresolved', reason: 'raw HTML link needs manual rewrite' },
+  ])
+})

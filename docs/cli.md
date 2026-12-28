@@ -25,7 +25,7 @@ npx carve diff old.crv new.crv
 npx carve merge base.crv ours.crv theirs.crv
 ```
 
-`carve upgrade` rewrites a Carve 0.1 document into 0.2 so it renders the same. `carve fix` rewrites Markdown and Djot habits such as `**b**` to their Carve spelling. `carve flatten` writes a document with its includes expanded in place. `carve diff` writes the JSON Patch between the trees of two files.
+`carve upgrade` rewrites a Carve 0.1 document into 0.2 so it renders the same. `carve fix` rewrites Markdown and Djot habits such as `**b**` to their Carve spelling. `carve flatten` writes a document with its includes expanded in place. `carve diff` writes the JSON Patch between the trees of two files. `carve git diff` and `carve git merge` are the Git drivers that the [README](../README.md#semantic-git-diffs-and-merges-with-carve-js) sets up.
 
 `carve merge [--json | --keep-layout] BASE OURS THEIRS` merges three source files through `mergeTree`. A clean merge writes canonical
 Carve and exits 0. A structural conflict exits 1 with `carve[merge-conflict]:` on standard error; plain mode writes
@@ -80,6 +80,7 @@ A file fails with status 1 and the run goes on with the next file when:
 | `heading-closing-hashes` | `# Title ##` | `# Title` |
 | `thematic-break-spelling` | `---` | `***` |
 | `plus-attach` | `- +` above `text` | `- text` |
+| `deprecated-semantic-name-form` | `:kbd[Ctrl]` | `[Ctrl]{kbd}` |
 
 `plus-attach` (C2-W-162) is off by default. Enable it with `carve fix --rules '{"plus-attach":"on"}' doc.crv`. It rewrites a column-0 plus (C2-B-240 to C2-B-253) to the plus-free form it reads as. A `+` alone on a line directly below a list item or a quote becomes a blank line, and the block below it is indented by the item's content column or prefixed with the quote mark. `- +` (or `- [ ] +`) is joined with the line below it. The replacement covers the plus line through the last line of the attached block, so `- a`, `+`, ```` ```sh ````, `make`, ```` ``` ```` becomes `- a`, a blank line, then the fence indented by two spaces. A `+` that the parser refuses stays as written; `plus-refused` reports why.
 
@@ -94,6 +95,10 @@ A fix is applied only when it holds:
 - Fixes repeat until a pass changes nothing, so a habit nested in another is fixed too.
 
 Without `--write`, the fixed source goes to standard output, and `FILE: fixed RULE COUNT, ...` and the entries that remain go to standard error. With `--write` (`-w`), each changed file is replaced and the remaining entries are the product, as lines or with `--json` as a report. The status is that of `lint` on the fixed source. `--write` without `--fix`, and `--json` without `--write`, are refused with `usage`.
+
+## `carve upgrade --write`
+
+A file is written only when its 0.2 HTML matches the 0.1 HTML, or differs only by documented changes. Otherwise the whole file stays as it was, including rewrites that are listed in its records, the status is 1, and standard error has the line `carve: FILE not written: its HTML would change`. With `--json` that line is left out; `check` is `mismatch`, or `explained` for a loss that has no 0.2 spelling, such as an attachment boundary of U-439.
 
 ## `carve upgrade --migrate`
 
@@ -128,7 +133,7 @@ GFM import diagnostics include `import-assessment` records for source constructs
 
 ## Flags on the specified commands
 
-- `-o FILE`, `--output FILE` on `render`, `fmt`, `import` and `flatten`: the product of the run goes to `FILE` instead of standard output. What the files before a failure of status 2 produced is written too. `fmt` refuses it with `--write`, `--check` or `--diff`, and every command refuses it when a report names the same path.
+- `-o FILE`, `--output FILE` on `render`, `fmt`, `import` and `flatten`: the product of the run goes to `FILE` instead of standard output. What the files before a failure produced is written too. A failed run that produced nothing leaves `FILE` as it was. `FILE` may be one of the inputs. It stays as it was if the run has no result for that input: the run stopped before it, or could not convert it. `fmt` refuses it with `--write`, `--check` or `--diff`, and every command refuses it when a report names the same path.
 - `--strict` on `render` and `lint`: a file that wrote any entry ends with status 1, a hint included. `render --strict` still writes the HTML; `--strict-losses` is the flag that withholds it.
 - `--upgrade` on `lint`: turns on the migration notices, the rules that report 0.2 text which 0.1 read differently. A document whose line-1 frontmatter declares `carve: 0.1` gets them without the flag (C2-W-156).
 - `--ignore FILE-ID` on `lint`, repeatable: the entries of that file are dropped. An included file is named by its id, its path from the include root; the entry file by its name as given.
@@ -182,23 +187,17 @@ The `carve` program of 0.1.x took the commands and flags below, which 0.2 remove
 | `portability`, `trace` | none; Djot portability checks and the decision trace are not part of 0.2 |
 | `-h`, `-V` | accepted aliases for `--help`, `--version` |
 
-A first operand that is an existing regular file named `migrate`, `merge`, `portability`, or `trace` is a filename,
-so the default render command opens it. Before the next patch, each bare name was rejected as a removed command.
-For example, with a file named `trace` containing `A word.`:
+A first operand `migrate`, `merge`, `portability` or `trace` is always the command word, even when a file of that name
+exists. The removed commands are refused with migration guidance and status 2. Name the command to open such a file:
+with a file named `trace` containing `A word.`:
 
 ```text
-# Before
 $ carve trace
 carve[usage]: command trace was removed; the parser trace command was removed in Carve 0.2
 
-# After
-$ carve trace
+$ carve render trace
 <p>A word.</p>
 ```
-
-The same before/after rule applies to `migrate`, `merge`, and `portability`. A missing file still gets migration
-guidance for removed commands. When a file named `merge` exists and three operands follow it
-(`carve merge BASE OURS THEIRS`), the merge command wins. `--json` may precede the three operands.
 
 The removed lint switches and output aliases produce a usage error with migration guidance.
 An old Action tag still defaults to npm `latest`: set its `version` input to the matching 0.1 release. From Action

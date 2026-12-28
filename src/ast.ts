@@ -159,6 +159,12 @@ export function childNodes(node: NodeSlots): readonly Node[] {
   return node.children ?? NO_NODES
 }
 
+/** `node` with `children` in place of its own, or `node` itself where they are the same nodes. */
+export function withContent(node: Node, children: Node[]): Node {
+  const own = childNodes(node)
+  return children.length === own.length && children.every((child, at) => child === own[at]) ? node : { ...node, children } as Node
+}
+
 /** C2-A-175: the inline content of `node` in written order; a ruby gives each base, then its annotation. */
 export function writtenInlines(node: Node): readonly Node[] {
   if (node.type !== 'ruby') return childNodes(node)
@@ -225,9 +231,27 @@ export const SOURCE_ORDER = 1
 
 // C2-A-025: metadata slots are the suffix of every generated row; this table is derived from
 // NODE_SLOTS, so a new nonmetadata child slot automatically enters the walk.
-const CORE_SLOTS: ReadonlyMap<string, readonly string[]> = new Map(
-  [...NODE_SLOTS].map(([type, paths]) => [type, paths.filter((path) => !path.startsWith('metadata.'))]),
-)
+const CORE_SLOTS = slotRows((path) => !path.startsWith('metadata.'))
+const ALL_SLOTS = slotRows(() => true)
+
+/** The slots of a node type. A path with `isField` is the name of one field. */
+interface SlotRow { slots: readonly { path: string, isField: boolean }[], childrenOnly: boolean, titled: boolean }
+
+/** The types without a slot have no row. */
+function slotRows(holds: (path: string) => boolean): ReadonlyMap<string, SlotRow> {
+  const rows = new Map<string, SlotRow>()
+  for (const [type, all] of NODE_SLOTS) {
+    const paths = all.filter(holds)
+    if (paths.length === 0) continue
+    const slots = paths.map((path) => ({ path, isField: !path.includes('.') }))
+    rows.set(type, { slots, childrenOnly: paths.length === 1 && paths[0] === 'children', titled: paths.includes('title') })
+  }
+  return rows
+}
+
+function slotRow(node: Node): SlotRow | undefined {
+  return (node.metadata === undefined ? CORE_SLOTS : ALL_SLOTS).get(node.type)
+}
 
 export const NO_SLOTS = 0
 export const CHILDREN_ONLY = 1
@@ -235,9 +259,9 @@ export const MIXED_SLOTS = 2
 
 /** C2-A-025: the generated row's shape, including metadata slots when metadata is present. */
 export function slotShape(node: Node): 0 | 1 | 2 {
-  const slots = (node.metadata === undefined ? CORE_SLOTS : NODE_SLOTS).get(node.type)
-  if (slots === undefined || slots.length === 0) return NO_SLOTS
-  return slots.length === 1 && slots[0] === 'children' ? CHILDREN_ONLY : MIXED_SLOTS
+  const row = slotRow(node)
+  if (row === undefined) return NO_SLOTS
+  return row.childrenOnly ? CHILDREN_ONLY : MIXED_SLOTS
 }
 
 /**
@@ -246,16 +270,20 @@ export function slotShape(node: Node): 0 | 1 | 2 {
  */
 export function forEachSlot(node: Node, visit: SlotVisitor, order = SPEC_ORDER,
   declarations: readonly ExtensionDeclaration[] = []): void {
-  const slots = (node.metadata === undefined ? CORE_SLOTS : NODE_SLOTS).get(node.type) ?? []
-  if (slots.length === 0) return
-  if (slots.length === 1 && slots[0] === 'children') {
+  // Most nodes are texts, whose only slots are those of the metadata.
+  if (node.type === 'text' && node.metadata === undefined) return
+  const row = slotRow(node)
+  if (row === undefined) return
+  if (row.childrenOnly) {
     visit(childNodes(node), 'children', false)
     return
   }
-  if (order === SOURCE_ORDER && slots.includes('title')) visitSlot(node, 'title', visit, declarations)
-  for (const path of slots) {
-    if (order === SOURCE_ORDER && path === 'title') continue
-    visitSlot(node, path, visit, declarations)
+  const fields = node as unknown as Readonly<Record<string, unknown>>
+  const titleFirst = order === SOURCE_ORDER && row.titled
+  if (titleFirst) visitValue(fields['title'], 'title', visit)
+  for (const { path, isField } of row.slots) {
+    if (!isField) visitSlot(node, path, visit, declarations)
+    else if (fields[path] !== undefined && !(titleFirst && path === 'title')) visitValue(fields[path], path, visit)
   }
 }
 
@@ -317,10 +345,6 @@ function isNode(value: unknown): value is Node {
 
 function visitSlot(node: Node, path: string, visit: SlotVisitor,
   declarations: readonly ExtensionDeclaration[]): void {
-  if (!path.includes('.')) {
-    visitValue((node as unknown as Record<string, unknown>)[path], path, visit)
-    return
-  }
   if (path === 'slots.*' && (node.type === 'block_extension' || node.type === 'inline_extension')) {
     visitExtensionSlots(node, visit, declarations)
     return
@@ -392,12 +416,13 @@ function visitWildcard(node: Node, path: string, visit: SlotVisitor): void {
 }
 
 function visitValue(value: unknown, step: string, visit: SlotVisitor): void {
-  if (isNode(value)) visit([value], step, true)
-  else if (isNodeList(value)) visit(value, step, false)
+  if (Array.isArray(value)) {
+    if (isNodeList(value)) visit(value, step, false)
+  } else if (isNode(value)) visit([value], step, true)
 }
 
-function isNodeList(value: unknown): value is Node[] {
-  return Array.isArray(value) && (value.length === 0 || isNode(value[0]))
+function isNodeList(value: readonly unknown[]): value is Node[] {
+  return value.length === 0 || isNode(value[0])
 }
 
 /** Whether `node` is of type `type`. */
@@ -454,14 +479,17 @@ export function cloneExpanded(root: DocumentNode | Node[], paths?: ReadonlySet<N
 
 // A selective copy of a shared fallback belongs to the same parse and retains its source facts.
 const SOURCE_NODES = new WeakMap<Node, Node>()
+let holdsSourceNodes = false
 
 export function sourceNode(node: Node): Node {
-  return SOURCE_NODES.get(node) ?? node
+  return holdsSourceNodes ? SOURCE_NODES.get(node) ?? node : node
 }
 
 function keepSourceNode(field: ExpandedRecord | ExpandedField[], child: ExpandedRecord | ExpandedField[],
   paths?: ReadonlySet<Node>): void {
-  if (paths !== undefined && isNode(field) && isNode(child)) SOURCE_NODES.set(child, sourceNode(field))
+  if (paths === undefined || !isNode(field) || !isNode(child)) return
+  SOURCE_NODES.set(child, sourceNode(field))
+  holdsSourceNodes = true
 }
 
 function outsidePaths(field: object, paths: ReadonlySet<Node> | undefined): boolean {

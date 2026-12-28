@@ -4,6 +4,7 @@ import { DEFINITION_TYPES, type DocumentNode, forEachSlot, type IncludeNode, typ
 import { type OuterScope, type ParseFacts, type ParsedTree } from './ast-blocks.ts'
 import { addFinding, type Findings } from './diagnostics.ts'
 import { isDiagnosticCode, type DiagnosticCode } from './diagnostic-codes.ts'
+import { expandFallbacks } from './expand-fallbacks.ts'
 import { INCLUDE_KEY_REPEATED, INCLUDE_KEY_UNKNOWN, INCLUDE_VALUE_MISSING, INCLUDE_VALUE_SHAPE, optionProblem } from './include.ts'
 import { codeChildren, isTableInclude } from './include-code.ts'
 import { type IncludeAnswer, type IncludeError, type IncludeRequest, type IncludeSettings } from './include-settings.ts'
@@ -27,6 +28,8 @@ interface Expansion {
   positions: boolean
   /** C2-N-065: the bytes of the texts the resolver returned and the cap accepted. */
   spent: number
+  /** C2-N-067: the includes tested before the current one, refused ones too. */
+  tested: number
   findings: Findings
   facts: ParseFacts[]
   /** The expanded includes in tree order, for the shifts (C2-N-050). */
@@ -57,7 +60,7 @@ export interface Selected {
   scope: OuterScope
 }
 
-/** The message of an include code, with the values its template names. */
+/** The message of an include code or cause, with the values its template names. */
 export function includeMessage(code: string, values: Readonly<Record<string, string>>): string {
   const reason = values['reason']
   const optionIndex = reason === INCLUDE_KEY_UNKNOWN ? 0 : reason === INCLUDE_KEY_REPEATED ? 1
@@ -82,7 +85,9 @@ function report(findings: Findings, node: Node, code: DiagnosticCode, values: Re
 function fail(exp: Expansion, node: IncludeNode, failure: Failure): void {
   const code = INCLUDE_CAUSES.get(failure.cause)?.code ?? failure.cause
   if (!isDiagnosticCode(code)) throw new Error(`unknown include diagnostic code: ${code}`)
-  report(exp.findings, node, code, { path: node.path, ...failure.values })
+  const template = INCLUDE_MESSAGES.has(failure.cause) ? failure.cause : code
+  const message = includeMessage(template, { path: node.path, ...failure.values })
+  addFinding(exp.findings, node, { code, severity: 'warning', channel: 'parse', message })
 }
 
 /** C2-N-003: without a resolver every include stays unexpanded and is reported. */
@@ -120,6 +125,7 @@ function invalidReason(node: IncludeNode, entry: string): string {
 
 /** C2-N-062: the causes tested before the resolver is called, in the order of `data/includes.json`. */
 function beforeResolver(exp: Expansion, node: IncludeNode, frame: Frame): Failure | null {
+  const place = ++exp.tested
   // A bad key is more useful to report than a bad value on an earlier option.
   const invalid = node.invalid?.find((entry) => invalidReason(node, entry) === INCLUDE_KEY_UNKNOWN) ?? node.invalid?.[0]
   if (invalid !== undefined) return { cause: 'option-invalid', values: { option: invalid, reason: invalidReason(node, invalid) } }
@@ -127,6 +133,7 @@ function beforeResolver(exp: Expansion, node: IncludeNode, frame: Frame): Failur
   if (reason !== null) return { cause: 'conflict', values: { reason } }
   if (frame.depth + 1 > exp.settings.depth) return { cause: 'depth', values: { limit: String(exp.settings.depth) } }
   if (exp.spent >= exp.settings.bytes) return { cause: 'size-spent', values: { limit: String(exp.settings.bytes) } }
+  if (place > exp.settings.count) return { cause: 'count-spent', values: { limit: String(exp.settings.count) } }
   return null
 }
 
@@ -206,7 +213,8 @@ function movePositions(nodes: readonly Node[], lines: number, bytes: number): vo
 /** C2-N-036: the lines of `range` parsed as a document, positioned in the file. */
 function parseLines(exp: Expansion, text: string, lines: FileLines, range: LineRange, scope: OuterScope): ParsedTree {
   if (range.from >= range.to) return exp.parse('', scope)
-  const start = lines.starts[range.from]!
+  // A slice from line 1 holds the U+FEFF too, and stands where the file starts.
+  const start = range.from === 0 ? 0 : lines.starts[range.from]!
   const slice = text.slice(start, lines.nexts[range.to - 1])
   // C2-N-020: frontmatter belongs to the file, so only a selection from its line 1 opens it.
   const parsed = exp.parse(slice, scope, false, range.from === 0)
@@ -214,10 +222,8 @@ function parseLines(exp: Expansion, text: string, lines: FileLines, range: LineR
   const startOfFile = slice.charCodeAt(0) === 0xfeff ? slice.slice(1) : slice
   if (range.from === 0 && first?.type === 'frontmatter' &&
     (startOfFile.startsWith('---') || startOfFile.startsWith('{'))) leadingIncludedFrontmatter.add(first)
-  // A slice from line 1 holds the U+FEFF too, and stands where the file starts.
-  const from = range.from === 0 ? 0 : start
-  if (from === 0) return parsed
-  const bytes = utf8Length(text.slice(0, from))
+  if (start === 0) return parsed
+  const bytes = utf8Length(text.slice(0, start))
   if (exp.positions) movePositions(parsed.document.children, range.from, bytes)
   return { ...parsed, facts: parsed.facts === null ? null : movedFindings(parsed.facts, range.from, bytes) }
 }
@@ -281,8 +287,22 @@ function selectionWithDefinitions(exp: Expansion, text: string, lines: FileLines
     const line = (node.pos?.startLine ?? 0) - 1
     return DEFINITION_TYPES.includes(node.type) && (line < range.from || line >= range.to)
   })
+  const includes = [...selected.includes, ...includesIn(outside, whole.facts?.includes ?? [])]
   if (!exp.positions) dropPositions(outside)
-  return { ...selected, children: [...selected.children, ...outside], facts: withOutsideSnippets(selected.facts, whole.facts, outside) }
+  const facts = withOutsideSnippets(selected.facts, whole.facts, outside)
+  return { ...selected, children: [...selected.children, ...outside], facts, includes }
+}
+
+/** C2-N-018: the includes among `includes` that stand inside `nodes`. */
+function includesIn(nodes: readonly Node[], includes: readonly IncludeNode[]): readonly IncludeNode[] {
+  if (includes.length === 0) return includes
+  const held = new Set<Node>()
+  const pending: Node[] = [...nodes]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    held.add(node)
+    forEachSlot(node, (list) => { for (const child of list) pending.push(child) })
+  }
+  return includes.filter((node) => held.has(node))
 }
 
 /** The appended definitions may hold snippet definitions and uses the selected lines do not. */
@@ -338,7 +358,7 @@ export function expandTree(
   parsed: ParsedTree, settings: IncludeSettings, parse: FileParse, headingIds: HeadingIds, positions: boolean,
 ): Expanded {
   const findings: Findings = { entries: [], nodes: [] }
-  const exp: Expansion = { settings, parse, headingIds, positions, spent: 0, findings, facts: [], expanded: [],
+  const exp: Expansion = { settings, parse, headingIds, positions, spent: 0, tested: 0, findings, facts: [], expanded: [],
     sources: new Map() }
   const facts = parsed.facts
   const document: DocumentNode = parsed.document
@@ -346,5 +366,6 @@ export function expandTree(
   const frame: Frame = { file: settings.file, depth: 0, around: [], scope: facts?.scope ?? EMPTY_SCOPE }
   for (const node of facts?.includes ?? []) expandOne(exp, node, frame)
   if (exp.expanded.some((node) => node.options?.shift !== undefined)) applyShifts(document, findings)
+  if (exp.expanded.length > 0) expandFallbacks(document.children)
   return { facts: exp.facts, findings, sources: exp.sources }
 }

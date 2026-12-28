@@ -30,17 +30,18 @@ export function eventFlags(tag: number): number {
 }
 
 /**
- * A reader of the first `length` ints of an event array, one event at a time. Readers outside this
+ * A reader of the first `length` ints of an event array, one event at a time, from the event at `from`. Readers outside this
  * module go through it and never index the array themselves.
  */
 export class EventCursor {
   private readonly events: Int32Array
   private readonly length: number
-  private at = 0
+  private at: number
 
-  constructor(events: Int32Array, length: number) {
+  constructor(events: Int32Array, length: number, from = 0) {
     this.events = events
     this.length = length
+    this.at = from
   }
 
   /** Whether the cursor stands on an event. */

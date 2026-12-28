@@ -1,6 +1,6 @@
 // C2-I-098 to C2-I-100: each occurrence of a defined term in the ordinary text of an inline flow
 // is an abbreviation node. A term is ASCII letters and digits (C2-B-084) and matches a whole word.
-import { PieceSlicer, SourceCursor } from './joined-text.ts'
+import { SourceCursor } from './joined-text.ts'
 import { type AbbreviationNode, type Inline, type InlineParent, isInlineParent, type TextNode } from './ast.ts'
 import { addText, type TreeContext } from './ast-inline.ts'
 import { utf8Length } from './positions.ts'
@@ -101,38 +101,6 @@ function addTerm(split: Split, at: number, end: number, expansion: string): void
   split.done = end
 }
 
-/** The text parts of a joined text keep their source pieces. */
-function noteJoinedParts({ ctx, node, value, parts, atoms }: Split): void {
-  const pieces = ctx.trace?.joined.get(node)
-  if (pieces === undefined) return
-  const slicer = new PieceSlicer(new SourceCursor(ctx.src, value, atoms), value.length, pieces)
-  let at = 0
-  for (const part of parts) {
-    const size = part.type === 'text' ? part.value.length : part.type === 'abbreviation' ? part.key.length : 0
-    if (part.type === 'text') ctx.trace?.joined.set(part, slicer.slice(at, at + size))
-    at += size
-  }
-}
-
-/** C2-L-020: the part that holds the joining space of a fragment, or the first part behind a hard break, records its start. */
-function noteFragmentStarts({ ctx, node, parts }: Split): void {
-  const breaks = ctx.trace?.breaks.get(node)
-  if (breaks === undefined) return
-  let at = 0
-  let next = 0
-  for (const part of parts) {
-    const end = at + (part.type === 'text' ? part.value.length : part.type === 'abbreviation' ? part.key.length : 0)
-    const own: number[] = []
-    // The record holds pairs: the offset in the text and the start of the fragment in the source.
-    for (; (breaks[next] ?? Infinity) <= end; next += 2) {
-      const [offset = 0, fragment = 0] = breaks.slice(next, next + 2)
-      own.push(offset - at, fragment)
-    }
-    if (own.length > 0) ctx.trace?.breaks.set(part, own)
-    at = end
-  }
-}
-
 /** The parts of one text node: its text around the abbreviation nodes of the terms in it, or null when it holds none. */
 /** C2-I-099: whether the word `[at, end)` of `value` stands alone: the character on each side is absent or is no word character. */
 function standsAlone(value: string, at: number, end: number, before: number, after: number): boolean {
@@ -166,8 +134,6 @@ function splitText(ctx: TreeContext, node: TextNode, before: number, after: numb
   }
   if (split.parts.length === 0) return null
   if (split.done < value.length) addText(ctx, split.parts, value.slice(split.done), offsetOf(split, split.done), node.pos?.endOffset ?? -1)
-  noteJoinedParts(split)
-  noteFragmentStarts(split)
   return split.parts
 }
 

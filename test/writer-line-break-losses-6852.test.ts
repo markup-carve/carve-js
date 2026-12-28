@@ -79,6 +79,6 @@ describe('a hard break in a line', () => {
   it('keeps its backslash where only an unwritten node stands between it and a blank', () => {
     const [source, losses] = write([text('a '), strong(), hard, text('b')])
     expect(source).toBe('a \\\nb')
-    expect(losses).not.toContain('s 0.2')
+    expect(losses).toContain('s 0.2')
   })
 })

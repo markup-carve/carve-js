@@ -10,13 +10,11 @@ import {
   type AbbreviationDefNode, type AdmonitionNode,
   type BlockExtensionNode,
   type BlockQuoteNode, childNodes,
-  cloneTree,
   type CommentNode, type DefinitionDescriptionNode, type DefinitionListNode, type DefinitionTermNode, type DirectiveNode, type DivNode,
   type FigureGroupNode, type FootnoteNode,
   forEachSlot,
   type HeadingNode, type IncludeNode,
-  type Inline,
-  isInlineParent,
+  isInlineParent, isQualifiedExtension,
   type LeafExtensionNode,
   type LineBlockNode, type LinkReferenceDefinitionNode, type ListItemNode, type ListNode, type Node, type NodeOfType,
   type ParagraphNode,
@@ -28,12 +26,9 @@ import {
   writtenCaption
 } from './ast.ts'
 import { includeSource, unreadField } from './include.ts'
-import { setStandIn, standIn } from './diagnostics.ts'
-import { isUnclaimedDivName } from './extensions/claims.ts'
 import { leafExtensionParts } from './lines.ts'
 import { snippetUseSpelling } from './snippets.ts'
-import { DIV_KINDS, HARD_BREAKS_CLASS } from './tree-tables.ts'
-import { type BlockParts, braceBlock, isName, quoted, titleQuotes, withSpelledValues } from './write-attributes.ts'
+import { type BlockParts, braceBlock, quoted, titleQuotes, withSpelledValues } from './write-attributes.ts'
 import { emitAuthored, stanzaInlines } from './write-authored-content.ts'
 import { escapeBacktickKind } from './write-backtick-kind.ts'
 import { INDENT_TAKERS, keptByDeparture, leavesNoDirectLine, typedLine } from './write-block-departure.ts'
@@ -42,16 +37,19 @@ import { ENTRIES, hasCaption, isReadIntoContainer, isRegionMarker, writeBlocks, 
 import { writeCaption as caption } from './write-caption.ts'
 import { parseChunk } from './write-check.ts'
 import { matchingFence } from './write-fences.ts'
-import { canonicalExtensionBody, ownsExtension, sameHostFields, sourceCoreEquivalent, sourceSpelling } from './write-extension-source.ts'
+import { divName, isHardBreakDiv, usesHardBreakOpener } from './write-hard-break-div.ts'
+import { canonicalExtensionBody, coreOfSource, ownsExtension, sourceSpelling } from './write-extension-source.ts'
 import { labelText } from './write-inline-links.ts'
 import { loseAtomAttributes } from './write-inline-pairing.ts'
 import { escapeOffsets } from './write-inline-text.ts'
 import { BARE_BREAKS, IN_FIGURE_GROUP, lineCommentText, writeContent, writeInlines } from './write-inline.ts'
+import { CLASS_BREAKS } from './write-inline-flags.ts'
+import { loseUnreadEntries } from './write-check-unopened.ts'
 import { isEmptyLeaf } from './write-leaf-end.ts'
 import { listMarkers } from './write-lists.ts'
 import { AFTER_MARK, AS_CONTENT, AS_INLINES, AS_LINE, IN_TITLE, LINE_START, planLeaf } from './write-plan.ts'
 import {
-  columns, emit, emitLines, lose, loseToFallback, markLosses, notePlace, rollBackLosses, spellsInPlaceOf,
+  columns, emit, emitLines, lose, loseToFallback, markLosses, notePlace, rollBackLosses,
   type PlanWriter, type RepairWriter, type Writer,
 } from './write-state.ts'
 import { writeTable } from './write-table.ts'
@@ -63,6 +61,8 @@ type BlockWriters = { [T in keyof NodeOfType]?: (w: Writer, node: NodeOfType[T],
 /** C2-W-028: the blank lines that keep two lists of one kind apart. */
 export const LIST_BOUNDARY_BLANKS = 3
 export const NONE: readonly never[] = []
+/** A line comment without a value (C2-W-059). */
+const EMPTY_COMMENT = '%%'
 
 /** C2-W-047: the attributes of a block, as one brace block on the line above it. */
 export function attributeLine(w: PlanWriter & Pick<Writer, 'prewrittenAttributes'>,
@@ -72,13 +72,29 @@ export function attributeLine(w: PlanWriter & Pick<Writer, 'prewrittenAttributes
   if (block !== '') emit(w, prefix, block)
 }
 
+/** The loss of a heading that is left out names no extension in it and nothing in a fallback. */
+function loseHeldExtensions(w: Writer, nodes: readonly Node[], inFallback: boolean): void {
+  for (const node of nodes) {
+    const isExtension = isQualifiedExtension(node)
+    if (isExtension || (inFallback && node.type !== 'text')) lose(w, node, null)
+    const content = node.type === 'inline_extension' ? node.fallback ?? node.children : childNodes(node)
+    loseHeldExtensions(w, content, isExtension || (inFallback && node.type === 'small_caps'))
+  }
+}
+
 function textLeaf(
   w: Writer, node: ParagraphNode | HeadingNode | DefinitionTermNode, prefix: string, flags: number, mark: string, indent: string,
 ): void {
   // C2-W-117: a marker without content reads back as text. A paragraph has no marker and keeps its blank line.
-  if (node.type === 'paragraph' ? node.children.length === 0 : isEmptyLeaf(node.children)) return lose(w, node, null)
+  if (node.type === 'paragraph' ? node.children.length === 0 : isEmptyLeaf(node.children)) {
+    if (node.type === 'heading') loseHeldExtensions(w, node.children, false)
+    return lose(w, node, null)
+  }
   const above = w.lines.length
-  attributeLine(w, node, prefix)
+  // C2-W-117: below another entry of its list, the attribute line of a term reads back as text or ends the list.
+  if (node.type !== 'definition_term' || w.openingTerm === node) attributeLine(w, node, prefix)
+  // A supplied tree can hold the same term again further down.
+  if (w.openingTerm === node) w.openingTerm = null
   const attributed = w.lines.length > above
   if (node.type === 'paragraph') notePlace(w, node, prefix)
   // C2-B-154: a heading behind a lead continues past its own marker, wherever the content column of the body is.
@@ -167,89 +183,20 @@ function holdsInSlot(node: Node): boolean {
 }
 
 /**
- * Puts one space in `copy` for each line break of `original`, the list it was cloned from, and collects those spaces.
- * Each copied node stands for its original, so a loss on it is located in the tree (C2-W-159).
- */
-function spaceBreaks(copy: Node[], original: readonly Node[], spaces: Set<Node>): void {
-  for (let at = 0; at < copy.length; at++) {
-    const source = original[at]!
-    if (isLineBreak(source)) {
-      const space: TextNode = { type: 'text', value: ' ' }
-      spaces.add(space)
-      copy[at] = space
-    } else {
-      const slots: (readonly Node[])[] = []
-      forEachSlot(source, (nodes) => { slots.push(nodes) })
-      let slot = 0
-      forEachSlot(copy[at]!, (nodes) => { spaceBreaks(nodes as Node[], slots[slot++]!, spaces) })
-    }
-    setStandIn(copy[at]!, standIn(source))
-    spellsInPlaceOf(copy[at]!, source)
-  }
-}
-
-/** A copy of the inline nodes with every line break, in any slot, as one space, or null where there is none. */
-function spacedBreaks(nodes: readonly Inline[], endsLine = true): Inline[] | null {
-  if (!holdsBreak(nodes)) return null
-  const copy = cloneTree(nodes as Inline[])
-  const spaces = new Set<Node>()
-  spaceBreaks(copy, nodes, spaces)
-  if (endsLine) dropEndSpaces(copy, spaces)
-  return copy
-}
-
-/**
- * C2-W-151: the space of a break that ends the line, also inside small caps, which are not written, is no source.
- * Whether only such spaces, or nothing, were left: then the nodes before them end the line too.
- */
-function dropEndSpaces(nodes: Node[], spaces: ReadonlySet<Node>): boolean {
-  for (let at = nodes.length - 1; at >= 0; at--) {
-    const node = nodes[at]!
-    if (node.type === 'small_caps') {
-      if (!dropEndSpaces(node.children, spaces)) return false
-    } else if (spaces.has(node)) {
-      nodes.splice(at, 1)
-    } else {
-      return false
-    }
-  }
-  return true
-}
-
-/** One copy per value and write, so each round of the writer reports on the same nodes and a loss is found once. */
-const ONE_LINE = new WeakMap<Writer, Map<readonly Inline[], Inline[] | null>>()
-
-/** The snippet value as it is written on one line: `spacedBreaks`, but a hard break at the end is a backslash (C2-W-159). */
-function onOneLine(w: Writer, nodes: readonly Inline[]): Inline[] | null {
-  let copies = ONE_LINE.get(w)
-  if (copies === undefined) ONE_LINE.set(w, copies = new Map<readonly Inline[], Inline[] | null>())
-  let spaced = copies.get(nodes)
-  if (spaced === undefined) copies.set(nodes, spaced = spacedValue(nodes))
-  return spaced
-}
-
-function spacedValue(nodes: readonly Inline[]): Inline[] | null {
-  const last = nodes.at(-1)
-  if (last?.type !== 'hard_break') return spacedBreaks(nodes)
-  const spaced = spacedBreaks(nodes.slice(0, -1), false)
-  return spaced === null ? null : [...spaced, last]
-}
-
-/**
- * C2-W-159: `{$`, the name, the attributes as the parts of one block, `}: ` and the value on one line. A line break
- * of a supplied value with content behind it is written as one space and reported.
+ * C2-W-159: `{$`, the name, the attributes as the parts of one block, `}: ` and the value on one line, whose
+ * line breaks `spaceSnippetBreaks` replaced.
  */
 function snippetDefinition(w: Writer, node: SnippetDefinitionNode, prefix: string, flags: number): void {
   const block = braceBlock(node)
   const marker = '{$' + node.name + (block === '' ? '' : ` ${block.slice(1, -1)}`) + '}: '
-  const spaced = onOneLine(w, node.children)
-  if (spaced !== null) lose(w, node, null)
-  const children = spaced ?? node.children
+  const { children } = node
   w.lead = (w.lead ?? prefix) + marker
   const authored = w.authoredLeaves.get(node)
   if (authored !== undefined) return emitLines(w, prefix, '', authored)
   escapeBacktickKind(w, children)
   const content = planLeaf(w, children, flags, writeContent(w, children, flags), AS_CONTENT, AFTER_MARK)
+  // C2-B-236: a marker with no value is text.
+  if (content === '') lose(w, node, null)
   w.trialSpellings?.set(node, content)
   emitLines(w, prefix, '', content)
 }
@@ -428,9 +375,9 @@ function body(
   w.lead = (w.lead ?? prefix) + mark
   writeBlocks(w, node.children, prefix + ' '.repeat(behind + width), flags, tight)
   if (w.lead === null) return
-  // C2-W-057: an empty body has no spelling.
+  // C2-W-057: an empty body is its marker and a comment, also where an extension gave way to a fallback without content.
   lose(w, node, null)
-  emit(w, prefix, '')
+  emit(w, prefix, node.type === 'footnote' ? '' : EMPTY_COMMENT)
 }
 
 function footnote(w: Writer, node: FootnoteNode, prefix: string, flags: number): void {
@@ -486,12 +433,12 @@ function definitionList(w: Writer, node: DefinitionListNode, prefix: string, fla
   const entries = node.children
   if (entries.length === 0) return lose(w, node, null)
   attributeLine(w, node, prefix)
-  // C2-B-067: a description list opened on the marker line takes its descriptions at its own column, behind the box.
-  writeSiblings(w, entries, prefix + ' '.repeat(leadIndent(w, prefix)), flags, ENTRIES)
-  // C2-B-067: only a term opens the list. A description written first reads back as a paragraph.
   const first = entries.find((entry) => entry.type === 'definition_description' ||
     (entry.type === 'definition_term' && !isEmptyLeaf(entry.children)))
-  if (first?.type !== 'definition_term') lose(w, node, null)
+  w.openingTerm = first?.type === 'definition_term' ? first : null
+  // C2-B-067: a description list opened on the marker line takes its descriptions at its own column, behind the box.
+  writeSiblings(w, entries, prefix + ' '.repeat(leadIndent(w, prefix)), flags, ENTRIES)
+  loseUnreadEntries(w, node)
 }
 
 /** A block between an opener and a closer of one colon run. C2-W-032: an empty body is one blank line. */
@@ -559,37 +506,6 @@ function titleTail(w: Writer, node: DivNode | AdmonitionNode | DirectiveNode, fl
   return openerTail(w, node, title, quoted)
 }
 
-/** C2-W-039: the name of a plain div is its first class, where that class can be a name with no other meaning. */
-export function divName(w: Pick<Writer, 'extensions'>, node: DivNode): string | null {
-  const first = node.attrs?.classes?.[0]
-  if (first === undefined || !isName(first) || DIV_KINDS.has(first) || isUnclaimedDivName(node, first)) return null
-  return w.extensions.some((extension) => extension.matcher?.form === 'div' && extension.matcher.name === first) ? null : first
-}
-
-/**
- * C2-W-081: the opener of a hard-break block stands for the class, which it adds last (C2-A-068). It has no place for a
- * name, so with no fact a div that its other classes name keeps the name on its opener (C2-X-008).
- */
-export function usesHardBreakOpener(w: Pick<Writer, 'facts' | 'extensions'>, node: DivNode): boolean {
-  const classes = node.attrs?.classes ?? NONE
-  if (classes[classes.length - 1] !== HARD_BREAKS_CLASS || node.title !== undefined || node.groupLabel !== undefined) return false
-  return w.facts?.get(node)?.hardBreakOpener ?? (classes.length === 1 || divName(w, node) === null || commentEndsLine(node.children))
-}
-
-/** A line comment would take the backslash of the class form, so a hard break behind one needs the opener (C2-W-079). */
-function commentEndsLine(nodes: readonly Node[]): boolean {
-  let found = false
-  for (let at = 1; at < nodes.length && !found; at++) {
-    const before = nodes[at - 1]!
-    found = nodes[at]!.type === 'hard_break' && before.type === 'comment' && before.form === 'line'
-  }
-  for (const node of nodes) {
-    if (found) break
-    forEachSlot(node, (children) => { if (!found && commentEndsLine(children as Node[])) found = true })
-  }
-  return found
-}
-
 function div(w: Writer, node: DivNode, prefix: string, flags: number): void {
   const classes = node.attrs?.classes ?? NONE
   if (usesHardBreakOpener(w, node)) {
@@ -597,7 +513,8 @@ function div(w: Writer, node: DivNode, prefix: string, flags: number): void {
     // C2-W-080: behind the opener a hard break is the bare line ending. In the class form it keeps its backslash (C2-W-079).
     return fenced(w, node, prefix, ' \\', true, () => writeBlocks(w, node.children, prefix, flags | BARE_BREAKS, false))
   }
-  const write = (): void => writeBlocks(w, node.children, prefix, flags, false)
+  const inside = isHardBreakDiv(node) ? flags | CLASS_BREAKS : flags
+  const write = (): void => writeBlocks(w, node.children, prefix, inside, false)
   const named = divName(w, node)
   const name = w.prewrittenAttributes === node && named !== null && braceBlock(node, { skipClasses: [0] }) === ''
     ? null : named
@@ -743,7 +660,7 @@ function extensionSource(w: Writer, node: BlockExtensionNode, prefix: string): b
       source = { canonical: w.directSpelling || canonicalExtensionBody(node, w) }
       w.extensionSources.set(node, source)
     }
-    if (w.directSpelling || (source.canonical && (source.readsBack ??= sourceFormReadsBack(w, node, spelling)))) {
+    if (w.directSpelling || (source.canonical && (source.readsBack ??= readsBackAsSupplied(w, node, spelling)))) {
       w.plan?.opaqueBlocks.add(node)
       if (node.source?.form !== 'leaf') attributeLine(w, node, prefix)
       for (const line of spelling.trimEnd().split('\n')) emit(w, prefix, line)
@@ -753,6 +670,11 @@ function extensionSource(w: Writer, node: BlockExtensionNode, prefix: string): b
   return false
 }
 
+/** The source of an extension has no limit, so it is compared with the supplied counts. */
+function readsBackAsSupplied(w: Writer, node: BlockExtensionNode, spelling: string): boolean {
+  const readsBack = (): boolean => sourceFormReadsBack(w, node, spelling)
+  return w.spanCuts === null ? readsBack() : w.spanCuts.whileSupplied(node, readsBack)
+}
 
 function sourceFormReadsBack(w: Writer, node: BlockExtensionNode, spelling: string): boolean {
   if (matchesVerifiedSource(w, node, spelling)) return true
@@ -762,7 +684,7 @@ function sourceFormReadsBack(w: Writer, node: BlockExtensionNode, spelling: stri
     const parsed = parseChunk(w, probe).children[0]
     // C2-W-050: a value with a line feed reads back with the spaces it is written with.
     const expected = withoutCaption((w.lineFeedValues ? withSpelledValues(node) : undefined) ?? node)
-    if (!ownsExtension(w, node)) return sourceCoreEquivalent(expected, parsed, w) && sameHostFields(expected, parsed)
+    if (!ownsExtension(w, node)) return coreOfSource(expected, parsed, w) !== undefined
     return parsed !== undefined && treesEqual(expected, parsed)
   } catch { return false }
 }

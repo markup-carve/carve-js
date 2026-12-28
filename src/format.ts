@@ -6,6 +6,7 @@ import { OPTION_KINDS } from './option-tables.ts'
 import { callReads } from './call-stages.ts'
 import type { Diagnostic } from './diagnostics.ts'
 import { sourceOrder } from './entry-order.ts'
+import { readTrees } from './write-source-links.ts'
 import { CarveWriteError, writeTree, writerHasLoss } from './write.ts'
 
 /** The options of the formatter (C2-H-137): `alignTables` (C2-W-068) and `normalize` (C2-W-127). */
@@ -37,10 +38,11 @@ function readFormatOptions(options: FormatOptions | undefined): { alignTables: b
 /** The canonical form of `source`, with the diagnostics of the parse and of the writer. */
 export function formatWithDiagnostics(source: string, options?: FormatOptions): FormatOutput {
   const { alignTables, normalize, extensions } = readFormatOptions(options)
-  const parsed = parseWithLayout(source, { extensions })
+  const parsed = parseWithLayout(source, extensions.length === 0 ? undefined : { extensions })
   // C2-W-127: with `normalize` the writer gets no sidecar, so every spelling takes its default form.
   // C2-W-088: format uses the same ordered repair procedure as write.
   const writeOptions = normalize ? { alignTables, extensions } : { layout: parsed.layout, alignTables, extensions }
+  readTrees.add(parsed.tree)
   const written = writeTree(parsed.tree, writeOptions, true, source,
     extensions.length === 0 ? undefined : new TextEncoder().encode(source))
   if (written.diagnostics.length > 0) locateFormatFields(parsed.tree, source, written.diagnostics)

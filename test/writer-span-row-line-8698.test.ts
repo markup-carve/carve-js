@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import type { DocumentNode, Inline } from '../src/ast.ts'
 import { writeWithDiagnostics } from '../src/index.ts'
+import { writtenAs } from './support/written-as.ts'
 
 function span(...lines: string[]): Inline {
   const children: Inline[] = []
@@ -22,13 +23,13 @@ describe('carve#8698: a table row behind a block marker in a span', () => {
   ])('C2-W-088, C2-W-092: escapes the row, not the line %s (%s), in a heading', (marker) => {
     const document = doc([{ type: 'heading', level: 2, children: [span('a', marker, '| x |', 'b')] }])
     const written = writeWithDiagnostics(document)
-    expect(written.source).toBe(`== [a\n   ${marker}\n   \\| x |\n   b]{.k}\n`)
+    expect(written.source).toEqual(writtenAs(`== [a\n   ${marker}\n   \\| x |\n   b]{.k}\n`))
     expect(written.diagnostics).toEqual([])
   })
 
   it('C2-W-088: escapes the row behind a list marker in a term', () => {
     const written = writeWithDiagnostics(term(span('a', '- r', '| x |', 'b')))
-    expect(written.source).toBe(':: [a\n   - r\n   \\| x |\n   b]{.k}\n')
+    expect(written.source).toEqual(writtenAs(':: [a\n   - r\n   \\| x |\n   b]{.k}\n'))
     expect(written.diagnostics).toEqual([])
   })
 })

@@ -4,7 +4,7 @@ import {
   ATTRIBUTE_START, ATTR_EQUALS, BRACKET_CLOSE, BRACKET_OPEN, CLOSE_BRACE, DASH_MARK, DASH_START, NAME_TAIL,
   NOT_EQUAL, ONLY_HYPHENS, OPEN_BRACE,
 } from './write-tables.ts'
-import { childNodes, forEachSlot, isBreak, type Node, type TextNode } from './ast.ts'
+import { childNodes, isBreak, type Node, type TextNode } from './ast.ts'
 import { writerEqual } from './write-plan-readback.ts'
 import { plainNameEnd } from './inline-atoms.ts'
 import { writeInlines } from './write-inline.ts'
@@ -31,6 +31,7 @@ import {
   escapeKeyCaret, escapeLoneBracket, escapeLoneClosers, escapeNoteCaret, escapeOwnerBrackets,
   escapeTextNote, hasOtherForm, joinedValue, leadingTexts,
 } from './write-check-openers.ts'
+import { ATTRIBUTE_SHIELDS } from './write-switches.ts'
 
 /** A fallback can detach an attribute and expose another unpaired closer. */
 export function repairLoneClosers(c: Check, roots: readonly Node[]): void {
@@ -45,7 +46,11 @@ export function repairLoneClosers(c: Check, roots: readonly Node[]): void {
 export function repairBracketContent(c: Check, roots: readonly Node[]): void {
   if (!REPAIR_CASES.some((row) => row.name === 'closer_or_bracket_in_node')) return
   const flattened = c.constructs.size === 0 && c.escapes.length === 0
-  if (flattened && (!c.w.attributeShields || c.w.lostContent.size === 0)) return
+  if (flattened) {
+    if (c.w.lostContent.size === 0) return
+    c.w.switches.note(ATTRIBUTE_SHIELDS)
+    if (!c.w.switches.attributeShields) return
+  }
   const pending = [...roots]
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     if (BRACKETED.has(node.type) && (!flattened || flattenedBracket(c, node))) {
@@ -272,21 +277,6 @@ function escapeNameCloser(c: Check, node: Node): boolean {
   if (!NAME_TAIL.test(tail.value) || tail.value.includes(DASH_START)) return false
   const bare = (name.type === 'tag' ? name.name : name.target) + tail.value + mark
   return plainNameEnd(bare, 0) === bare.length && escapeAt(c, tail, tail.value.length - 1)
-}
-
-/** Regrouped dashes can hide later C2-W-125 case four boundaries from the comparison. */
-export function dashRepairs(nodes: readonly Node[]): [TextNode, number][] {
-  const repairs: [TextNode, number][] = []
-  for (const node of nodes) {
-    forEachSlot(node, (children) => {
-      let afterDash = false
-      for (const child of children) {
-        if (afterDash && child.type === 'text' && child.value.startsWith(DASH_MARK)) repairs.push([child, 0])
-        afterDash = isDash(child) && child.attrs === undefined
-      }
-    })
-  }
-  return repairs
 }
 
 function dashRun(nodes: readonly Node[], start: number): { end: number, width: number } {

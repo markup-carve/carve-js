@@ -9,24 +9,28 @@ export { contentClosers } from './write-bracket-run.ts'
 import { escapeUnclosedBrackets } from './write-check-brackets.ts'
 import { pushAll } from './arrays.ts'
 import {
-  captionedFence, captionOf, childNodes, withoutCaption, writtenCaption, type CommentNode,
+  captionedFence, captionOf, childNodes, withoutCaption, writtenCaption,
   isBreak, isInlineParent, isRecord, type Node, type TableNode, type TableRowNode,
   type TextNode, titleOf,
 } from './ast.ts'
-import { sourceCoreEquivalent } from './write-extension-source.ts'
+import { coreOfSource } from './write-extension-source.ts'
 import { treesEqual } from './ast-json.ts'
+import { SpelledCells } from './table-grid.ts'
 import { stringOffsetOfByte, utf8Length } from './positions.ts'
-import { AT_PAIRED_END, IN_CELL, joinsNextCode, withoutLostCrs, writeInline, writeInlines } from './write-inline.ts'
-import type { Writer } from './write-state.ts'
+import { joinsNextCode } from './write-code-span.ts'
+import { AT_PAIRED_END, IN_CELL, withoutLostCrs, writeInline, writeInlines } from './write-inline.ts'
+import { withCellSpaces } from './write-check-cells.ts'
+import { isLostWhole, type Writer } from './write-state.ts'
 import { titleQuotes } from './write-attributes.ts'
 import { isAttributeLine } from './lines.ts'
 import { parseChunk } from './write-readback.ts'
-export { parseChunk, readbackParse, chargeReadback, chargeParse, parseWritten, exhausted } from './write-readback.ts'
-import { type Check, changes, createCheck } from './write-check-state.ts'
-import { readBlocks } from './write-check-unopened.ts'
+export { parseChunk, readbackParse, chargeReadback, chargeParse, parseWritten, exhausted, readbackAhead } from './write-readback.ts'
+import { type Check, changes, createCheck, standIn } from './write-check-state.ts'
+import { comparePlaced, holdsBlankLine, resumeByPlace } from './write-check-placed.ts'
+import { holdsUnknownForm, readBlocks } from './write-check-unopened.ts'
 export { type Check, createCheck } from './write-check-state.ts'
 
-import { differingField, changeForm, escapeAt } from './write-compare-values.ts'
+import { differingFields, changeForm, escapeAt } from './write-compare-values.ts'
 export { isEscaped, escapeAt } from './write-compare-values.ts'
 import {
   alignedBlockEnd, interruptedInline, repairOpenedLine, escapeAttributeLines, resumeEndedLeaf, resumeLeafLine,
@@ -41,7 +45,7 @@ export {
 } from './write-check-openers.ts'
 
 import { ITEM_BREAKERS } from './write-plan.ts'
-import { standIn } from './write-probes.ts'
+import { stepOverCommentedBreak, stepOverLostText } from './write-check-lost.ts'
 export { escapeContentConstruct, escapeAcrossCloser } from './write-probes.ts'
 
 import { isLeafBlock, reportUnheld } from './write-block-openers.ts'
@@ -103,8 +107,7 @@ function spelledAt(c: Check, offset: number, spelled: string): boolean {
   const bytes = c.bytes ??= ENCODER.encode(c.source)
   const want = ENCODER.encode(spelled)
   if (offset + want.length > bytes.length) return false
-  for (let k = 0; k < want.length; k++) if (bytes[offset + k] !== want[k]) return false
-  return true
+  return want.every((byte, k) => bytes[offset + k] === byte)
 }
 
 const ENCODER = new TextEncoder()
@@ -266,35 +269,6 @@ function resync(c: Check, es: readonly Node[], as: readonly Node[], at: Cursor):
   return false
 }
 
-/**
- * A leading space or tab of supplied text can be lost at a paragraph start while the rest of the
- * text joins the next node in the read-back parse. Continue at the surviving suffix so later
- * constructs and fields are still compared (C2-W-117).
- */
-function hasAuthoredTextFields(node: TextNode): boolean {
-  return node.lang !== undefined || node.dir !== undefined || node.metadata !== undefined ||
-    node.attrs !== undefined || node.data !== undefined
-}
-
-function stepOverLostText(c: Check, es: readonly Node[], as: readonly Node[], at: Cursor): boolean {
-  const expected = es[at.i]
-  const actual = as[at.j]
-  if (expected?.type !== 'text' || actual?.type !== 'text' || at.vi !== 0) return false
-  const kept = expected.value.replace(/^[ \t]+/, '')
-  if (kept.length === expected.value.length || !actual.value.startsWith(kept, at.aj)) return false
-  if (hasAuthoredTextFields(expected)) {
-    const last = c.losses.length - 1
-    if (c.losses[last]?.[0] === expected) c.losses[last] = [expected, '']
-  }
-  at.i++
-  at.aj += kept.length
-  if (at.aj === actual.value.length) {
-    at.j++
-    at.aj = 0
-  }
-  return true
-}
-
 /** A failed construct on one line cannot hide constructs on following lines of the same paragraph. */
 function nextBreak(nodes: readonly Node[], from: number): number {
   for (let at = from; at < nodes.length; at++) if (isBreak(nodes[at])) return at
@@ -375,7 +349,7 @@ function noteStop(c: Check, e: Node, as: readonly Node[], at: Cursor): void {
 }
 
 function compareList(c: Check, written: readonly Node[], as: readonly Node[], owner: Node): void {
-  const es = withLostContent(c, withoutLostCrs(afterBlankCrLines(c, written, as, owner), c.flags))
+  const es = withLostContent(c, withCellSpaces(c, withoutLostCrs(afterBlankCrLines(c, written, as, owner), c.flags), owner))
   if (es === written) return compareWritten(c, es, as, owner)
   const before = c.losses.length
   compareWritten(c, es, as, owner)
@@ -483,14 +457,15 @@ const BOX_LENGTH = 3
  * again where they align, so that one round repairs every place (C2-W-088, carve#7899).
  */
 function resumeBehind(c: Check, es: readonly Node[], as: readonly Node[], at: Cursor, lines: LineCount): boolean {
-  if (!resync(c, es, as, at) && !stepOverLostText(c, es, as, at) &&
+  if (!(at.hasPlaces && stepOverLostText(c, es, as, at)) && !resumeByPlace(c, es, as, at) &&
+    !resync(c, es, as, at) && !stepOverLostText(c, es, as, at) && !stepOverCommentedBreak(es, as, at) &&
     !(c.rescueRound && resyncRescueLine(c, es, as, at, lines)) && !resyncNextConstructLine(c, es, as, at)) return false
   if (c.rescueRound) c.cut = false
   return true
 }
 
 function compareWritten(c: Check, es: readonly Node[], as: readonly Node[], owner: Node): void {
-  const at: Cursor = { i: 0, vi: 0, j: 0, aj: 0, anchor: -1, anchorByte: 0 }
+  const at: Cursor = { i: 0, vi: 0, j: 0, aj: 0, anchor: -1, anchorByte: 0, hasPlaces: c.places !== null }
   const lines: LineCount = { upto: 0, breaks: 0 }
   if (c.boxed !== null && es[0] === c.boxed) stepOverBox(es, at)
   while (at.i < es.length) {
@@ -519,12 +494,28 @@ function compareRaw(c: Check, e: Node, a: Node): void {
 }
 
 function compareFields(c: Check, e: Node, a: Node): void {
-  const field = differingField(c, e, a)
-  if (field !== null) c.losses.push([e, field])
+  for (const field of differingFields(c, e, a)) c.losses.push([e, field])
+}
+
+/** C2-W-117: the block `e` lost a field already, which hides none of its other fields. Its content is not compared again. */
+function compareOtherFields(c: Check, e: Node, a: Node): void {
+  if (e.type !== a.type || isLostWhole(c.w, e)) return
+  for (const field of differingFields(c, e, a)) if (!c.w.lost.holds(e, field)) c.losses.push([e, field])
+}
+
+/** C2-X-023, C2-W-117: whether the source of the extension `e` reads as `a`. A field of `e` it cannot spell is lost alone. */
+function compareSource(c: Check, e: Node, a: Node, expected = e): boolean {
+  const core = coreOfSource(expected, a, c.w)
+  if (core === undefined) return false
+  // A field that only `a` has, or another language, comes from the text behind the source, which takes the escape.
+  for (const field of differingFields(c, core, a)) {
+    if (Object.hasOwn(e, field) && (field !== 'lang' || a.lang === undefined)) c.losses.push([e, field])
+  }
+  return true
 }
 
 export function compareInline(c: Check, e: Node, a: Node): void {
-  if (sourceCoreEquivalent(e, a, c.w)) return
+  if (compareSource(c, e, a)) return
   if ('key' in e && e.key !== undefined && hasOtherForm(c, e)) return compareRaw(c, e, a)
   compareFields(c, e, a)
   if (!('children' in e)) return
@@ -557,15 +548,10 @@ function missingBlock(c: Check, e: Node): void {
   else c.losses.push([e, null])
 }
 
-function hasSpanMarks(table: TableNode): boolean {
-  for (const group of table.children) {
-    if (group.type !== 'comment' && group.children.some(rowHasSpanMarks)) return true
-  }
-  return false
-}
-
-function rowHasSpanMarks(row: TableRowNode | CommentNode): boolean {
-  return row.type === 'table_row' && row.children.some((cell) => cell.span !== undefined)
+function readSpelledCounts(c: Check, e: Node, a: Node): void {
+  if (e.type !== 'table' || a.type !== 'table') return
+  c.spelled = new SpelledCells(e)
+  c.parsedSpelled = new SpelledCells(a)
 }
 
 function tableRows(table: TableNode): TableRowNode[] {
@@ -696,7 +682,7 @@ function compareClaimedFence(c: Check, e: Node, a: Node): boolean {
   if (caption === undefined) return false
   const fence = withoutCaption(e)
   const read = withoutCaption(a)
-  if (!treesEqual(fence, read) && !sourceCoreEquivalent(fence, read, c.w)) return false
+  if (!treesEqual(fence, read) && !compareSource(c, e, read, fence)) return false
   const parsed = writtenCaption(a)
   if (parsed === undefined) c.losses.push([caption, null])
   else compareBlock(c, caption, parsed)
@@ -704,8 +690,12 @@ function compareClaimedFence(c: Check, e: Node, a: Node): boolean {
 }
 
 function compareBlock(c: Check, e: Node, a: Node, absorbed = false): boolean {
-  if (c.w.lost.has(e) || compareClaimedFence(c, e, a)) return true
-  if (sourceCoreEquivalent(e, a, c.w)) return true
+  if (c.w.lost.has(e)) {
+    compareOtherFields(c, e, a)
+    return true
+  }
+  if (compareClaimedFence(c, e, a)) return true
+  if (compareSource(c, e, a)) return true
   if (e.type !== a.type) {
     // A line-block line can be read as a comment fence instead of as text.
     // Its text opener, rather than the line node, takes the repair escape.
@@ -713,9 +703,9 @@ function compareBlock(c: Check, e: Node, a: Node, absorbed = false): boolean {
     else blockMismatch(c, e)
     return false
   }
-  const marks = c.spanMarks
+  const { spelled, parsedSpelled } = c
   const flags = c.flags
-  if (e.type === 'table' && a.type === 'table') c.spanMarks = hasSpanMarks(e) || hasSpanMarks(a)
+  readSpelledCounts(c, e, a)
   if (e.type === 'table_cell') c.flags |= IN_CELL
   const consumed = reportConsumedAttributeLine(c, e, a)
   if (!escapeTaskBox(c, e, a)) compareFields(c, e, a)
@@ -724,14 +714,24 @@ function compareBlock(c: Check, e: Node, a: Node, absorbed = false): boolean {
   if (isInlineParent(e)) compareContent(c, e, a, consumed)
   else compareChildren(c, e, a, absorbed)
   compareSlots(c, e, a)
-  c.spanMarks = marks
+  c.spelled = spelled
+  c.parsedSpelled = parsedSpelled
   c.flags = flags
   return true
+}
+
+/** C2-W-117: reports the soft breaks that start a paragraph, which are blank lines above it, and returns their count. */
+function loseLeadingBreaks(c: Check, e: Node & { children: Node[] }, a: Node, from: number): number {
+  if (e.type !== 'paragraph' || e.children[from]?.type !== 'soft_break' || childNodes(a)[0]?.type === 'soft_break') return 0
+  let end = from
+  for (let node = e.children[end]; node?.type === 'soft_break'; node = e.children[++end]) c.losses.push([node, null])
+  return end - from
 }
 
 function compareContent(c: Check, e: Node & { children: Node[] }, a: Node, consumed: number): void {
   const outer = c.stopNode
   c.stopNode = null
+  consumed += loseLeadingBreaks(c, e, a, consumed)
   compareInlines(c, consumed === 0 ? e.children : e.children.slice(consumed), childNodes(a), e)
   if ((c.stageB || c.stopNode !== null && c.w.kindRounds) && isLeafBlock(e)) reportUnheld(c, e, a)
   c.stopNode = outer ?? c.stopNode
@@ -762,6 +762,20 @@ export function holdsLostBreak(c: Check, e: Node): boolean {
 
 /** Compares the blocks `es` of `owner`, as they were written, with their parse `as`. */
 export function compareBlocks(c: Check, es: readonly Node[], as: readonly Node[], owner: Node, absorbed = false): void {
+  const forms = c.forms.length
+  const losses = c.losses.length
+  compareRead(c, es, as, owner, absorbed)
+  const isSplit = c.losses.length > losses && es.some((node) => isInlineParent(node) && holdsBlankLine(node))
+  if (isSplit) c.settlesByText = true
+  else if (!holdsUnknownForm(c, es)) return
+  comparePlaced(c, es, as, new Set(c.forms.slice(forms)), {
+    write: (nodes, flags) => writeInlines(c.w, nodes, flags),
+    compare: (e, a) => { compareBlock(c, e, a) },
+    escapeLineStart: (nodes, first) => { escapeLineStart(c, nodes, 0, first) },
+  })
+}
+
+function compareRead(c: Check, es: readonly Node[], as: readonly Node[], owner: Node, absorbed: boolean): void {
   es = withoutBlankCrParagraphs(c, readBlocks(c, es), as)
   const end = alignedBlockEnd(c, es, as)
   if (end < es.length) {

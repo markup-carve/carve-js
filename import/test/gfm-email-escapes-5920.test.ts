@@ -7,8 +7,8 @@ const fromGfm = (input: string): string => importDocument(input, { from: 'gfm' }
 function variants(count: number): string[] {
   let seed = 5920
   const pick = <T>(items: readonly T[]): T => {
-    seed = (seed * 1103515245 + 12345) % 2147483648
-    return items[seed % items.length]!
+    seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff
+    return items[(seed >>> 8) % items.length]!
   }
   const local = ['foo', 'a', 'x', 'xx', 'X', 'a.b', 'a-b', 'a_b', '1']
   const joint = ['\\+', '\\+x', '\\+xx', '\\+y', '\\+\\+', '+', '\\.', '\\-', '\\_', '']

@@ -160,7 +160,7 @@ function outsideNotes(state: InlineState, pos: number): boolean {
  */
 function endsPart(state: InlineState, pos: number): boolean {
   const { images } = state
-  if (images.undecided) return false
+  if (pos < state.hiddenTo || images.undecidedAt(pos)) return false
   if (!outsideNotes(state, pos)) return endsAtLoose(state)
   return images.unsettled || images.settledBefore(pos) || state.caretInNote || state.closedNotes !== null
 }
@@ -172,7 +172,7 @@ function endsAtLoose({ images, closedNotes, caretInNote }: InlineState): boolean
 
 /** Whether a part ends at the line start `pos` with images open that an earlier read tells to leave a `%%` in front out. */
 function endsInImages(state: InlineState, pos: number): boolean {
-  return state.images.undecided && outsideNotes(state, pos) && state.images.staysLoose(pos)
+  return state.images.undecidedAt(pos) && outsideNotes(state, pos) && state.images.staysLoose(pos)
 }
 
 /**
@@ -202,6 +202,7 @@ function findBidi(state: InlineState, from: number, to: number): void {
 
 /** Whether the pass may stop at the line start `pos`. */
 function stopsAtLine(state: InlineState, pos: number): boolean {
+  if (pos < state.hiddenTo) return false
   return endsInImages(state, pos) || endsInNotes(state, pos) || stopsShort(state)
 }
 
@@ -349,7 +350,9 @@ function findHiddenNote(state: InlineState, pos: number): void {
   state.passNotes = passNotes
   state.textNotes = textNotes
   const close = notes.get(pos) ?? NONE
-  if (close !== NONE) closedNotes.set(pos, close)
+  if (close === NONE) return
+  closedNotes.set(pos, close)
+  state.hiddenTo = Math.max(state.hiddenTo, close + 1)
 }
 
 /**
@@ -403,8 +406,10 @@ function readNotes(state: InlineState, mark: ScanMark, goal: number): number {
   state.spanUnknown = false
   state.closedNotes = null
   state.textNotes = null
+  state.hiddenTo = 0
   // Behind a code span that the first pass read across the start of the part, the later ones find the notes in it.
   state.caretInNote = mark.firstFrom > mark.pos
+  if (state.caretInNote) images.caretInNote(mark.pos)
   state.firstEnd = 0
   const end = scanPass(state, mark, goal)
   return state.caretInNote ? settleNotes(state, mark, end) : finishNotes(state, end)
@@ -416,7 +421,7 @@ const OPENS_ATOM = /^(?:[$<%{:@#!\\]|\[\^|\^\[|\][([{])/
 /** Settles the notes behind `mark` where the first pass ended at `first`, and returns what `readNotes` does. */
 function settleNotes(state: InlineState, mark: ScanMark, first: number): number {
   state.stoppedShort = first < state.end && state.notesOpen > 0 && !state.notesStayOpen
-  const short = state.stoppedShort
+  const { images, stoppedShort: short } = state
   let end = first
   state.firstEnd = first
   // A note that first formed in the last pass and holds a note is read once more, with the caret pairs in it as text.
@@ -425,6 +430,10 @@ function settleNotes(state: InlineState, mark: ScanMark, first: number): number 
     const to = scanPass(state, mark, end)
     if (state.spanUnknown) return NONE
     if (to > end && !goesOnTo(state, mark, end, to)) return NONE
+    if (images.partsInNotes && to > first && (images.hidesPercent(first, to) || (short && state.text.slice(first, to).includes('^[')))) {
+      state.ranTo = to
+      return NONE
+    }
     end = to
   }
   return short ? NONE : end
@@ -451,7 +460,7 @@ function goesOnTo(state: InlineState, mark: ScanMark, end: number, to: number): 
     if (state.stoppedShort) state.shortReadsLeft -= to - mark.pos
     return false
   }
-  if (!state.stoppedShort) {
+  if (!state.stoppedShort || state.images.partsInNotes) {
     state.firstEnd = firstReadsTo(state, to)
     if (state.firstEnd === NONE) {
       state.ranTo = to
@@ -530,10 +539,11 @@ function exceedsReads(state: InlineState, mark: ScanMark): boolean {
   for (;;) {
     const before = state.charactersRead
     readPart(state, mark, end)
+    if (!images.unsettled) return false
     const read = readEnd(state, mark.pos, end, before)
     // A comment takes the rest of a cell, so nothing behind it is left to settle.
-    if (images.unsettled && !state.cell && images.isLastRead(read)) return images.attempts || images.startPart()
-    if (!images.unsettled || !images.settles(read)) return false
+    if (!state.cell && images.isLastRead(read)) return images.attempts || images.startPart()
+    if (!images.settles(read)) return false
   }
 }
 
@@ -576,14 +586,15 @@ function readInParts(state: InlineState, mark: ScanMark, closed: ScanMark | null
 }
 
 /**
- * Where a part ended in a note, reads the content once more as a whole. Returns whether each of those notes is text: a `%%`
- * that was settled behind one may close it after all, and then what the parts settled inside it does not hold.
+ * Where a part ended in a note, reads the content once more as a whole and settles what that shows outside an image.
+ * Returns whether each of those notes is text then: a `%%` that was settled behind one may close it after all, and then
+ * what the parts settled inside it does not hold.
  */
 function confirmsNotes(state: InlineState): boolean {
   const { endedInNotes, passNotes } = state
   if (endedInNotes.length === 0) return true
   state.images.startPart()
-  readPart(state, START, state.end)
+  settlePart(state, START, state.end, false)
   return endedInNotes.every((start) => (passNotes.get(start) ?? NONE) === NONE)
 }
 
@@ -628,10 +639,7 @@ function readsFurther(state: InlineState, mark: ScanMark): boolean {
   images.goOnInNotes()
   forgetReads(state)
   readInParts(state, mark)
-  if (!guessesLess() || !confirmsNotes(state)) return false
-  // What the last whole read of `confirmsNotes` shows outside an image.
-  if (state.endedInNotes.length > 0) settlePart(state, START, end, false)
-  return guessesLess()
+  return guessesLess() && confirmsNotes(state) && guessesLess()
 }
 
 /** Reads the content. Parts that end in notes take over only where the allowance does not last without them. */

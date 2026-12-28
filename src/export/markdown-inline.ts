@@ -2,7 +2,8 @@
 // spell falls back to inline HTML (escaped where it is author content) or flattens, and the flattening is reported.
 
 import {
-  type Attrs, type ImageNode, type Inline, type LinkNode, type MentionNode, type Node, type NodeHandlers, type TagNode
+  type Attrs, isBreak, type EmphasisNode, type ImageNode, type Inline, type LinkNode, type MentionNode, type Node, type NodeHandlers,
+  type StrongNode, type TagNode
 } from '../ast.ts'
 
 import { socialUrl } from '../social.ts'
@@ -10,14 +11,17 @@ import { isAsciiPunctuation } from '../unicode.ts'
 
 import { verseLeadTextIndex, verseSpacing } from '../verse.ts'
 
-import { autolinkEscapes } from './markdown-autolinks.ts'
+import { autolinkEscapes, pushReversed } from './markdown-autolinks.ts'
 
 import {
-  allowedDestination, commentDeniedLink, commentLinkText, dispatch, drawDerived, insideLink, isSkippedBreak, isUnresolved,
-  loss, nested, noteNumber, rawDropped, referenceLabel, smartText, stripBidi, xrefText
+  allowedDestination, commentDeniedLink, commentLinkText, descend, dispatch, drawDerived, isSkippedBreak, isUnresolved,
+  loss, noteLabel, rawDropped, referenceLabel, smartText, stripBidi, xrefText
 } from './common.ts'
 
-import { withMarker, paragraphText, type MarkdownState } from './markdown.ts'
+import { type NestedWriter, writeNested } from '../nested-writer.ts'
+
+import { linkText } from './markdown-line.ts'
+import { gfmLabel, withMarker, paragraphText, type MarkdownState } from './markdown.ts'
 
 /** Drops what the target cannot carry: CR, DEL and the C1 range. The other C0 controls are content. */
 export function clean(text: string): string {
@@ -122,33 +126,38 @@ export function inlineLiteral(node: Inline): string | undefined {
 function inlineUnderscorePairs(list: readonly Inline[]): Map<Inline, ReadonlySet<number>> | undefined {
   const marks: { node: Inline, local: number, global: number }[] = []
   let view = ''
-  const visit = (children: readonly Inline[]): void => {
-    for (const node of children) {
-      const value = inlineLiteral(node)
-      if (value === undefined) {
-        nonliteral(node)
-        continue
-      }
-      for (let at = value.indexOf('_'); at !== -1; at = value.indexOf('_', at + 1)) {
-        marks.push({ node, local: at, global: view.length + at })
-      }
-      view += value
-    }
-  }
+  const pending: (Inline | string)[] = []
   const nonliteral = (node: Inline): void => {
     if (node.type === 'soft_break' || node.type === 'hard_break') view += '\n'
     else if (node.type === 'raw_inline') view += node.format === 'html' ? escapeRawHtml(node.value).replace(/\\_/gu, '~') : ''
     else if (node.type === 'comment') return
     else if ('children' in node && Array.isArray(node.children)) {
       const flattened = flattenedInlines(node) !== undefined
-      if (!flattened) view += '~'
-      visit(node.children as Inline[])
-      if (!flattened) view += '~'
+      if (!flattened) {
+        view += '~'
+        pending.push('~')
+      }
+      pushReversed(pending, node.children as Inline[])
     }
     // A generated inline may end in punctuation. Treat its unknown edge as punctuation so literal marks cannot pair.
     else view += '~'
   }
-  visit(list)
+  const literal = (node: Inline, value: string): void => {
+    for (let at = value.indexOf('_'); at !== -1; at = value.indexOf('_', at + 1)) {
+      marks.push({ node, local: at, global: view.length + at })
+    }
+    view += value
+  }
+  pushReversed(pending, list)
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (typeof node === 'string') {
+      view += node
+      continue
+    }
+    const value = inlineLiteral(node)
+    if (value === undefined) nonliteral(node)
+    else literal(node, value)
+  }
   if (marks.length === 0 || view.indexOf('_') === view.lastIndexOf('_')) return undefined
   const paired = pairedUnderscores(view)
   if (paired.size === 0) return undefined
@@ -203,8 +212,8 @@ export function destinationText(url: string): string {
   const pipes = value.includes('|')
   return value.replace(/[ ()<>\\|\n]/gu, (ch, at: number) => {
     switch (ch) {
-      // A backslash before punctuation would escape it, so it is escaped itself there.
-      case '\\': return pipes ? '%5C' : at + 1 < value.length && isAsciiPunctuation(value.charCodeAt(at + 1)) ? '\\\\' : ch
+      // A backslash before punctuation, or before the parenthesis that closes the destination, is escaped itself.
+      case '\\': return pipes ? '%5C' : at + 1 === value.length || isAsciiPunctuation(value.charCodeAt(at + 1)) ? '\\\\' : ch
       case '|': return '%7C'
       case ' ': return '%20'
       case '\n': return '%0A'
@@ -258,34 +267,60 @@ function leaveAutolinkLine(m: MarkdownState): void {
   m.autolinks = undefined
 }
 
+/** A mark yields its inline list and resumes with that list's Markdown. */
+type InlineWriter = NestedWriter<readonly Inline[]>
+
 export function inlines(m: MarkdownState, list: readonly Inline[]): string {
-  return nested(m.x, () => {
-    const inside = m.inlineLevel > 0
-    const leadText = lineLeadText(m, list, inside)
-    const previousPairs = m.underscorePairs
-    if (list.length > 1) m.underscorePairs = mergedUnderscorePairs(previousPairs, inlineUnderscorePairs(list))
-    const autolinkRoot = enterAutolinkLine(m, list)
-    let out = ''
-    let lastBreak = -1
-    m.inlineLevel++
-    try {
-      for (let at = 0; at < list.length; at++) {
-        const node = list[at]!
-        if ((node.type === 'soft_break' || node.type === 'hard_break') && isSkippedBreak(list, at, inside)) continue
-        const own = inlineAt(m, list, at, inside, leadText)
-        const written = MARK_DELIMITERS[node.type] === undefined ? own : seamSafe(node, own, out, list, at)
-        if (node.type === 'hard_break' && written === '\\\n') lastBreak = out.length
-        const safe = flankingSafe(node, written, out, () => firstCharacter(m, list, at + 1, node))
-        out = bangBeforeLink(out, safe)
-        out += node.type === 'delete' || node.type === 'strike' ? adjacentTildeFallback(node, out, safe) : safe
-      }
-    } finally {
-      m.inlineLevel--
-      m.underscorePairs = previousPairs
-      if (autolinkRoot) leaveAutolinkLine(m)
+  return writeNested(list, (nodes) => writeInlines(m, nodes))
+}
+
+function* writeInlines(m: MarkdownState, list: readonly Inline[]): InlineWriter {
+  descend(m.x)
+  const inside = m.inlineLevel > 0
+  const leadText = lineLeadText(m, list, inside)
+  const previousPairs = m.underscorePairs
+  if (list.length > 1) m.underscorePairs = mergedUnderscorePairs(previousPairs, inlineUnderscorePairs(list))
+  const autolinkRoot = enterAutolinkLine(m, list)
+  let out = ''
+  // The end of the text so far. Only this part is read back: a read of `out` would copy all of it for every inline.
+  let tail = ''
+  let lastBreak = -1
+  m.inlineLevel++
+  try {
+    for (let at = 0; at < list.length; at++) {
+      const node = list[at]!
+      if (isBreak(node) && isSkippedBreak(list, at, inside)) continue
+      const inline = inlineAt(m, list, at, inside, leadText)
+      const own = typeof inline === 'string' ? inline : yield* inline
+      const written = seamSafe(node, own, tail, list, at)
+      if (node.type === 'hard_break' && written === '\\\n') lastBreak = out.length + tail.length
+      const safe = flankingSafe(node, written, tail, () => firstCharacter(m, list, at + 1, node))
+      tail = bangBeforeLink(tail, safe)
+      tail += node.type === 'delete' || node.type === 'strike' ? adjacentTildeFallback(node, tail, safe) : safe
+      const settled = settledLength(tail)
+      out += tail.slice(0, settled)
+      tail = tail.slice(settled)
     }
-    return lastBreak < 0 ? out : terminalBreak(out, lastBreak)
-  })
+  } finally {
+    m.inlineLevel--
+    m.x.depth--
+    m.underscorePairs = previousPairs
+    if (autolinkRoot) leaveAutolinkLine(m)
+  }
+  out += tail
+  return lastBreak < 0 ? out : terminalBreak(out, lastBreak)
+}
+
+/** The most characters a check against the next inline reads back, past a run of backslashes. */
+const SEAM = 8
+
+/** How much of `tail` no later inline reads; a run of backslashes is cut behind an even number, which keeps its meaning. */
+function settledLength(tail: string): number {
+  const at = tail.length - SEAM
+  if (at <= 0) return 0
+  let backslashes = 0
+  while (tail[at - 1 - backslashes] === '\\') backslashes++
+  return backslashes % 2 === 0 ? at : at - 1
 }
 
 /** A literal `!` right before a link would turn the pair into an image, so it takes an escape. */
@@ -355,15 +390,19 @@ const closes = (end: string, right: string): boolean =>
   flanks(codePointBefore(end, end.length), codePointAt(right, 0), false)
 
 /** The Markdown of the inline at `at` of `list`, before the checks against its neighbors' delimiter runs. */
-function inlineAt(m: MarkdownState, list: readonly Inline[], at: number, inside: boolean, leadText: number): string {
+function inlineAt(m: MarkdownState, list: readonly Inline[], at: number, inside: boolean, leadText: number): string | InlineWriter {
   const node = list[at]!
   if (node.type === 'text' && m.verse) return verseText(m, node, !inside && at === leadText)
-  if (node.type === 'delete' && adjacentDeletion(list, at)) return element(m, 'del', node, ['critic-delete'])
-  if ((node.type !== 'emphasis' && node.type !== 'strong') || m.open.length === 0) return inline(m, node)
+  if (node.type === 'delete' && adjacentDeletion(list, at)) return element('del', node, ['critic-delete'])
+  if ((node.type !== 'emphasis' && node.type !== 'strong') || m.open.length === 0) return dispatch(INLINES, node, m) ?? ''
+  return starred(m, list, at, node)
+}
+
+function* starred(m: MarkdownState, list: readonly Inline[], at: number, node: EmphasisNode | StrongNode): InlineWriter {
   const previous = m.starSeparated
   m.starSeparated = separatedByText(m, list, at, node)
   try {
-    return inline(m, node)
+    return yield* node.type === 'emphasis' ? delimitedNode(m, node, '*', 'em') : delimitedNode(m, node, '**', 'strong')
   } finally {
     m.starSeparated = previous
   }
@@ -419,15 +458,22 @@ function sharesRun(node: Inline, previous: Inline | undefined): boolean {
   return previous !== undefined && MARK_DELIMITERS[previous.type]?.[0] === MARK_DELIMITERS[node.type]![0]
 }
 
+/** The sibling before the mark at `at` if the delimiters of both are made of one character. */
+function runNeighbor(node: Inline, list: readonly Inline[], at: number): Inline | undefined {
+  if (MARK_DELIMITERS[node.type] === undefined) return undefined
+  const previous = previousSibling(list, at)
+  return sharesRun(node, previous) ? previous : undefined
+}
+
 /**
  * carve#2045: touching delimiter runs of one character read as one run. The right of two adjacent marks takes its
  * HTML element, unless they are an emphasis and a strong whose joined run can both close the left and open the right.
  */
 function seamSafe(node: Inline, written: string, out: string, list: readonly Inline[], at: number): string {
-  const previous = previousSibling(list, at)
-  if (!sharesRun(node, previous)) return written
+  const previous = runNeighbor(node, list, at)
+  if (previous === undefined) return written
   const delimiter = MARK_DELIMITERS[node.type]!
-  const closing = MARK_DELIMITERS[previous!.type]!
+  const closing = MARK_DELIMITERS[previous.type]!
   if (!written.startsWith(delimiter) || !out.endsWith(closing)) return written
   const [, lead = '', core = '', trail = ''] = EDGE_SPACE.exec(written) ?? []
   if (lead !== '' || !core.endsWith(delimiter) || core.length <= delimiter.length * 2) return written
@@ -509,16 +555,16 @@ export function quoted<T>(m: MarkdownState, run: () => T): T {
   }
 }
 
-function element(m: MarkdownState, tag: string, node: Node & { children: Inline[] }, base: readonly string[] = []): string {
-  return `<${tag}${htmlAttributes(node.attrs, base)}>${inlines(m, node.children)}</${tag}>`
+function* element(tag: string, node: Node & { children: Inline[] }, base: readonly string[] = []): InlineWriter {
+  return `<${tag}${htmlAttributes(node.attrs, base)}>${yield node.children}</${tag}>`
 }
 
 /** An HTML mark separates its children's Markdown runs from enclosing runs. */
-function htmlMark(m: MarkdownState, tag: string, node: Node & { children: Inline[] }): string {
+function* htmlMark(m: MarkdownState, tag: string, node: Node & { children: Inline[] }): InlineWriter {
   const boundary = m.htmlBoundary
   m.htmlBoundary = true
   try {
-    return element(m, tag, node)
+    return yield* element(tag, node)
   } finally {
     m.htmlBoundary = boundary
   }
@@ -529,16 +575,16 @@ function htmlMark(m: MarkdownState, tag: string, node: Node & { children: Inline
  * #8190, flanking text on at least one side of a nested opposite mark separates the runs, so CommonMark reads the
  * original hierarchy. Keep the HTML fallback when both edges touch, as in `{*{/{/x/}/}*}`.
  */
-function delimitedNode(m: MarkdownState, node: Node & { children: Inline[] }, delimiter: string, tag: string): string {
+function* delimitedNode(m: MarkdownState, node: Node & { children: Inline[] }, delimiter: string, tag: string): InlineWriter {
   const star = delimiter === '*' || delimiter === '**'
-  if (hasAttributes(node.attrs) || (star ? starClashes(m, delimiter) : m.open.includes(delimiter))) return htmlMark(m, tag, node)
+  if (hasAttributes(node.attrs) || (star ? starClashes(m, delimiter) : m.open.includes(delimiter))) return yield* htmlMark(m, tag, node)
   m.open.push(delimiter)
   const previousCombinedStrong = m.combinedStrong
   const previousChildren = m.starChildren
   m.starChildren = star ? node.children : undefined
   m.combinedStrong = delimiter === '*' && node.children.length === 1 && node.children[0]?.type === 'strong'
   try {
-    return delimited(inlines(m, node.children), delimiter, tag)
+    return delimited(yield node.children, delimiter, tag)
   } finally {
     m.combinedStrong = previousCombinedStrong
     m.starChildren = previousChildren
@@ -552,11 +598,11 @@ function starClashes(m: MarkdownState, delimiter: string): boolean {
 }
 
 /** GFM deletion delimiters cannot keep empty content or whitespace at the deleted span's edges. */
-function deletion(m: MarkdownState, node: Node & { children: Inline[] }): string {
-  if (hasAttributes(node.attrs) || m.open.includes('~~')) return element(m, 'del', node, ['critic-delete'])
+function* deletion(m: MarkdownState, node: Node & { children: Inline[] }): InlineWriter {
+  if (hasAttributes(node.attrs) || m.open.includes('~~')) return yield* element('del', node, ['critic-delete'])
   m.open.push('~~')
   try {
-    const body = inlines(m, node.children)
+    const body = yield node.children
     if (body === '' || SPACE.test(body[0] ?? '') || SPACE.test(body.at(-1) ?? '')) {
       return `<del class="critic-delete">${body}</del>`
     }
@@ -696,16 +742,18 @@ function linkTitle(m: MarkdownState, node: LinkNode | ImageNode, key: string | u
     ?? definition?.attrs?.keyValues?.find(([name]) => name === 'title')?.[1]
 }
 
-export function link(m: MarkdownState, node: LinkNode): string {
+function* link(m: MarkdownState, node: LinkNode): InlineWriter {
   const key = node.key
-  if (key !== undefined && isUnresolved(node)) return `[${inlines(m, node.children)}\\]${escapeText(referenceLabel(node, key))}`
+  if (key !== undefined && isUnresolved(node)) return `[${yield node.children}\\]${escapeText(referenceLabel(node, key))}`
   if (commentDeniedLink(m.x, node)) {
     allowedDestination(m.x, node.href ?? '', node)
-    return escapeText(commentLinkText(m.x, node))
+    return escapeText(commentLinkText(m.x, node), m.x.linkDepth > 0)
   }
-  if (m.x.linkDepth > 0) return inlines(m, node.children)
+  if (m.x.linkDepth > 0) return yield node.children
   const destination = linkDestination(m, node.href ?? '', node)
-  const text = insideLink(m.x, () => inlines(m, node.children))
+  m.x.linkDepth++
+  const text = linkText(yield node.children)
+  m.x.linkDepth--
   const title = linkTitle(m, node, key)
   return title === undefined ? `[${text}](${destination})` : `[${text}](${destination} "${escapeTitle(title)}")`
 }
@@ -724,10 +772,10 @@ export function autolink(m: MarkdownState, node: Node & { type: 'autolink', href
   if (m.x.linkDepth > 0) return escapeText(label)
   const href = allowedDestination(m.x, stripBidi(clean(node.href)), node)
   const title = node.attrs?.keyValues?.find(([name]) => name === 'title')?.[1]
-  if (title !== undefined) return `[${escapeText(label)}](${destinationText(href)} "${escapeTitle(title)}")`
+  if (title !== undefined) return `[${linkText(escapeText(label))}](${destinationText(href)} "${escapeTitle(title)}")`
   if (href === label && /^[A-Za-z][A-Za-z0-9+.-]{1,31}:[^<>\s\\]+$/u.test(label)) return `<${label}>`
   if (href === `mailto:${label}` && /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/u.test(label)) return `<${label}>`
-  return `[${escapeText(label)}](${destinationText(href)})`
+  return `[${linkText(escapeText(label))}](${destinationText(href)})`
 }
 
 function autolinksOf(m: MarkdownState, node: Inline): ReadonlySet<number> | undefined {
@@ -738,32 +786,28 @@ function autolinksOf(m: MarkdownState, node: Inline): ReadonlySet<number> | unde
 function social(m: MarkdownState, node: MentionNode | TagNode, name: string, label: string): string {
   const url = m.x.linkDepth > 0 || !m.x.linksAllowed ? null : socialUrl(m.x.social, node.type, name)
   if (url === null) return escapeText(label, false, m.underscorePairs?.get(node), autolinksOf(m, node))
-  return `[${escapeText(label, true)}](${linkDestination(m, url, node)})`
+  return `[${linkText(escapeText(label, true))}](${linkDestination(m, url, node)})`
 }
 
-export function inline(m: MarkdownState, node: Inline): string {
-  return dispatch(INLINES, node, m) ?? ''
-}
-
-const INLINES: NodeHandlers<string, MarkdownState> = {
+const INLINES: NodeHandlers<string | InlineWriter, MarkdownState> = {
   text: (node, m) => escapeText(node.value, m.x.linkDepth > 0, m.underscorePairs?.get(node), autolinksOf(m, node)),
   emphasis: (node, m) => delimitedNode(m, node, '*', 'em'),
   strong: (node, m) => delimitedNode(m, node, '**', 'strong'),
   strike: (node, m) => delimitedNode(m, node, '~~', 'del'),
-  underline: (node, m) => element(m, 'u', node),
-  subscript: (node, m) => element(m, 'sub', node),
-  superscript: (node, m) => element(m, 'sup', node),
-  highlight: (node, m) => element(m, 'mark', node),
-  insert: (node, m) => element(m, 'ins', node),
+  underline: (node) => element('u', node),
+  subscript: (node) => element('sub', node),
+  superscript: (node) => element('sup', node),
+  highlight: (node) => element('mark', node),
+  insert: (node) => element('ins', node),
   delete: (node, m) => deletion(m, node),
-  small_caps: (node, m) => element(m, 'span', node, ['smallcaps']),
-  span: (node, m) => {
+  small_caps: (node) => element('span', node, ['smallcaps']),
+  span: function* (node, m) {
     const abbr = node.attrs?.keyValues?.find(([key]) => key === 'abbr')?.[1]
-    if (abbr === undefined) return inlines(m, node.children)
+    if (abbr === undefined) return yield node.children
     m.abbrDepth++
     let inner: string
     try {
-      inner = inlines(m, node.children)
+      inner = yield node.children
     } finally {
       m.abbrDepth--
     }
@@ -788,14 +832,14 @@ const INLINES: NodeHandlers<string, MarkdownState> = {
     }
     const slug = m.slugs.get(safeDecode((node.href ?? '').slice(1)))
     if (m.x.linkDepth > 0 || slug === undefined) return escapeText(text)
-    return `[${escapeText(text)}](#${slug})`
+    return `[${linkText(escapeText(text))}](#${slug})`
   },
   footnote_ref: (node, m) => {
-    const key = escapeHtml(node.key)
-    if (noteNumber(m.x, node) === undefined && !m.footnotes.has(node.key)) return `\\[^${key.replaceAll('\\', '\\\\')}\\]`
-    return `[^${key}]`
+    const label = noteLabel(m.x, node, m.footnotes)
+    if (label === undefined) return `\\[^${escapeHtml(node.key).replaceAll('\\', '\\\\')}\\]`
+    return `[^${escapeHtml(gfmLabel(m, label))}]`
   },
-  inline_footnote: (node, m) => {
+  inline_footnote: function* (node, m) {
     const written = m.inlineNotes.get(node)
     if (written !== undefined) return `[^${written.key}]`
     while (m.reservedFootnoteKeys.has(String(m.nextInlineNote))) m.nextInlineNote++
@@ -804,7 +848,7 @@ const INLINES: NodeHandlers<string, MarkdownState> = {
     const depth = m.x.linkDepth
     m.x.linkDepth = 0
     try {
-      const definition = withMarker(`[^${key}]: `, `${paragraphText(inlines(m, node.children))}\n\n`, 4)
+      const definition = withMarker(`[^${key}]: `, `${paragraphText(yield node.children)}\n\n`, 4)
       m.inlineNotes.set(node, { key, definition })
       return `[^${key}]`
     } finally {
@@ -817,9 +861,10 @@ const INLINES: NodeHandlers<string, MarkdownState> = {
     if (m.abbrDepth > 0 || expansion === undefined || !drawDerived(m.x, node, expansion)) return term
     return `<abbr title="${escapeAttribute(expansion)}">${term}</abbr>`
   },
-  ruby: (node, m) => {
-    return `<ruby${htmlAttributes(node.attrs)}>${node.pairs.map((pair) =>
-      `${inlines(m, pair.base)}<rp>(</rp><rt>${inlines(m, pair.annotation)}</rt><rp>)</rp>`).join('')}</ruby>`
+  ruby: function* (node) {
+    let pairs = ''
+    for (const { base, annotation } of node.pairs) pairs += `${yield base}<rp>(</rp><rt>${yield annotation}</rt><rp>)</rp>`
+    return `<ruby${htmlAttributes(node.attrs)}>${pairs}</ruby>`
   },
   raw_inline: (node, m) => {
     if (node.format !== 'html') {
@@ -832,7 +877,9 @@ const INLINES: NodeHandlers<string, MarkdownState> = {
   symbol: (node, m) => escapeText(`:${node.name}:`, false, m.underscorePairs?.get(node), autolinksOf(m, node)),
   mention: (node, m) => social(m, node, node.target, node.label ?? `@${node.target}`),
   tag: (node, m) => social(m, node, node.name, `#${node.name}`),
-  inline_extension: (node, m) => inlines(m, node.name.includes('.') && node.fallback !== undefined ? node.fallback : node.children),
+  inline_extension: function* (node) {
+    return yield node.name.includes('.') && node.fallback !== undefined ? node.fallback : node.children
+  },
   critic_comment: (node, _m) => `<span class="critic-comment">${escapeText(node.value)}</span>`,
   caption_number: (node, _m) => node.n === undefined ? '#' : String(node.n),
   citation_group: (node, m) => escapeText(node.raw, false, m.underscorePairs?.get(node), autolinksOf(m, node)),

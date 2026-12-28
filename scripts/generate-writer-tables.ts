@@ -2,6 +2,7 @@
 //   node scripts/generate-writer-tables.ts
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { isMain } from './is-main.mjs'
 import { atomTables, readPositions } from './generate-writer-atoms.ts'
 import { smartTables } from './generate-writer-smart.ts'
 import { blockTables } from './generate-writer-blocks.ts'
@@ -179,7 +180,7 @@ export function generateWriterTables(read: DataReader): string {
   ].join('\n')
 }
 
-if (process.argv[1] === import.meta.filename) {
+if (isMain(import.meta.url)) {
   const root = join(import.meta.dirname, '..')
   const read = (file: string): string => readFileSync(join(root, 'data', file), 'utf8')
   writeFileSync(join(root, 'src/write-tables.ts'), generateWriterTables(read))

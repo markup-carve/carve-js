@@ -1,3 +1,11 @@
+/**
+ * The written text of a link. GFM reads `[^a]` as a note before it looks for a destination, so the caret is escaped.
+ * The bidi controls in front of it are dropped from the output later.
+ */
+export function linkText(written: string): string {
+  return /^[\u202a-\u202e\u2066-\u2069]*\^[^ \t\n]+$/u.test(written) ? `\\${written}` : written
+}
+
 function isLineSpace(code: number): boolean {
   return code === 32 || code === 9 || code === 10
 }

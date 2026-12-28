@@ -2,7 +2,7 @@
 // of the block chapter, blank-line counts and UTF-8 byte offsets.
 import { BYTE_ORDER_MARK, CR, GREATER, SPACE } from './chars.ts'
 import { skipSpaces } from './lines.ts'
-import { isSecondHalf, unitBytes } from './positions.ts'
+import { isAscii, isSecondHalf, unitBytes } from './positions.ts'
 import { advanceColumn, isSpaceOrTab } from './source.ts'
 
 /** The offset of the first character of the line that holds `pos`. */
@@ -119,9 +119,7 @@ export function markedBlankEnd(src: string, end: number, quotes: number): number
 
 /** C2-L-012: the UTF-8 byte offset of every string offset of `src`. */
 export function byteOffsets(src: string): (offset: number) => number {
-  let ascii = true
-  for (let at = 0; at < src.length && ascii; at++) ascii = src.charCodeAt(at) < 0x80
-  if (ascii) return (offset) => offset
+  if (isAscii(src)) return (offset) => offset
   const table = new Int32Array(src.length + 1)
   let bytes = 0
   for (let at = 0; at < src.length; at++) {

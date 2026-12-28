@@ -9,9 +9,9 @@ import { writeInlines } from './write-inline.ts'
 import type { Writer } from './write-state.ts'
 import { openersBefore } from './write-bracket-chain.ts'
 import { escapeKinds, escapePartnerClosers } from './write-kinds.ts'
-import { parseChunk, exhausted } from './write-readback.ts'
+import { parseChunk, exhausted, unrepeatable } from './write-readback.ts'
 
-import { type Check, createCheck } from './write-check-state.ts'
+import { type Check, createCheck, standIn } from './write-check-state.ts'
 
 import { escapeAt } from './write-compare-values.ts'
 
@@ -22,6 +22,7 @@ import {
   outerInlines, aroundMarks, reportOpeners,
 } from './write-check.ts'
 import { withLinkSpellings } from './write-link-spellings.ts'
+import { LostNodes } from './write-lost-nodes.ts'
 import { textsBelow } from './write-text-nodes.ts'
 
 // The rounds of one probe: past it, the step runs again in the next round of the writer.
@@ -40,7 +41,7 @@ export function probeWriter(c: Check, expected: readonly Node[]): Writer {
     const own = c.w.escapes.get(text)
     if (own !== undefined) escapes.set(text, [...own])
   }
-  return { ...c.w, escapes, attempts: new Map(), losses: { entries: [], nodes: [] }, lost: new Set(c.w.lost), linkSpellings: null,
+  return { ...c.w, escapes, attempts: new Map(), losses: { entries: [], nodes: [] }, lost: new LostNodes(c.w.lost), linkSpellings: null,
     lostKeys: new Map(c.w.lostKeys) }
 }
 
@@ -145,6 +146,7 @@ export function batchProbeBrackets(c: Check, w: Writer, e: Node, expected: reado
     }
     c.w.parses += size + 1
     c.w.work.chars += attempt.charged
+    unrepeatable(c.w)
     if (c.w.pass !== null) {
       c.w.pass.skipped[0] += size + 1
       c.w.pass.skipped[1] += attempt.charged
@@ -214,8 +216,8 @@ export function forwardProbeOpeners(w: Pick<Writer, 'escapes'>,
 
 /** A trial may use the writer's fixed options, but none of its mutable readback stores. */
 export function isolatedProbeWriter(w: Writer): Writer {
-  return { ...w, work: { ...w.work, limit: Infinity }, parses: 0, pass: null,
-    parseCache: { trees: new Map(), version: 0, treeChars: 0, recent: [],
+  return { ...w, work: { ...w.work, limit: Infinity, log: null }, parses: 0, pass: null,
+    parseCache: { trees: new Map(), version: 0, treeChars: 0, recent: [], ahead: null,
       kept: { parsed: new Map(), bare: new Map(), chars: 0 } },
     probes: new Map(w.probes), nodeIds: new Map(w.nodeIds), standIns: new Map(w.standIns),
     collapsedLabels: new Map(w.collapsedLabels), labelReads: new Map(w.labelReads), linkSpellings: null }
@@ -298,21 +300,6 @@ export function nodeIdOf(w: Pick<Writer, 'nodeIds'>, node: Node): number {
 }
 
 /**
- * The text `value` that stands in a probe for markup beside `anchor`, as the word before a content. A probe below
- * may escape it, so a probe made again must see the same node, or its result names a node no longer written.
- */
-export function standIn(w: Pick<Writer, 'standIns'>, anchor: Node, role: string, value: string): TextNode {
-  const roles = w.standIns.get(anchor) ?? new Map<string, TextNode>()
-  w.standIns.set(anchor, roles)
-  const name = `${role} ${value}`
-  const known = roles.get(name)
-  if (known !== undefined) return known
-  const node: TextNode = { type: 'text', value }
-  roles.set(name, node)
-  return node
-}
-
-/**
  * The state a probe reads, as a key: the site, the flags, the probed node and its state, the inlines,
  * and of each node below them what the writer and `c` hold for it. The rest of what the writer reads is fixed for one write.
  */
@@ -333,7 +320,7 @@ export function probeKey(c: Check, e: Node, expected: readonly Node[], flags: nu
 }
 
 /** What the writer and the comparison `c` hold for `node`, or null where it holds nothing. */
-type ProbeState = [number[] | undefined, [number, boolean][] | undefined, number | undefined, string[] | undefined, boolean]
+type ProbeState = [number[] | undefined, [number, boolean][] | undefined, number | undefined, readonly string[] | undefined, boolean]
 
 export function nodeState(c: Check, node: Node): ProbeState | null {
   const w = c.w

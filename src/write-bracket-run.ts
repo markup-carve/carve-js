@@ -4,6 +4,7 @@ import { HOSTS } from './write-attribute-hosts.ts'
 import { pairChildren } from './write-pairs.ts'
 import { maskQuotedBrackets } from './write-quoted-brace.ts'
 import type { Writer } from './write-state.ts'
+import { ATTRIBUTE_SHIELDS, type ModeSwitches, NOTE_SHIELDS } from './write-switches.ts'
 import {
   BRACKETED, BRACKET_CLOSE, BRACKET_OPEN, BRACKET_OPEN_CODE, LABEL_OPEN, NOTE_OPEN, NOTE_PREFIX, isBracketCode, MARK,
 } from './write-tables.ts'
@@ -47,9 +48,11 @@ export class BracketRun {
   private readonly attached = new Set<TextNode>()
   private readonly pairBlanks: boolean
   private readonly shields: boolean
+  private readonly switches: ModeSwitches | null
 
-  constructor(bare: (node: TextNode, at: number) => boolean, open: [TextNode, number][], owner: Node, shields: boolean) {
-    this.shields = shields
+  constructor(bare: (node: TextNode, at: number) => boolean, open: [TextNode, number][], owner: Node, shields: boolean | ModeSwitches) {
+    this.switches = typeof shields === 'boolean' ? null : shields
+    this.shields = typeof shields === 'boolean' ? shields : shields.attributeShields
     this.pairBlanks = pairsBlankLabels(owner)
     this.bare = bare
     this.open = open
@@ -74,6 +77,9 @@ export class BracketRun {
     if (this.parts.length === 0) return this.closers
     const raw = this.parts.map(node => this.fragment(node)).join('')
     const value = this.shields ? this.maskLabels(raw) : raw
+    if (this.switches?.tests(ATTRIBUTE_SHIELDS) === true && (this.shields ? value : this.maskLabels(raw)) !== raw) {
+      this.switches.note(ATTRIBUTE_SHIELDS)
+    }
     let offset = 0
     for (const node of this.parts) {
       for (let at = 0; at < node.value.length; at++) {
@@ -118,8 +124,16 @@ export class BracketRun {
   }
 }
 
+/** The text a scan for a pending note reads: without the brackets of the quoted values, unless a mode counts them. */
+function noteValue(value: string, switches: ModeSwitches | undefined): string {
+  if (switches === undefined || (switches.noteShields && !switches.tests(NOTE_SHIELDS))) return maskQuotedBrackets(value)
+  const masked = maskQuotedBrackets(value)
+  if (masked !== value) switches.note(NOTE_SHIELDS)
+  return switches.noteShields ? masked : value
+}
+
 /** Preserve text offsets when an intact attribute crosses a text boundary. */
-export function* noteFragments(nodes: readonly Node[], scan: TextNoteScan, w?: Pick<Writer, 'escapes' | 'noteShields'>):
+export function* noteFragments(nodes: readonly Node[], scan: TextNoteScan, w?: Pick<Writer, 'escapes' | 'switches'>):
 Generator<[Node, string], void, void> {
   for (let at = 0; at < nodes.length;) {
     const node = nodes[at++]
@@ -131,8 +145,7 @@ Generator<[Node, string], void, void> {
     const start = at - 1
     while (nodes[at]?.type === 'text') at++
     const run = nodes.slice(start, at)
-    const values = bracketFragments(run, value =>
-      maskReferenceLabels(w?.noteShields === false ? value : maskQuotedBrackets(value), scan.depth > 0), w?.escapes)
+    const values = bracketFragments(run, value => maskReferenceLabels(noteValue(value, w?.switches), scan.depth > 0), w?.escapes)
     for (const child of run) if (child.type === 'text') yield [child, values.get(child) ?? child.value]
   }
 }
@@ -426,7 +439,7 @@ export function crossNoteBoundary(scan: TextNoteScan): void {
  * The bare `]` in the content of `owner`, a bracketed node, each with the bare `[` of that content it closes, or
  * null. A bracketed node inside has its own content: it is skipped, or pushed to `inner` where that is given.
  */
-export function contentClosers(owner: Node, bare: (node: TextNode, at: number) => boolean, shields: boolean,
+export function contentClosers(owner: Node, bare: (node: TextNode, at: number) => boolean, shields: boolean | ModeSwitches,
   inner: Node[] | null, open: [TextNode, number][] = []): Closer[] {
   const run = new BracketRun(bare, open, owner, shields)
   const pending: (Node | null)[] = [...run.sequence(pairChildren(childNodes(owner)))].reverse()

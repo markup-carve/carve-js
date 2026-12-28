@@ -251,7 +251,7 @@ export class NoteRecord {
     this.joined = null
     if (this.opened !== null) this.spare.push(this.opened)
     this.opened = null
-    this.spare.push(...this.whole.splice(0))
+    if (this.whole.length > 0) this.spare.push(...this.whole.splice(0))
   }
 
   /** Gives back the memory of a content that needed it. */

@@ -5,12 +5,13 @@ import { parseWithLayoutForLint } from '../src/api.ts'
 import { emptyMemo, readAttributeBlock } from '../src/attributes.ts'
 import { resolveTree } from '../src/index.ts'
 import { slugify } from '../src/slug.ts'
-import { type Edit, type Plan } from './fix.ts'
+import { type Edit } from './fix-map.ts'
+import { type Plan } from './fix-verify.ts'
 import { firstHeadingSnippetUse } from './snippets.ts'
 import { type LintOptions } from './types.ts'
 
 const encoder = new TextEncoder()
-const decoder = new TextDecoder()
+const decoder = new TextDecoder('utf-8', { ignoreBOM: true })
 
 function nodes(document: DocumentNode): Node[] {
   const found: Node[] = []

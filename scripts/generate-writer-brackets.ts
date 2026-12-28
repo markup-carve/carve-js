@@ -18,7 +18,6 @@ interface Atom {
 }
 
 interface Lines {
-  shapes: { name: string, sequence: { part: string, text?: string }[] }[]
   refs: { name: string, quotes?: string[] }[]
 }
 
@@ -48,9 +47,8 @@ function bracketData(read: DataReader, catalog: WriterCatalog) {
   const pair = catalog.triggers('bracket_pair_with_tail')
   const open = catalog.row('bracket_opener', 'plain_pair').escape_target
   const close = pair.find(char => char !== open)
-  const definition = named(lines.shapes, 'link_definition').sequence.find(part => part.text?.startsWith(close ?? ''))?.text
   const quotes = named(lines.refs, 'link_title').quotes
-  if (!close || !pair.includes(open) || !definition || !quotes) throw new Error('Incomplete bracket data')
+  if (!close || !pair.includes(open) || !quotes) throw new Error('Incomplete bracket data')
   const { tail, brace, reference, shortcut } = followersOf(brackets, atoms)
   // A full and a collapsed reference are alternate spellings of a link. An image has source, not child inlines.
   const owners = brackets.filter(row => row.host && row.content === 'inline' && !row.name.endsWith('_reference'))
@@ -68,18 +66,17 @@ function bracketData(read: DataReader, catalog: WriterCatalog) {
   const across = tick + run('autolink') + brace + math + catalog.row('sigil_opener', 'inline_extension').opener
   const joining = [...new Set([slash, ...prefixes, math, tick])].join('')
   return { open, close, note, label, extension, caret: prefix('inline_footnote'), image: prefix('image'), prefixes, owners,
-    tail, reference, brace, shortcut, quotes, definition, slash, tick, math, across, joining, angle: run('autolink'),
+    tail, reference, brace, shortcut, quotes, slash, tick, math, across, joining, angle: run('autolink'),
     comment: run('line_comment'), reserved: catalog.row('sigil_opener', 'mention').opener }
 }
 
 type Brackets = ReturnType<typeof bracketData>
 
-function patterns(b: Brackets, dash: string, spelling: Positions['spelling']): string[] {
+function patterns(b: Brackets, spelling: Positions['spelling']): string[] {
   const open = literal(b.open)
   const close = literal(b.close)
   const slash = literal(b.slash)
   const alt = literal(b.caret + b.tail.opener + b.angle + b.tick + b.brace)
-  const label = literal(b.label)
   return [
     `export const SHORTCUT_TAIL = /^[${literal(b.shortcut)}]/u`,
     `export const RESERVED_LABEL = /^[${literal(spelling.label_padding_before.reference.join(''))}]/u`,
@@ -89,7 +86,6 @@ function patterns(b: Brackets, dash: string, spelling: Positions['spelling']): s
     `export const COMMENT_BEFORE_BRACKET = /${literal(b.comment)}[^\\r\\n]*${open}/u`,
     `export const ALT_BRACKET_RISK = /[${alt}]|${close}${open}/u`,
     `export const DESTINATION_SPECIAL = /[${literal(b.tail.opener + b.tail.closer)}${slash}]/u`,
-    `export const LITERAL_LABEL_DASH = /^(${slash}${label}[^${close}\\n]+${literal(b.definition)} )${slash}${literal(dash)}/gmu`,
   ]
 }
 
@@ -108,7 +104,7 @@ export function bracketTables(read: DataReader, catalog: WriterCatalog, inline: 
     LABEL_MARK: b.label.slice(1),
     TAIL_OPEN: b.tail.opener, TAIL_CLOSE: b.tail.closer, DESTINATION_ESCAPES: b.tail.opener + b.tail.closer + b.slash,
     TITLE_QUOTES: b.quotes.join(''), JOINING: b.joining, JOINING_OR_BRACE: b.joining + b.brace,
-    CROSSING_ATOMS: b.across, ACROSS_OPENERS: b.open + b.across, ESCAPED_LABEL: b.slash + b.label,
+    CROSSING_ATOMS: b.across, ACROSS_OPENERS: b.open + b.across,
     BRACKET_PREFIXES: b.prefixes.join(''),
     CODE_MARK: b.tick, MATH_PREFIX: b.math, ESCAPE_MARK: b.slash,
   }
@@ -125,7 +121,7 @@ export function bracketTables(read: DataReader, catalog: WriterCatalog, inline: 
     `export const BRACKETED: ReadonlySet<Node['type']> = new Set(${JSON.stringify(b.owners)})`,
     `export const CHAIN_OPENERS: ReadonlySet<Node['type']> = new Set(${JSON.stringify([...b.owners.filter(
       name => name !== 'inline_extension'), 'image'])})`,
-    ...patterns(b, catalog.row('hyphen_run', 'hyphen_run').opener[0]!, spelling),
+    ...patterns(b, spelling),
     '',
     ...bracketPredicates(b),
   ]

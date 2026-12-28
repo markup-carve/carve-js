@@ -319,7 +319,7 @@ function formattedAbbreviationSource(value: string, line: AbbreviationLine, defi
   const inline = abbreviationInlineBreaks(contextual.trimEnd(), raw.html)
   if (inline === undefined) return rawAbbreviationSource(line)
   let normalized = inline.replaceAll(marker, '~')
-  for (const [token, tag] of raw.markers) normalized = normalized.replaceAll(token, tag)
+  for (const [token, tag] of raw.markers) normalized = normalized.replaceAll(token, () => tag)
   return `${match[1]}${normalized}`
 }
 

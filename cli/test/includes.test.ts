@@ -1,12 +1,13 @@
 // The command line expands includes by default, with the directory of the entry file as containment root (C2-N-004,
 // C2-N-012 to C2-N-014), and the file resolver keeps every target inside that root.
-import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { afterEach, describe, expect, it } from 'vitest'
 import { render, renderWithDiagnostics } from '../../src/index.ts'
 import { INCLUDE_BYTES } from '../../src/include-tables.ts'
+import { type IncludeAnswer } from '../../src/include-settings.ts'
 import { cliIncludes, fileResolver } from '../include-fs.ts'
 
 const main = join(import.meta.dirname, '../main.ts')
@@ -30,6 +31,11 @@ function cli(args: string[], cwd: string, input = ''): { status: number | null, 
 function codes(src: string, root: string, file?: string): string[] {
   const includes = { resolver: fileResolver(root), ...(file === undefined ? {} : { file }) }
   return renderWithDiagnostics(src, { includes }).diagnostics.map((entry) => entry.code)
+}
+
+function bytesOf(answer: IncludeAnswer): Uint8Array {
+  if ('error' in answer || typeof answer.text === 'string') throw new Error('the resolver returned no bytes')
+  return answer.text
 }
 
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }) })
@@ -89,6 +95,20 @@ describe('the file resolver', () => {
     const root = tree({ 'big.crv': 'é'.repeat(INCLUDE_BYTES / 2 + 1), 'small.crv': 'S.\n' })
     expect(codes('{{ big.crv }}\n\n{{ small.crv }}', root)).toEqual(['include-budget', 'include-unresolved'])
     expect(render('{{ small.crv }}', { includes: fileResolver(root) })).toBe('<p>S.</p>')
+  })
+
+  it('keeps no buffer larger than the text of a file', () => {
+    const root = tree({ 'small.crv': 'S.\n', 'empty.crv': '', 'exact.crv': 'x'.repeat(INCLUDE_BYTES) })
+    const resolver = fileResolver(root)
+    for (const [path, size] of [['small.crv', 3], ['empty.crv', 0], ['exact.crv', INCLUDE_BYTES]] as const) {
+      const text = bytesOf(resolver({ path, options: {} }))
+      expect([text.length, text.buffer.byteLength]).toEqual([size, size])
+    }
+  })
+
+  it.runIf(existsSync('/proc/version'))('reads a file that reports size 0', () => {
+    const text = bytesOf(fileResolver('/proc')({ path: 'version', options: {} }))
+    expect(new TextDecoder().decode(text)).toBe(readFileSync('/proc/version', 'utf8'))
   })
 
   it('C2-N-009: two spellings of one target give one id, so a cycle through them is found', () => {

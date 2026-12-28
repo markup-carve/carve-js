@@ -1,4 +1,5 @@
 // The JSON form of a tree (C2-A-012, C2-A-165) and tree equality (C2-A-161, C2-A-162).
+import { type NestedWriter, writeNested } from './nested-writer.ts'
 import { type DocumentNode, type Envelope, type ExtensionDeclaration, forEachSlot, isRecord, type Node,
   pointerKey, type ReadonlyDocumentNode, type ReadonlyNode } from './ast.ts'
 import { AST_RESULTS } from './ast-tables.ts'
@@ -7,6 +8,7 @@ import { type ExtensionDefinition } from './extensions/types.ts'
 import { utf8Length } from './positions.ts'
 import { treeErrorDetail } from './tree-error.ts'
 import { pushAll } from './arrays.ts'
+import { type GridCell, MarkedTableGrid, type SpelledCounts } from './table-grid.ts'
 
 export const JSON_SOURCE_LENGTH = Symbol('jsonSourceLength')
 
@@ -216,22 +218,22 @@ const RESULT_WHEN: ReadonlyMap<string, ReadonlyMap<string, string | undefined>> 
   return [type, byField]
 }))
 
+type Fields = Record<string, unknown>
+
 /** The result fields of the type of `node`, or null where it has no typed entry. */
-function resultsOf(node: Record<string, unknown>): ReadonlyMap<string, string | undefined> | null {
+function resultsOf(node: Fields): ReadonlyMap<string, string | undefined> | null {
   const type = node['type']
   return typeof type === 'string' ? RESULT_WHEN.get(type) ?? null : null
 }
 
-/** Whether equality compares the field `name`, whose value is defined. `spanMarks`: the node stands in a table with span marks. */
-function comparedField(node: Record<string, unknown>, results: ReadonlyMap<string, string | undefined> | null, name: string,
-  spanMarks: boolean): boolean {
+/** Whether equality compares the field `name`, whose value is defined. A table is compared `withoutSpelledCounts`. */
+function comparedField(node: Fields, results: ReadonlyMap<string, string | undefined> | null, name: string): boolean {
   if (results === null) return true
   if (name === 'pos' || name === 'segments' || name === 'srcByteLength') return false
   const when = results.get(name)
   if (when === undefined && !results.has(name)) return true
   if (when === 'reference use') return node['key'] === undefined
-  if (when === 'derived from authored span mark') return !spanMarks
-  return false
+  return when === 'derived from authored span mark'
 }
 
 const TEXT_RUN = new Set(['type', 'value', 'pos', 'segments'])
@@ -239,12 +241,12 @@ const TEXT_RUN = new Set(['type', 'value', 'pos', 'segments'])
 /** Two texts whose other fields agree; only such runs join, so a field that differs is compared. */
 function joinableTexts(last: unknown, next: unknown, context: ComparisonContext): last is { type: 'text', value?: string } {
   if (!isRecord(last) || !isRecord(next) || last['type'] !== 'text' || next['type'] !== 'text') return false
-  const fields = (node: Record<string, unknown>): string[] =>
+  const fields = (node: Fields): string[] =>
     Object.keys(node).filter((name) => !TEXT_RUN.has(name) && node[name] !== undefined)
   const own = fields(last)
   const other = fields(next)
   return own.length === other.length && own.every((name) =>
-    Object.hasOwn(next, name) && equalValues(last[name], next[name], false, context))
+    Object.hasOwn(next, name) && equalValues(last[name], next[name], context))
 }
 
 /** C2-A-040: adjacent text nodes compare as one. */
@@ -266,20 +268,102 @@ function listOf(node: unknown, name: string): unknown[] {
   return Array.isArray(list) ? list : []
 }
 
+/** Equality reads own fields only. */
+function ownField(node: Fields, name: string): unknown {
+  return Object.hasOwn(node, name) ? node[name] : undefined
+}
+
 /** C2-A-093: whether a cell of the rows of `table` carries span marks, read from the `span` field of each cell. */
-function hasSpanMarks(table: Record<string, unknown>): boolean {
+function hasSpanMarks(table: Fields): boolean {
   return listOf(table, 'children').some((group) => listOf(group, 'children').some((row) => listOf(row, 'children').some(
-    (cell) => isRecord(cell) && cell['type'] === 'table_cell' && cell['span'] !== undefined,
+    (cell) => isRecord(cell) && cell['type'] === 'table_cell' && ownField(cell, 'span') !== undefined,
   )))
 }
 
-/** Item by item, skipping the holes of a sparse `a` as `every` did. */
-function equalItems(a: unknown[], b: unknown[], spanMarks: boolean, context: ComparisonContext): boolean {
-  for (let index = 0; index < a.length; index++) if (index in a && !equalValues(a[index], b[index], spanMarks, context)) return false
+/** The entries of a group that a copy of its own fields keeps with their type. */
+function groupEntries(group: unknown): unknown[] {
+  return isRecord(group) && Object.hasOwn(group, 'type') && Object.hasOwn(group, 'children') ? listOf(group, 'children') : []
+}
+
+function isRow(row: unknown): row is Fields {
+  return isRecord(row) && ownField(row, 'type') === 'table_row' && Array.isArray(ownField(row, 'children'))
+}
+
+/** Whether two lists have the same length, the same holes and the `same` item in each place. */
+function sameItems<Item>(a: readonly Item[], b: readonly Item[],
+  same: (left: Item | undefined, right: Item | undefined) => boolean): boolean {
+  if (a.length !== b.length) return false
+  for (let index = 0; index < a.length; index++) if (index in a !== index in b || !same(a[index], b[index])) return false
   return true
 }
 
-function equalLists(a: unknown[], b: unknown[], spanMarks: boolean, context: ComparisonContext): boolean {
+function sameCellSpans(a: unknown, b: unknown): boolean {
+  if (!isRecord(a) || !isRecord(b)) return !isRecord(a) && !isRecord(b)
+  return ownField(a, 'span') === ownField(b, 'span') && ownField(a, 'colspan') === ownField(b, 'colspan') &&
+    ownField(a, 'rowspan') === ownField(b, 'rowspan')
+}
+
+/** Whether the cells of two tables agree in marks and counts place by place: then the marks spell the same counts in both. */
+function sameSpans(a: Fields, b: Fields): boolean {
+  return sameItems(listOf(a, 'children'), listOf(b, 'children'), (group, otherGroup) =>
+    sameItems(listOf(group, 'children'), listOf(otherGroup, 'children'), (row, otherRow) =>
+      sameItems(listOf(row, 'children'), listOf(otherRow, 'children'), sameCellSpans)))
+}
+
+/** What the grid reads of a cell; anything else holds a slot without a count. */
+function gridCell(cell: unknown): GridCell {
+  if (!isRecord(cell) || ownField(cell, 'type') !== 'table_cell') return {}
+  const span = ownField(cell, 'span')
+  return {
+    ...((span === 'colspan' || span === 'rowspan') && { span }),
+    colspan: gridCount(ownField(cell, 'colspan')), rowspan: gridCount(ownField(cell, 'rowspan')),
+  }
+}
+
+/** A value that is no number stays apart from a missing count. */
+function gridCount(value: unknown): number | undefined {
+  return value === undefined || typeof value === 'number' ? value : NaN
+}
+
+/**
+ * C2-A-162: a table without the counts its span marks give, and without a count of 1, which needs no mark; any other
+ * record as it is. A cell stands for each of its places, as a supplied tree may use one twice. The table may be any
+ * value a caller compares, so its lists can have holes.
+ */
+function withoutSpelledCounts(table: Fields): Fields {
+  if (ownField(table, 'type') !== 'table' || !Object.hasOwn(table, 'children') || !hasSpanMarks(table)) return table
+  const groups = listOf(table, 'children')
+  const spelled = new MarkedTableGrid(Array.from(groups, (group) => ({
+    head: false,
+    rows: groupEntries(group).filter(isRow).map((row) => ({ children: Array.from(listOf(row, 'children'), gridCell) })),
+  }))).spelledCounts()
+  let at = 0
+  const bareRow = <Row>(row: Row): Row | Fields => {
+    if (!isRow(row)) return row
+    const counts = spelled[at++]
+    return { ...row, children: listOf(row, 'children').map((cell, index) => bareCell(cell, counts?.get(index))) }
+  }
+  return { ...table, children: groups.map((group) => {
+    const children = groupEntries(group)
+    return isRecord(group) && children.length > 0 ? { ...group, children: children.map(bareRow) } : group
+  }) }
+}
+
+function bareCell<Cell>(cell: Cell, spelled: SpelledCounts | undefined): Cell | Fields {
+  if (!isRecord(cell) || ownField(cell, 'type') !== 'table_cell') return cell
+  const colspan = spelled?.colspan === true || cell['colspan'] === 1
+  const rowspan = spelled?.rowspan === true || cell['rowspan'] === 1
+  if (!colspan && !rowspan) return cell
+  return { ...cell, ...(colspan && { colspan: undefined }), ...(rowspan && { rowspan: undefined }) }
+}
+
+/** Item by item, skipping the holes of a sparse `a` as `every` did. */
+function equalItems(a: unknown[], b: unknown[], context: ComparisonContext): boolean {
+  for (let index = 0; index < a.length; index++) if (index in a && !equalValues(a[index], b[index], context)) return false
+  return true
+}
+
+function equalLists(a: unknown[], b: unknown[], context: ComparisonContext): boolean {
   // Parsed trees normally contain no adjacent text. Avoid two arrays per comparison in that case.
   if (a.length === b.length) {
     let adjacent = false
@@ -289,61 +373,73 @@ function equalLists(a: unknown[], b: unknown[], spanMarks: boolean, context: Com
           (b[index - 1] as { type?: unknown } | null)?.type === 'text' &&
           (b[index] as { type?: unknown } | null)?.type === 'text') { adjacent = true; break }
     }
-    if (!adjacent) return equalItems(a, b, spanMarks, context)
+    if (!adjacent) return equalItems(a, b, context)
   }
   const left = coalesced(a, context)
   const right = coalesced(b, context)
-  return left.length === right.length && left.every((item, index) => equalValues(item, right[index], spanMarks, context))
+  return left.length === right.length && left.every((item, index) => equalValues(item, right[index], context))
 }
 
-function equalObjects(a: Record<string, unknown>, b: Record<string, unknown>, spanMarks: boolean, context: ComparisonContext): boolean {
-  const inner = a['type'] === 'table' ? hasSpanMarks(a) || hasSpanMarks(b) : spanMarks
+function equalObjects(a: Fields, b: Fields, context: ComparisonContext): boolean {
+  if (context >= DEEP_COMPARISON) {
+    const keys = new TreeKeys()
+    return keys.key(a) === keys.key(b)
+  }
+  if (a['type'] !== 'table' || b['type'] !== 'table' || sameSpans(a, b)) return equalRecords(a, b, context)
+  return equalRecords(withoutSpelledCounts(a), withoutSpelledCounts(b), context)
+}
+
+function equalRecords(a: Fields, b: Fields, context: ComparisonContext): boolean {
   const left = resultsOf(a)
   const right = resultsOf(b)
-  return context === OWN_KEYS_SAFE && plainRecord(a) && plainRecord(b)
-    ? equalPlainFields(a, b, left, right, inner, context) : equalFields(a, b, left, right, inner, context)
+  return (context & OWN_KEYS_SAFE) !== 0 && plainRecord(a) && plainRecord(b)
+    ? equalPlainFields(a, b, left, right, context + ONE_RECORD) : equalFields(a, b, left, right, context + ONE_RECORD)
 }
 
 type Results = ReadonlyMap<string, string | undefined> | null
 
 /** `equalFields` without an array of keys per record: `for in` walks the own keys of a plain record and no others. */
-function equalPlainFields(a: Record<string, unknown>, b: Record<string, unknown>, left: Results, right: Results, inner: boolean,
+function equalPlainFields(a: Fields, b: Fields, left: Results, right: Results,
   context: ComparisonContext): boolean {
   let count = 0
   for (const name in a) {
     const value = a[name]
-    if (value === undefined || !comparedField(a, left, name, inner)) continue
+    if (value === undefined || !comparedField(a, left, name)) continue
     count++
     if (!Object.hasOwn(b, name)) return false
     const other = b[name]
-    if (other === undefined || !comparedField(b, right, name, inner) || !equalValues(value, other, inner, context)) return false
+    if (other === undefined || !comparedField(b, right, name) || !equalValues(value, other, context)) return false
   }
-  for (const name in b) if (b[name] !== undefined && comparedField(b, right, name, inner)) count--
+  for (const name in b) if (b[name] !== undefined && comparedField(b, right, name)) count--
   return count === 0
 }
 
-function equalFields(a: Record<string, unknown>, b: Record<string, unknown>, left: Results, right: Results, inner: boolean,
+function equalFields(a: Fields, b: Fields, left: Results, right: Results,
   context: ComparisonContext): boolean {
   let count = 0
   for (const name of Object.keys(a)) {
     const value = a[name]
-    if (value === undefined || !comparedField(a, left, name, inner)) continue
+    if (value === undefined || !comparedField(a, left, name)) continue
     count++
     if (!Object.hasOwn(b, name)) return false
     const other = b[name]
-    if (other === undefined || !comparedField(b, right, name, inner) || !equalValues(value, other, inner, context)) return false
+    if (other === undefined || !comparedField(b, right, name) || !equalValues(value, other, context)) return false
   }
-  for (const name of Object.keys(b)) if (b[name] !== undefined && comparedField(b, right, name, inner)) count--
+  for (const name of Object.keys(b)) if (b[name] !== undefined && comparedField(b, right, name)) count--
   return count === 0
 }
 
 /**
- * Whether the comparison under way may walk plain records with `for in`: `Object.prototype` had no enumerable key when
- * it started, so `for in` over a record with that prototype or none gives the keys `Object.keys` gives.
+ * The records open around the current one, times `ONE_RECORD`, plus whether the comparison may walk plain records with
+ * `for in`: `Object.prototype` had no enumerable key when it started, so `for in` over a record with that prototype or
+ * none gives the keys `Object.keys` gives.
  */
-type ComparisonContext = 0 | 1
-const OWN_KEYS_SAFE: ComparisonContext = 1
-const OWN_KEYS_UNSAFE: ComparisonContext = 0
+type ComparisonContext = number
+const OWN_KEYS_UNSAFE = 0
+const OWN_KEYS_SAFE = 1
+const ONE_RECORD = 2
+/** Copies of snippets nest deeper than the stack is sure to hold: below 200 records a comparison goes on by `TreeKeys`. */
+const DEEP_COMPARISON = 200 * ONE_RECORD
 
 function prototypeKeysFree(): boolean {
   for (const _name in Object.prototype) return false
@@ -351,33 +447,86 @@ function prototypeKeysFree(): boolean {
 }
 
 /** A record whose prototype is `Object.prototype` or none, as JSON and object literals give. */
-function plainRecord(value: Record<string, unknown>): boolean {
+function plainRecord(value: Fields): boolean {
   const prototype: unknown = Object.getPrototypeOf(value)
   return prototype === Object.prototype || prototype === null
 }
 
-function equalValues(a: unknown, b: unknown, spanMarks: boolean, context: ComparisonContext): boolean {
-  if (Array.isArray(a)) return Array.isArray(b) && equalLists(a, b, spanMarks, context)
+function equalValues(a: unknown, b: unknown, context: ComparisonContext): boolean {
+  if (Array.isArray(a)) return Array.isArray(b) && equalLists(a, b, context)
   if (!isRecord(a) || !isRecord(b)) return a === b
-  return equalObjects(a, b, spanMarks, context)
+  return equalObjects(a, b, context)
 }
 
 /** C2-A-161: whether two trees are the same document. */
 export function treesEqual(a: ReadonlyNode<Node>, b: ReadonlyNode<Node>): boolean {
-  return equalValues(a, b, false, prototypeKeysFree() ? OWN_KEYS_SAFE : OWN_KEYS_UNSAFE)
+  return equalValues(a, b, prototypeKeysFree() ? OWN_KEYS_SAFE : OWN_KEYS_UNSAFE)
 }
 
 /** A string two trees share whenever `treesEqual` holds for them: it reads the fields that comparison reads. */
 export function treeKey(node: ReadonlyNode<Node>): string {
-  return keyOf(node, false, OWN_KEYS_UNSAFE)
+  return keyOf(node, OWN_KEYS_UNSAFE)
 }
 
-function keyOf(value: unknown, spanMarks: boolean, context: ComparisonContext): string {
-  if (Array.isArray(value)) return `[${coalesced(value, context).map((item) => keyOf(item, spanMarks, context)).join(',')}]`
+function keyOf(given: unknown, context: ComparisonContext): string {
+  const value = isRecord(given) ? withoutSpelledCounts(given) : given
+  if (Array.isArray(value)) return `[${coalesced(value, context).map((item) => keyOf(item, context)).join(',')}]`
   if (!isRecord(value)) return JSON.stringify(value) ?? 'u'
-  const inner = value['type'] === 'table' ? hasSpanMarks(value) : spanMarks
   const results = resultsOf(value)
   const names = Object.keys(value)
-    .filter((name) => value[name] !== undefined && comparedField(value, results, name, inner)).sort()
-  return `{${names.map((name) => `${JSON.stringify(name)}:${keyOf(value[name], inner, context)}`).join(',')}}`
+    .filter((name) => value[name] !== undefined && comparedField(value, results, name)).sort()
+  return `{${names.map((name) => `${JSON.stringify(name)}:${keyOf(value[name], context)}`).join(',')}}`
+}
+
+const isObject = <T>(value: T): value is T & object => typeof value === 'object' && value !== null
+
+/**
+ * Short keys: two nodes of validated trees share one exactly when `treesEqual` holds for them. Each list and record is
+ * numbered by its content and read once, so keying a tree and then the trees inside it stays linear, and a deep one
+ * costs no stack. The trees must not change meanwhile.
+ */
+export class TreeKeys {
+  private readonly numbers: Map<string, string>
+  /** An empty key: the value is open, so reading it again would never end. */
+  private readonly known = new WeakMap<object, string>()
+
+  /** Keys that share `numbers` compare across instances, for trees that change between the calls. */
+  constructor(numbers = new Map<string, string>()) {
+    this.numbers = numbers
+  }
+
+  key(node: object): string {
+    return writeNested<object>(node, (value) => this.write(value))
+  }
+
+  private* write(value: object): NestedWriter<object> {
+    const before = this.known.get(value)
+    if (before === '') throw new RangeError('a tree holds itself')
+    if (before !== undefined) return before
+    this.known.set(value, '')
+    let content = ''
+    if (Array.isArray(value)) content = yield* this.list(value)
+    else if (isRecord(value)) content = yield* this.record(withoutSpelledCounts(value))
+    let number = this.numbers.get(content)
+    if (number === undefined) this.numbers.set(content, number = `#${this.numbers.size}`)
+    this.known.set(value, number)
+    return number
+  }
+
+  private* list(list: Parameters<typeof coalesced>[0]): NestedWriter<object> {
+    let content = '['
+    for (const value of coalesced(list, OWN_KEYS_UNSAFE)) content += `${isObject(value) ? yield value : JSON.stringify(value)},`
+    return content
+  }
+
+  private* record(record: Fields): NestedWriter<object> {
+    const results = resultsOf(record)
+    let content = '{'
+    for (const name of Object.keys(record).sort()) {
+      const value = record[name]
+      if (value === undefined || !comparedField(record, results, name)) continue
+      content += `${JSON.stringify(name)}:${isObject(value) ? yield value : JSON.stringify(value)},`
+    }
+    return content
+  }
 }

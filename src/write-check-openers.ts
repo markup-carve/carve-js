@@ -3,6 +3,7 @@
 // and compared with the tree they were written from. Where the parse reads a construct that the
 // tree does not hold, the opener of that construct takes a backslash; where a construct of the
 // tree did not form, it takes its other spelling (C2-W-005). What neither repairs is a loss.
+import { holdsBlankLine } from './write-check-placed.ts'
 import { firstReadLine } from './write-check-cr-lines.ts'
 import {
   ATTR_EQUALS, BRACED_PAIR, BRACKETED, BRACKET_CLOSE, BRACKET_OPEN, CLOSE_BRACE, CODE_MARK, DASH_OFFSET,
@@ -23,9 +24,11 @@ import { isAttributeLine } from './lines.ts'
 import { isAsciiAlphanumeric } from './unicode.ts'
 import { CaretPairMemo } from './write-caret-memo.ts'
 import { escapeCloserOf } from './write-check-forest.ts'
-import { keepCaret, type CaretPairs, caretText, holdsCaretPair } from './write-pending-note.ts'
+import {
+  keepCaret, type CaretPairs, caretText, countsCaretPair, holdsCaretPair, leadingText, startsWithCaret,
+} from './write-pending-note.ts'
 import { tableRepair } from './write-check-stageb.ts'
-import { keyIsContent, leadingCaret } from './write-inline-links.ts'
+import { keyIsContent } from './write-inline-links.ts'
 import { AT_PAIRED_END, IN_BRACKET, IN_EMPHASIS, IN_NOTE, IN_STRONG, writeInlines } from './write-inline.ts'
 import { type Attempt, isBracedAnyway, recordedRaw, type ReadbackWriter, type Writer } from './write-state.ts'
 import { type Check, createCheck } from './write-check-state.ts'
@@ -49,9 +52,10 @@ import {
   readsOtherBracketConstruct,
   textAt,
 } from './write-check.ts'
+import { ANY_CARET, BARE_CARETS } from './write-switches.ts'
 import { lastText, textsBelow } from './write-text-nodes.ts'
 import { CLOSING_MARKS } from './write-closing-marks.ts'
-type TextNoteWriter = ReadbackWriter & Pick<Writer, 'caseEightLinks' | 'escapes' | 'noteShields' | 'bareCarets' | 'caretPairs'>
+type TextNoteWriter = ReadbackWriter & Pick<Writer, 'caseEightLinks' | 'escapes' | 'switches' | 'caretPairs'>
 /**
  * The offsets at which a line that reads as a block opener can be made text, best first (C2-W-092).
  * C2-W-099: of a hyphen run the second hyphen. An ordered marker is escaped at its delimiter,
@@ -169,7 +173,8 @@ export function escapeAttributeLinesAbove(c: Check, nodes: readonly Node[], from
 export function hasOtherForm(c: Check, node: Node): boolean {
   if ((c.w.forms.get(node) ?? 0) > 0 || c.respelled.has(node)) return false
   // C2-W-069: a pair braced for its content or place has no bare form; asking for one would only restart the rounds.
-  if (node.type === 'emphasis' || node.type === 'strong') return !isBracedAnyway(c.w, node)
+  // Braces do not close a pair over a blank line either.
+  if (node.type === 'emphasis' || node.type === 'strong') return !isBracedAnyway(c.w, node) && !holdsBlankLine(node)
   if (node.type === 'comment') return true
   return recordedRaw(c.w, node) !== undefined
 }
@@ -219,14 +224,14 @@ function escapeVisibleBracket(c: Check, owner: Node): boolean {
   const open: [TextNode, number][] = []
   const inner: Node[] = []
   const bare = (node: TextNode, at: number): boolean => !isEscaped(c, node, at)
-  for (const [node, at] of contentClosers(owner, bare, c.w.attributeShields, inner, open)) if (escapeCloserOf(c, [node, at])) return true
+  for (const [node, at] of contentClosers(owner, bare, c.w.switches, inner, open)) if (escapeCloserOf(c, [node, at])) return true
   if (open.some(([node, at]) => escapeAt(c, node, at))) return true
   return inner.some(child => escapeVisibleBracket(c, child))
 }
 
 export function escapeLoneClosers(c: Check, e: Node): boolean {
   let asked = false
-  for (const [text, at, partner] of contentClosers(e, (node, offset) => !isEscaped(c, node, offset), c.w.attributeShields, null)) {
+  for (const [text, at, partner] of contentClosers(e, (node, offset) => !isEscaped(c, node, offset), c.w.switches, null)) {
     if (partner === null) asked = escapeAt(c, text, at) || asked
   }
   return asked
@@ -267,7 +272,7 @@ export function escapeOwnerBrackets(c: Check, es: readonly Node[], i: number): b
   if (below.size === 0) return false
   const open: [TextNode, number][] = []
   let asked = false
-  for (const [text, at, partner] of contentClosers(owner, (node, i) => !isEscaped(c, node, i), c.w.attributeShields, null, open)) {
+  for (const [text, at, partner] of contentClosers(owner, (node, i) => !isEscaped(c, node, i), c.w.switches, null, open)) {
     if (partner === null && below.has(text)) asked = escapeBracket(c, text, at) || asked
   }
   for (const [text, at] of asked ? [] : open) if (below.has(text)) asked = escapeBracket(c, text, at) || asked
@@ -480,7 +485,8 @@ export const RESPELL_STEPS: readonly RespellStep[] = [
   // C2-W-125: case five precedes case six, so a lone `[` of the content is escaped before the text behind the node.
   (c, es, i) => !readsOtherBracketConstruct(c, es, i) && escapeUnclosedBrackets(c, es[i]!),
   escapeAfter,
-  (c, es, i) => escapeContentLine(c, es[i]!),
+  // An import cycle leaves the function undefined while this list is built.
+  (c, es, i) => escapeContentLine(c, es, i),
   escapeOwnerBrackets,
   (c, es, i) => escapeOwnerMark(c, es[i]!),
   (c, es, i, attempt) => hasOtherForm(c, es[i]!) && otherForm(c, es, i, attempt),
@@ -531,8 +537,8 @@ export function inContentAlone(c: Check, es: readonly Node[], i: number, attempt
  */
 export function escapeKeyCaret(c: Check, e: Node): boolean {
   if (e.type !== 'link' || (c.flags & IN_NOTE) !== 0 || !keyIsContent(e)) return false
-  const first = e.children[0]
-  return first?.type === 'text' && first.value.startsWith(LABEL_MARK) && !isEscaped(c, first, 0) && escapeAt(c, first, 0)
+  const first = leadingText(e.children)
+  return first?.value.startsWith(LABEL_MARK) === true && !isEscaped(c, first, 0) && escapeAt(c, first, 0)
 }
 
 /**
@@ -544,7 +550,8 @@ export function escapeNoteCaret(c: Check, e: Node): boolean {
   let asked = false
   for (const child of e.children) {
     const first = 'children' in child ? child.children[0] : undefined
-    if (leadingCaret(child) && first?.type === 'text' && !isEscaped(c, first, 0)) asked = escapeAt(c, first, 0) || asked
+    // The loss of a ruby or small caps is no sign that the note did not form.
+    if (startsWithCaret(child) && first?.type === 'text' && !isEscaped(c, first, 0)) asked = escapeAt(c, first, 0) || asked
   }
   return asked
 }
@@ -653,7 +660,7 @@ export function containsCaretLabel(node: Node): boolean {
 export function scanTextNoteClosers(w: TextNoteWriter | undefined, children: readonly Node[], found: [TextNode, number][] | null,
   allPairs: boolean, late = true): void {
   const memo = w === undefined ? new CaretPairMemo([], () => false) : w.caretPairs
-  const holds = (child: Node): boolean => holdsCaretPair(memo, child)
+  const holds = (child: Node): boolean => w === undefined ? holdsCaretPair(memo, child) : countsCaretPair(w, child)
   const pairs: CaretPairs = { records: (child) => child.type === 'link' && (allPairs ? holds(child) : caretText(child)), holds, late }
   if (!children.some(allPairs ? holds : containsCaretLabel)) return
   const scan: TextNoteScan = { crossed: false, nested: false, label: null, blanks: 0, depth: 0,
@@ -703,13 +710,18 @@ function scanTextNoteChild(w: TextNoteWriter | undefined, child: Node, scan: Tex
 /** Whether a node that took no closers leaves the note pending. A link that no note lets form does: its caret takes a backslash. */
 function keepsNotePending(scan: TextNoteScan, child: Node, pairs: CaretPairs): boolean {
   if (scan.nested && child.type !== 'inline_footnote') return true
-  if (scan.closers.length > 0 && leadingCaret(child) && !pairs.holds(child)) scan.waiting = true
+  if (scan.closers.length > 0 && startsWithCaret(child) && !pairs.holds(child)) scan.waiting = true
   return scan.waiting && (child.type === 'link' || child.type === 'span')
+}
+
+function leavesCaretBare(w: TextNoteWriter | undefined): boolean {
+  w?.switches.note(BARE_CARETS)
+  return w?.switches.bareCarets !== false
 }
 
 function recordCaret(w: TextNoteWriter | undefined, child: Node, scan: TextNoteScan, found: [TextNode, number][] | null,
   pairs: CaretPairs): boolean {
-  if ((child.type === 'link' || child.type === 'span') && w?.bareCarets !== false && pendingCaret(child, scan)) {
+  if ((child.type === 'link' || child.type === 'span') && pendingCaret(child, scan) && leavesCaretBare(w)) {
     delete scan.bare
     if (child.type === 'span' || keepCaret(w, child)) {
       scan.bare = child
@@ -724,6 +736,7 @@ function recordCaret(w: TextNoteWriter | undefined, child: Node, scan: TextNoteS
 
 function takeClosers(w: TextNoteWriter | undefined, link: LinkNode, scan: TextNoteScan, found: [TextNode, number][], late: boolean): void {
   pushAll(found, scan.closers.slice(scan.outside))
+  if (late) w?.switches.note(ANY_CARET)
   passCaretPair(scan, late && w?.caretPairs !== null)
   if (keepCaret(w, link)) w?.caseEightLinks.add(link)
 }

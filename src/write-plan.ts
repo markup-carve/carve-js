@@ -11,7 +11,7 @@ import { charsText, pushAll } from './arrays.ts'
 import { forEachSlot, type Node, type TextNode } from './ast.ts'
 import { emptyMemo, readAttributeBlock } from './attributes.ts'
 import { plainNameEnd } from './inline-atoms.ts'
-import { BRACED_MARKS, CHARACTER_CLASSES, DEPTH_CAP, CLASS_KEY_REST, CLASS_MENTION } from './inline-tables.ts'
+import { BRACED_MARKS, CHARACTER_CLASSES, CLASS_KEY_REST, CLASS_MENTION } from './inline-tables.ts'
 import { MAX_DEPTH } from './state.ts'
 import { isAsciiPunctuation, isWordCharacter } from './unicode.ts'
 import { braceBlock } from './write-attributes.ts'
@@ -24,7 +24,7 @@ import {
   ATOM, CLOSE, createLeaf, ESCAPE,
   type Leaf, leafText, modelContent, modelInlines, OPEN, TEXT, trimLast, undecide
 } from './write-plan-model.ts'
-import { cappedTextOpeners, checkPairs } from './write-plan-pairs.ts'
+import { checkPairs } from './write-plan-pairs.ts'
 import {
   BACKSLASH, behindBracedComment, behindHost, bracesBeforeMarks, code, continuesAtom, CR, isAsciiAlphanumeric,
   isHost, isLiteral, LF, RESOLVERS, startsCommentLine, undecidedIf,
@@ -613,7 +613,6 @@ function recordPlain(
  * planned, the leaf is modelled, compared with `content` and analysed. Returns `content`.
  */
 export function planLeaf(w: Writer, nodes: readonly Node[], flags: number, content: string, end: number, start: number): string {
-  if (w.capOpeners !== null) addCapOpeners(w, w.capOpeners, nodes, flags, content, end)
   const plan = w.plan
   if (plan === null || plan.undecided !== null) return content
   const place = plan.places.get(nodes)
@@ -650,20 +649,6 @@ function modelLeaf(w: Writer, nodes: readonly Node[], flags: number, content: st
   }
   if (leaf.undecided === null && leafText(leaf) !== content) undecide(leaf, 'model')
   return leaf
-}
-
-/** C2-I-118: the text openers of a modelled leaf that would hold one of its tree brackets at the cap. */
-function addCapOpeners(w: Writer, found: [TextNode, number][], nodes: readonly Node[], flags: number, content: string,
-  end: number): void {
-  // Each open entry takes at least one unit, so a shorter leaf cannot reach the cap.
-  if (content.length < DEPTH_CAP) return
-  const leaf = modelLeaf(w, nodes, flags, content, end)
-  if (leaf.undecided !== null) return
-  for (const unit of cappedTextOpeners(leaf)) {
-    const owner = leaf.owners[unit]
-    const offset = leaf.offsets[unit]
-    if (owner?.type === 'text' && offset !== undefined) found.push([owner, offset])
-  }
 }
 
 /** A leaf the planner does not model: the group it stands in is undecided. */

@@ -3,6 +3,7 @@
 //   node scripts/generate-ast-nodes.ts
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { isMain } from './is-main.mjs'
 import { type Content, NODE_TABLE } from '../src/ast-validate.ts'
 import { MAX_COLUMNS, wrapJson } from './wrap-literal.ts'
 
@@ -143,4 +144,4 @@ export function generateAstNodes(): string {
   return lines.join('\n')
 }
 
-if (import.meta.main) writeFileSync(join(import.meta.dirname, '../src/ast-nodes.ts'), generateAstNodes())
+if (isMain(import.meta.url)) writeFileSync(join(import.meta.dirname, '../src/ast-nodes.ts'), generateAstNodes())

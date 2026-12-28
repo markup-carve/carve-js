@@ -1,4 +1,5 @@
 import { parse } from '../../src/api.ts'
+import { trimSpaces } from '../../src/source.ts'
 import { documentOf, type ImportDiagnostic, type ImportResult } from './kit.ts'
 
 /** A direct conversion for the unambiguous plain-text subset of GFM. Other syntax uses the full hub. */
@@ -68,7 +69,7 @@ function plain(value: string, pipes: boolean): boolean {
 
 function cells(line: string, columns?: number): string[] | undefined {
   if (!line.startsWith('|') || !line.endsWith('|')) return undefined
-  const entries = line.slice(1, -1).split('|').map(cell => cell.trim())
+  const entries = line.slice(1, -1).split('|').map(trimSpaces)
   return entries.length > 0 && (columns === undefined || entries.length === columns) && entries.every(Boolean)
     ? entries : undefined
 }

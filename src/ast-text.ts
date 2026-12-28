@@ -135,9 +135,15 @@ class InlineText {
   }
 }
 
+function readText(nodes: readonly Inline[], source: boolean, symbols?: Symbols): string {
+  // Most headings, terms and labels hold one text.
+  const only = nodes.length === 1 ? nodes[0] : undefined
+  return only?.type === 'text' ? only.value : new InlineText().read(nodes, source, symbols)
+}
+
 /** C2-B-208: the label of a caption reads each symbol as its entry or its source. */
 export function captionLabelText(nodes: readonly Inline[], symbols: Symbols): string {
-  return new InlineText().read(nodes, false, symbols)
+  return readText(nodes, false, symbols)
 }
 
 function symbolText(name: string, symbols: Symbols): string {
@@ -145,12 +151,12 @@ function symbolText(name: string, symbols: Symbols): string {
 }
 
 export function plainText(nodes: readonly Inline[]): string {
-  return new InlineText().read(nodes, false)
+  return readText(nodes, false)
 }
 
 /** Plain text that keeps the source spelling of smart punctuation, including nested inline nodes. */
 export function sourcePlainText(nodes: readonly Inline[]): string {
-  return new InlineText().read(nodes, true)
+  return readText(nodes, true)
 }
 
 /**

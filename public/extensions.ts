@@ -9,6 +9,7 @@ export {
   abc, chart, d2, type DiagramBuilder, fencedRender, fencedRenderName, type FencedRenderContentMode, type FencedRenderOptions,
   graphviz, mermaid, plantuml, type PresetBuilders, type PresetOptions, presets, vegaLite, wavedrom,
 } from '../src/extensions/standard/fenced-render.ts'
+export { tableChart, type TableChartOptions } from '../src/extensions/standard/table-chart.ts'
 export { mathBlock, type MathBlockOptions } from '../src/extensions/standard/math-block.ts'
 export { detailsExtension, spoilerExtension, spoilerBlockExtension, spoilerExtensions } from '../src/extensions/standard/details.ts'
 export { tabs, type TabsMode, type TabsOptions } from '../src/extensions/tabs.ts'

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { format, formatWithDiagnostics, parse, parseWithLayout, treesEqual, write, writeWithDiagnostics } from '../public/index.ts'
 import { ofType } from './support/nodes.ts'
+import { writtenAs } from './support/written-as.ts'
 
 describe('C2-W-088: restore authored inline content in source order (carve#8387)', () => {
   it.each([
@@ -137,7 +138,7 @@ it('tries kind rescue for edited text when an independent warning remains', () =
   ofType(paragraph.children[0], 'smart_punctuation').lang = 'de'
   ofType(paragraph.children[1], 'text').value = ' ^[[^+-]'
   const result = writeWithDiagnostics(tree, { layout })
-  expect(result.source).toBe('... ^\\[\\[^\\+-]\n')
+  expect(result.source).toEqual(writtenAs('... ^\\[\\[^\\+-]\n'))
   expect(result.diagnostics.map(({ path }) => path)).toEqual(['/children/0/children/0/lang'])
 })
 

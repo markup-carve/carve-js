@@ -1,7 +1,7 @@
 // C2-W-117, C2-W-124: losses that no comparison names on its own: texts that read back changed beside another loss, and
 // what a line end takes. Only nodes that stand in the source are reported.
-import { type DocumentNode, forEachSlot, inlineTitleOf, isInlineParent, isQualifiedExtension, type Node, pointerToken,
-  type TableNode, writtenCaption } from './ast.ts'
+import { childNodes, type DocumentNode, forEachSlot, inlineTitleOf, isBreak, isInlineParent, isQualifiedExtension, type Node, pointerToken,
+  type TableNode, type TextNode, writtenCaption } from './ast.ts'
 import { nodeAtPointer } from './annotation-text.ts'
 import { pushAll } from './arrays.ts'
 import { addFinding, type Diagnostic, standIn } from './diagnostics.ts'
@@ -11,10 +11,11 @@ import { contentLength } from './write-leaf-end.ts'
 import { loseCrossedMarks } from './write-line-marks.ts'
 import { parseWritten } from './write-readback.ts'
 import { isWrittenSlot } from './write-source-places.ts'
-import { holdsFallback, lose, type ReadbackWriter, type RepairWriter } from './write-state.ts'
+import { holdsFallback, type LayoutWriter, lose, type ReadbackWriter, type RepairWriter } from './write-state.ts'
 import type { LineEndLosses } from './write-trim.ts'
+import { withoutUnpairedSurrogates } from './unicode.ts'
 
-type ReadbackLosses = RepairWriter & ReadbackWriter
+type ReadbackLosses = RepairWriter & ReadbackWriter & Pick<LayoutWriter, 'delimitedTables'>
 
 /** C2-A-175: the wrappers that are written as their content alone, so a lost one still writes its texts. */
 const FLATTENED: ReadonlySet<Node['type']> = new Set(['small_caps', 'ruby', 'ruby_pair'])
@@ -53,7 +54,8 @@ export function losePartsAsOne(w: RepairWriter, parts: ReadonlySet<Node>): void 
   entries.forEach((entry, at) => {
     const node = nodes[at] ?? null
     if (node === null || !parts.has(node)) addFinding(w.losses, node, entry)
-    else lost.push([standIn(node), steps?.get(entry)?.slice(1) ?? null])
+    // The space for a snippet break is no text of the tree, and the break is reported by itself.
+    else if (node.type !== 'text' || !isBreak(standIn(node))) lost.push([standIn(node), steps?.get(entry)?.slice(1) ?? null])
   })
   for (const [node, field] of lost) lose(w, node, field)
 }
@@ -69,73 +71,136 @@ export function loseLineEnds(w: RepairWriter, document: DocumentNode, lost: Line
     for (const children of writtenSlots(node, fallbacks, document)) pushAll(pending, children)
   }
   for (const [node, field] of lost) if (written.has(node)) lose(w, node, field)
+  dropCoveredFields(w, new Set(lost.flatMap(([node, field]) => field === null ? [node] : [])))
+}
+
+/** Takes back the field of a text that stands for one of `gone`: the loss of that node covers it. */
+function dropCoveredFields(w: RepairWriter, gone: ReadonlySet<Node>): void {
+  const { entries, nodes } = w.losses
+  const stays = nodes.map((node) => node === null || standIn(node) === node || !gone.has(standIn(node)))
+  if (!stays.includes(false)) return
+  w.losses.entries = entries.filter((_, at) => stays[at])
+  w.losses.nodes = nodes.filter((_, at) => stays[at])
 }
 
 /**
  * Reports each written text that holds a line feed, which reads back as two nodes, each node that a line comment takes
- * in, and each soft break that ends its block, except the nodes in `compared` and those that read back unchanged. A
- * write without a loss holds none.
+ * in, and each soft break that ends its block, except those that read back unchanged and the nodes in `compared` that no
+ * delimited table holds. A write without a loss holds none.
  */
-export function loseChangedTexts(w: ReadbackLosses, document: DocumentNode, source: string, compared: ReadonlySet<Node>,
-  isDelimited: (table: TableNode) => boolean): void {
+export function loseChangedTexts(w: ReadbackLosses, document: DocumentNode, source: string,
+  compared: ReadonlySet<Node>): void {
   if (w.losses.entries.length === 0 || w.losses.entries.some((entry) => entry.code === 'writer-refused')) return
   const lost = new Set(w.losses.nodes.map((node) => node === null ? null : standIn(node)))
   const fallbacks = writtenFallbacks(w)
   const slots = (node: Node) => writtenSlots(node, fallbacks, document)
   const flattened = (node: Node) => FLATTENED.has(node.type) || fallbacks.has(node)
-  const unwritten = unwrittenComments(w)
-  const commented = (children: readonly Node[]) => new CommentedNodes(w, slots, flattened, unwritten).read(children)
+  const lostWhole = wholeComments(w)
+  const commented = (children: readonly Node[], onOneLine: boolean) =>
+    new CommentedNodes(w, slots, flattened, lostWhole, onOneLine).read(children)
+  const gone = new Set(w.losses.nodes.flatMap((node, at) => node === null || holdsField(w, at) ? [] : [standIn(node)]))
   const changed: Loss[] = []
-  for (const [node, depth] of writtenNodes(document, slots, (each) => lost.has(each) && !flattened(each))) {
+  for (const [node, depth] of writtenNodes(document, slots, (each) => gone.has(each) && !flattened(each))) {
     if (holdsLineFeed(node)) changed.push([node, 'value'])
     if (depth === 0) pushAll(changed, leafLosses(node, slots, commented))
   }
-  const found = changed.filter(([node]) => !lost.has(node) && !compared.has(node))
-  const quoted = found.some(([node]) => holdsLineFeed(node)) ? quotedTexts(document, slots, isDelimited) : new Set<Node>()
-  const suspects = found.flatMap(([node, field]) => field === null || quoted.has(node) ? [node] : [])
-  const intact = intactNodes(suspects, () => readableNodes(document, slots, quoted), lost,
-    () => writtenNodes(parseWritten(w, source), (node) => childSlots(node), () => false))
-  for (const [node, field] of found) if (!intact.has(node)) lose(w, node, field)
+  const tables = changed.some(([node]) => holdsLineFeed(node)) ? delimitedTexts(document, slots, w.delimitedTables) : []
+  const cells = new Set<Node>(tables.flatMap(({ texts }) => texts))
+  // A cell that reads back in its own group can still be lost to a block of another one.
+  const found = changed.filter(([node]) => !lost.has(node) && (cells.has(node) || !compared.has(node)))
+  let parsed: DocumentNode | undefined
+  const read = () => writtenNodes(parsed ??= parseWritten(w, source), childSlots, () => false)
+  const intact = intactNodes(found.flatMap(([node, field]) => field === null ? [node] : []),
+    () => writtenNodes(document, slots, () => false), lost, read)
+  const intactCells = found.some(([node]) => cells.has(node)) ? intactCellTexts(tables, lost, read) : new Set<Node>()
+  for (const [node, field] of found) if (!intact.has(node) && !intactCells.has(node)) lose(w, node, field)
   loseCrossedMarks(w, document, source)
 }
 
-function holdsLineFeed(node: Node): boolean {
+function holdsLineFeed(node: Node): node is TextNode {
   return node.type === 'text' && node.value.includes('\n')
 }
 
-/** C2-W-066: the texts with a line feed in the cells of delimited tables. No other text keeps one in its value. */
-function quotedTexts(document: DocumentNode, slots: Slots, isDelimited: (table: TableNode) => boolean): ReadonlySet<Node> {
-  const quoted = new Set<Node>()
+/** C2-W-066: a delimited table by the text of its rows, and its texts with a line feed, which no other text keeps. */
+interface CellTexts {
+  key: string
+  texts: TextNode[]
+}
+
+function cellTexts(table: TableNode, slots: Slots): CellTexts {
+  const texts: TextNode[] = []
+  const rows = table.children.flatMap((group) => group.type === 'comment' ? [] : group.children)
+    .map((row) => row.type === 'comment' ? [] : row.children.map((cell) => {
+      let content = ''
+      for (const [node] of writtenNodes(cell, slots, () => false)) {
+        if (node.type !== 'text') continue
+        content += readValue(node)
+        if (holdsLineFeed(node)) texts.push(node)
+      }
+      return content
+    }))
+  return { key: JSON.stringify(rows), texts }
+}
+
+function delimitedTexts(document: DocumentNode, slots: Slots, tables: ReadonlySet<Node>): CellTexts[] {
+  const found: CellTexts[] = []
   for (const [table] of writtenNodes(document, slots, () => false)) {
-    if (table.type !== 'table' || !isDelimited(table)) continue
-    for (const [node] of writtenNodes(table, slots, () => false)) if (holdsLineFeed(node)) quoted.add(node)
+    if (table.type === 'table' && tables.has(table)) found.push(cellTexts(table, slots))
   }
-  return quoted
+  return found
 }
 
-/** The written nodes but the texts with a line feed that are not `quoted`, which never read back. */
-function* readableNodes(document: DocumentNode, slots: Slots, quoted: ReadonlySet<Node>): Generator<Placed> {
-  for (const placed of writtenNodes(document, slots, () => false)) {
-    if (!holdsLineFeed(placed[0]) || quoted.has(placed[0])) yield placed
-  }
+/** C2-B-010, C2-B-218: the value that a quoted cell with `value` reads back as. A lone CR is no line end. */
+function readValue({ value }: TextNode): string {
+  return withoutUnpairedSurrogates(value.replaceAll('\r\n', '\n').replaceAll('\0', '\uFFFD'))
 }
 
-/** The comments that are lost as nodes, which have no source. One that only loses its value is written. */
-function unwrittenComments(w: RepairWriter): Set<Node> {
-  const { entries, nodes, steps } = w.losses
-  return new Set(nodes.flatMap((node, at) => {
-    const entry = entries[at]
-    return node?.type === 'comment' && entry !== undefined && steps?.has(entry) !== true ? [standIn(node)] : []
+/**
+ * The texts of the delimited `tables` that read back unchanged: the source gives their value, or their table, as often
+ * as the tree holds it. A text that reads back changed gives a value too, so it counts, also where it is `lost` already.
+ */
+function intactCellTexts(tables: readonly CellTexts[], lost: ReadonlySet<Node | null>,
+  read: () => Iterable<Placed>): ReadonlySet<Node> {
+  const missing = new Map<string, number>()
+  const count = (key: string, by: number) => { missing.set(key, (missing.get(key) ?? 0) + by) }
+  for (const { key, texts } of tables) {
+    count(key, 1)
+    for (const text of texts) if (!lost.has(text) || readValue(text) !== text.value) count(readValue(text), 1)
+  }
+  for (const [table] of read()) {
+    if (table.type !== 'table') continue
+    const { key, texts } = cellTexts(table, childSlots)
+    count(key, -1)
+    for (const { value } of texts) count(value, -1)
+  }
+  const given = (key: string) => (missing.get(key) ?? 0) <= 0
+  return new Set(tables.flatMap(({ key, texts }) => {
+    const whole = given(key)
+    return texts.filter((text) => readValue(text) === text.value && (whole || given(text.value)))
   }))
 }
 
+/** Whether the loss `at` is that of a field, whose node is written. */
+function holdsField(w: RepairWriter, at: number): boolean {
+  const entry = w.losses.entries[at]
+  return entry !== undefined && w.losses.steps?.has(entry) === true
+}
+
+/** The comments that are lost as nodes, and not only with their value. */
+function wholeComments(w: RepairWriter): Set<Node> {
+  return new Set(w.losses.nodes.flatMap((node, at) => node?.type === 'comment' && !holdsField(w, at) ? [standIn(node)] : []))
+}
+
 /** What the inline content that the block `node` holds itself loses to its line comments and at its end. */
-function leafLosses(node: Node, slots: Slots, commented: (children: readonly Node[]) => readonly Loss[]): Loss[] {
+function leafLosses(node: Node, slots: Slots,
+  commented: (children: readonly Node[], onOneLine: boolean) => readonly Loss[]): Loss[] {
   // C2-B-135: in a line of a line block the percent signs are text, so they take nothing.
   if (node.type === 'line') return []
   const losses = endingBreaks(node)
   for (const children of slots(node)) {
-    if (isInlineParent(node) || children === inlineTitleOf(node)) pushAll(losses, commented(children))
+    if (isInlineParent(node) || children === inlineTitleOf(node)) {
+      pushAll(losses, commented(children, node.type === 'snippet_definition'))
+    }
   }
   return losses
 }
@@ -177,7 +242,8 @@ export function rootMetadataLosses(document: DocumentNode, diagnostics: Diagnost
     if (value !== undefined) diagnostics.push(rootLoss(`root metadata.${name}`, `/metadata/${pointerToken(name)}`))
   }
   // C2-W-011, C2-M-074: no source gives the document node a language or a direction (C2-M-004 imports them).
-  for (const name of ['lang', 'dir'] as const) {
+  // C2-W-117: nor attributes (C2-A-027) or a resource manifest (C2-A-131).
+  for (const name of ['attrs', 'lang', 'dir', 'resources'] as const) {
     if (document[name] !== undefined) diagnostics.push(rootLoss(`the document ${name}`, `/${name}`))
   }
   for (const name of ownData(document).sort()) diagnostics.push(rootLoss(`root data.${name}`, `/data/${pointerToken(name)}`))
@@ -201,4 +267,19 @@ export function joinOf(document: DocumentNode, apart: readonly string[], run: { 
     for (const text of texts) (run.joined ??= new Set()).add(text)
     return true
   }
+}
+
+/** A wrapper whose only written content is one plain line-feed text. */
+export function onlyLineFeedLeaf(wrapper: Node): TextNode | null {
+  if (wrapper.type === 'document' && wrapper.children.length !== 1) return null
+  let at = wrapper
+  while (at.type !== 'text') {
+    if (!['document', 'paragraph', 'line', 'line_block'].includes(at.type)) return null
+    if (Object.keys(at).some(key => !['type', 'children', 'pos', 'astVersion'].includes(key))) return null
+    const children = childNodes(at)
+    if (children.length !== 1) return null
+    at = children[0]!
+  }
+  if (Object.keys(at).some(key => !['type', 'value', 'pos'].includes(key))) return null
+  return at.value.trim() === '' ? null : at
 }

@@ -53,16 +53,28 @@ function errorCode(error: unknown): string {
  * `include-budget` (C2-N-065) and is never read into memory whole.
  */
 function readCapped(fd: number, cap: number): Uint8Array | null {
-  if (cap < INCLUDE_BYTES && fstatSync(fd).size > cap) return null
+  const { size } = fstatSync(fd)
+  if (cap < INCLUDE_BYTES && size > cap) return null
   const limit = INCLUDE_BYTES + 4
-  const buffer = new Uint8Array(limit)
+  // One byte past the reported size finds the end of the file without growing the buffer.
+  let buffer = new Uint8Array(Math.min(size + 1, limit))
   let length = 0
-  for (let read = 1; read > 0 && length < limit; length += read) read = readSync(fd, buffer, length, limit - length, null)
-  if (length <= INCLUDE_BYTES) return buffer.subarray(0, length)
+  for (let read = 1; read > 0 && length < limit; length += read) {
+    if (length === buffer.length) buffer = grown(buffer, limit)
+    read = readSync(fd, buffer, length, buffer.length - length, null)
+  }
+  if (length <= INCLUDE_BYTES) return buffer.slice(0, length)
   // Trap: a cut inside a character makes the prefix read as non-text instead of past the cap.
   let lead = length - 1
   while (lead > INCLUDE_BYTES && ((buffer[lead] ?? 0) & 0xc0) === 0x80) lead--
   return buffer.subarray(0, lead + sequenceLength(buffer[lead] ?? 0) <= length ? length : lead)
+}
+
+/** A larger copy of a full buffer, for a file that is longer than its reported size. */
+function grown(buffer: Uint8Array, limit: number): Uint8Array<ArrayBuffer> {
+  const larger = new Uint8Array(Math.min(Math.max(buffer.length * 2, 65_536), limit))
+  larger.set(buffer)
+  return larger
 }
 
 /** The length of the UTF-8 sequence that `lead` starts. */

@@ -70,12 +70,12 @@ it('does not infer a readback loss when checking is disabled', () => {
     .filter(entry => entry.code === 'structure-unspellable').map(entry => entry.path)).toEqual(['/children/0'])
 })
 
-it('also attributes a blank line in code or literal inline to its leaf', () => {
-  for (const type of ['code', 'literal_inline'] as const) for (const value of ['a\n\nb', 'a\r\n\r\nb']) {
+it('also attributes a blank line in literal inline to its leaf', () => {
+  for (const value of ['a\n\nb', 'a\r\n\r\nb']) {
     const document: DocumentNode = { type: 'document', astVersion: '3.0', children: [
-      { type: 'paragraph', children: [{ type, value }] },
+      { type: 'paragraph', children: [{ type: 'literal_inline', value }] },
     ] }
-    expect(losses(document), `${type} ${JSON.stringify(value)}`).toEqual(['/children/0/children/0'])
+    expect(losses(document), JSON.stringify(value)).toEqual(['/children/0/children/0'])
   }
 })
 

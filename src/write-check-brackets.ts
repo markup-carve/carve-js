@@ -27,7 +27,7 @@ export function escapeBracket(c: Check, text: TextNode, at: number): boolean {
 }
 
 function bareClosers(c: Check, owner: Node, open: Place[]): Closer[] {
-  return contentClosers(owner, (node, offset) => !isEscaped(c, node, offset), c.w.attributeShields, null, open)
+  return contentClosers(owner, (node, offset) => !isEscaped(c, node, offset), c.w.switches, null, open)
 }
 
 /**

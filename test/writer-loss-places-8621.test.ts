@@ -123,7 +123,7 @@ describe('a soft break inside a line of a line block (carve#8621)', () => {
     }
   })
 
-  it('keeps a comment before it in its line', () => {
-    expect(line(text('a'), comment('n'), soft, text('z'))).toEqual(['::: |\na %% n\nz\n:::\n', ['s children/1', 's children/2']])
+  it('leaves a comment before it out (carve#8731)', () => {
+    expect(line(text('a'), comment('n'), soft, text('z'))).toEqual(['::: |\na\nz\n:::\n', ['s children/1', 's children/2']])
   })
 })

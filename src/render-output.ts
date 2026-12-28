@@ -1,9 +1,9 @@
 // The options of a render that decide what it writes, for a document transform that measures its own output.
 import { type Settings } from './options.ts'
 
-export type RenderOutput = Pick<Settings, 'urlPolicy' | 'roundtrip' | 'rawHtml' | 'symbols'>
+export type RenderOutput = Pick<Settings, 'urlPolicy' | 'roundtrip' | 'rawHtml' | 'symbols' | 'profile'>
 
-const DEFAULTS: RenderOutput = { urlPolicy: {}, roundtrip: false, rawHtml: false, symbols: {} }
+const DEFAULTS: RenderOutput = { urlPolicy: {}, roundtrip: false, rawHtml: false, symbols: {}, profile: 'full' }
 
 let current = DEFAULTS
 

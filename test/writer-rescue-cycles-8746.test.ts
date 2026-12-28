@@ -1,4 +1,5 @@
 // carve#8746 (C2-W-088): the kind rescue takes the rounds of repeated items at once, however many closers stand behind a brace.
+import { writtenAs } from './support/written-as.ts'
 import { expect, it } from 'vitest'
 import { importDocument } from '../import/src/index.ts'
 import { writeTreeWithStats } from '../src/write.ts'
@@ -16,7 +17,7 @@ function parses(html: string): number {
 it('keeps the source of four braces with four closers each', () => {
   const { source, diagnostics } = importDocument(inParagraph(FOUR.repeat(4)), { from: 'html' })
   const item = `{=x ${Array.from({ length: 4 }, () => '{*\\*}*}').join(' ')}`
-  expect(source).toBe(`${[item, item, item, item].join(' \\')}\n`)
+  expect(source).toEqual(writtenAs(`${[item, item, item, item].join(' \\')}\n`))
   expect(diagnostics.filter(({ code }) => code.endsWith('-unspellable'))).toEqual([])
 })
 

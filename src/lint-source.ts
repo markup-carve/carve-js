@@ -1,5 +1,5 @@
 import type { Node } from './ast.ts'
-import { unitBytes } from './positions.ts'
+import { isAscii, unitBytes } from './positions.ts'
 
 export interface Line {
   text: string
@@ -31,8 +31,9 @@ export function sourceLines(source: string): { bytes: Uint32Array, chars: Uint32
   const offsetLines = new Uint32Array(source.length + 1)
   const lines: Line[] = []
   let start = source.startsWith('\uFEFF') ? 1 : 0
+  const ascii = isAscii(source)
   for (let at = 0; at < source.length; at++) {
-    bytes[at + 1] = bytes[at]! + unitBytes(source, at)
+    bytes[at + 1] = ascii ? at + 1 : bytes[at]! + unitBytes(source, at)
     offsetLines[at] = lines.length + 1
     if (source.charCodeAt(at) !== 10) continue
     let end = at
@@ -44,6 +45,7 @@ export function sourceLines(source: string): { bytes: Uint32Array, chars: Uint32
   lines.push({ text: source.slice(start), start, end: source.length, number: lines.length + 1, path: '', opaque: false,
     paragraph: false, paragraphLeaf: false })
   offsetLines[source.length] = lines.length
+  if (ascii) return { bytes, chars: bytes, offsetLines, lines }
   const chars = new Uint32Array(bytes[source.length]! + 1)
   for (let at = 0; at < source.length; at++) {
     for (let byte = bytes[at]!; byte < bytes[at + 1]!; byte++) chars[byte] = at

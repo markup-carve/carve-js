@@ -73,8 +73,8 @@ describe('linear matchers for lint-model patterns (carve#6297)', () => {
       '<', '>', '!', '-', '/', 'b', '<!--', '-->', '<b>', '</b', '<a x', '<<', '\r']
     let state = 11
     const next = (limit: number): number => {
-      state = (state * 1103515245 + 12345) % 2147483648
-      return state % limit
+      state = (Math.imul(state, 1103515245) + 12345) & 0x7fffffff
+      return (state >>> 8) % limit
     }
     for (const { source } of linear) {
       const pattern = linearPattern(source)

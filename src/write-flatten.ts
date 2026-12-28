@@ -2,22 +2,24 @@
 // holds that text as one paragraph while the writer runs, so it gets the escapes of any other content, and its own
 // blocks after it.
 import {
-  type CaptionNode, childNodes, forEachSlot, type Inline, INLINE_PARENTS, isBreak, isInlineParent, type Node, type ParagraphNode,
-  type TableCellNode, type TextNode,
+  type CaptionNode, childNodes, forEachSlot, type Inline, INLINE_PARENTS, isBreak, isInlineParent, isQualifiedExtension, type Node,
+  type ParagraphNode, type TableCellNode, type TableNode, type TextNode,
 } from './ast.ts'
-import { lose, type RepairWriter, type Writer } from './write-state.ts'
-import { braceBlock } from './write-attributes.ts'
+import { pushAll } from './arrays.ts'
+import { isLostWhole, lose, type RepairWriter, type Writer } from './write-state.ts'
+import { omittedPair, writesFallback } from './write-pairs.ts'
+import { isWrittenSlot } from './write-source-places.ts'
+import { breaksPastLimit } from './write-cell-limit.ts'
+import { rowStart } from './write-cell-breaks.ts'
+import { lostBreaks } from './write-cell-read.ts'
+import { dropLineStarts, isPlainLines, lineStarts } from './write-line-starts.ts'
 import { splitCellMarks, type SplitMarks } from './write-cell-marks.ts'
 import { isInlineNode } from './write-inline.ts'
 
 const INLINE_ONLY: ReadonlySet<string> = new Set(INLINE_PARENTS)
 
-const NEEDS_CONTENT: ReadonlySet<string> = new Set([
-  'emphasis', 'strong', 'underline', 'strike', 'highlight', 'superscript', 'subscript', 'insert', 'delete',
-])
-
 type Slot = CaptionNode | TableCellNode
-type FlattenWriter = RepairWriter & Pick<Writer, 'captionParts'>
+type FlattenWriter = RepairWriter & Pick<Writer, 'captionParts' | 'delimitedTables' | 'wrapStarts' | 'wrapPoints' | 'lineBlanks'>
 
 interface Run {
   /**
@@ -26,7 +28,13 @@ interface Run {
    */
   origins: Map<Node, Node | null>
   lost: [Node, string | null][]
+  /** The table whose nodes are read. */
+  table: TableNode | null
+  /** The texts of flattened cells that hold a line feed, by the table, since only a delimited one can hold it. */
+  lineFeeds: Map<TableNode, TextNode[]>
   undo: (() => void)[]
+  /** The cells that may hold a break. */
+  broken: Set<Node>
 }
 
 function made<T extends Node>(run: Run, node: T, origin: Node | null): T {
@@ -67,7 +75,7 @@ function verbatim(run: Run, node: Node): Inline[] {
 /** The parts of `node` in the order a page shows them: its label and title, the caption of a table, its content, its caption. */
 function parts(run: Run, node: Node): Inline[][] {
   const out: Inline[][] = []
-  if ('groupLabel' in node && node.groupLabel !== undefined) out.push([{ type: 'text', value: node.groupLabel }])
+  if ('groupLabel' in node && node.groupLabel !== undefined) out.push([made<TextNode>(run, { type: 'text', value: node.groupLabel }, null)])
   if ('title' in node && node.title !== undefined) out.push(node.title)
   const caption = 'caption' in node ? node.caption : undefined
   if (caption !== undefined && node.type === 'table') out.push(nested(run, caption))
@@ -94,7 +102,8 @@ function isBlank(node: Inline): boolean {
   if (node.type === 'text') return node.attrs === undefined && /^[ \t\r\n]*$/u.test(node.value)
   if (node.type === 'soft_break') return node.attrs === undefined
   if (node.type === 'small_caps') return node.children.every(isBlank)
-  return NEEDS_CONTENT.has(node.type) && childNodes(node).length === 0 && braceBlock(node) === ''
+  if (node.type === 'inline_extension') return writesFallback(node) && (node.fallback ?? node.children).every(isBlank)
+  return omittedPair(node)
 }
 
 /** Whether source can hold the blocks of the slot as they are. C2-B-146: a caption line needs content. */
@@ -125,10 +134,21 @@ function lineEndValue(run: Run, node: Inline, text: TextNode | null): string {
   return text?.value.endsWith(' ') === true ? '' : ' '
 }
 
+/** Keeps the texts of the tree in a cell whose line feed only a delimited table can hold. */
+function noteLineFeeds(run: Run, nodes: readonly Inline[], inCell: boolean): void {
+  if (!inCell || run.table === null) return
+  const texts = run.lineFeeds.get(run.table) ?? []
+  for (const node of nodes) {
+    if (node.type === 'text' && node.value.includes('\n') && !run.origins.has(node)) texts.push(node)
+  }
+  if (texts.length > 0) run.lineFeeds.set(run.table, texts)
+}
+
 /** The content as a parse gives it: one node for each run of text. */
 function asParsed(run: Run, nodes: readonly Inline[], inCell: boolean): Inline[] {
   const out: Inline[] = []
   let text: TextNode | null = null
+  noteLineFeeds(run, nodes, inCell)
   for (const node of nodes) {
     const plain: string | null = node.type === 'text' && node.attrs === undefined ? node.value : null
     const value: string | null = inCell && endsLine(node) ? lineEndValue(run, node, text) : plain
@@ -190,37 +210,136 @@ function normalizeLeadingCaptionBreaks(run: Run, slot: CaptionNode): void {
   for (const node of children.slice(0, first)) if (node !== hard) run.lost.push([node, null])
 }
 
+function flattenSlot(w: FlattenWriter, run: Run, slot: Slot, marks: SplitMarks): void {
+  if (!isSpelled(slot)) replaceBlocks(w, run, slot)
+  else if (slot.type === 'caption') normalizeLeadingCaptionBreaks(run, slot)
+  else {
+    const block = slot.children[0]
+    const content: Node[] = block !== undefined && isInlineParent(block) ? block.children : slot.children
+    // A text alone may stand in a delimited table, which keeps its blanks.
+    if ((content.length === 1 && content[0]?.type === 'text') || isPlainLines(content)) return
+    if (!run.broken.has(slot)) {
+      trimLineStarts(w, run, content, true)
+      return
+    }
+    const restore = splitCellMarks(marks, slot)
+    if (restore !== null) run.undo.push(restore)
+    const split = block?.type === 'cell_paragraph' ? block.children : content
+    trimLineStarts(w, run, split, true)
+    readLostBreaks(run, split)
+  }
+}
+
+/** Puts `as` in place of the break `list[at]`. The loss is that of the break, so the one of `as` is dropped. */
+function replace(run: Run, list: Node[], at: number, as: Node): void {
+  const node = list[at]
+  if (node === undefined) return
+  list[at] = made(run, as, null)
+  if (!run.origins.has(node)) run.lost.push([node, null])
+  run.undo.push(() => { list[at] = node })
+}
+
+/** C2-W-067: puts what the source reads as in place of each break of a cell that has no spelling. */
+function readLostBreaks(run: Run, content: Node[]): void {
+  for (const { list, at, reads } of lostBreaks(content)) {
+    replace(run, list, at, reads)
+  }
+}
+
+/** C2-W-117: takes the blanks that start a line out of `nodes`. A recorded row that starts in a text keeps it. */
+function trimLineStarts(w: FlattenWriter, run: Run, nodes: Node[], inCell: boolean): void {
+  // Outside cells a text that keeps something takes the form of the reported openers instead (C2-W-088).
+  const found = lineStarts(nodes, inCell)
+  if (found.length === 0) return
+  const starts = found.filter(({ node, kept }) => (inCell || kept === '') && rowStart(w, node) === undefined)
+  if (starts.length === 0) return
+  for (const { node } of starts) if (!run.origins.has(node)) run.lost.push([node, node.type === 'text' ? 'value' : null])
+  run.undo.push(...dropLineStarts(starts, w.lineBlanks, (node, as) => {
+    if (w.wrapStarts?.has(node) === true) w.wrapStarts.add(as)
+    const origin = run.origins.get(node)
+    return made(run, as, origin === undefined ? node : origin)
+  }))
+}
+
+/** Replaces the blocks of each cell that needs it before its breaks are counted: a ruby or an extension among them keeps its own. */
+function flattenCells(w: FlattenWriter, run: Run, table: TableNode): void {
+  const outer = run.table
+  run.table = table
+  const rows = table.children.flatMap((group) => group.type === 'comment' ? [] : group.children)
+  for (const row of rows) {
+    if (row.type === 'table_row') for (const cell of row.children) if (!isSpelled(cell)) replaceBlocks(w, run, cell)
+  }
+  run.table = outer
+}
+
+/** C2-L-035: a soft break, which a cell writes as a space, in place of each hard break of a row past its limit. */
+function limitRows(w: FlattenWriter, run: Run, table: TableNode): void {
+  flattenCells(w, run, table)
+  for (const { list, at } of breaksPastLimit(w, table, run.broken)) {
+    replace(run, list, at, { type: 'soft_break' })
+  }
+}
+
 /**
  * Puts the text of the blocks of every caption and cell that source cannot hold in their place. Returns the function that
  * restores the tree and reports those blocks, or null where nothing changed. The marks that a hard break of a cell splits
  * go to `marks`.
  */
 export function flattenSlots(w: FlattenWriter, document: Node, marks: SplitMarks): (() => void) | null {
-  const run: Run = { origins: new Map(), lost: [], undo: [] }
-  const stack: Node[] = [document]
+  const run: Run = { origins: new Map(), lost: [], table: null, lineFeeds: new Map(), undo: [], broken: new Set() }
+  const stack: [Node, TableNode | null][] = [[document, null]]
   const push = (nodes: readonly Node[]): void => {
     for (const node of nodes) {
       // A slot that source can hold has one leaf of inline content, so nothing below it is a slot.
-      if (node.type === 'caption' || node.type === 'table_cell') {
-        if (!isSpelled(node)) replaceBlocks(w, run, node)
-        else if (node.type === 'caption') normalizeLeadingCaptionBreaks(run, node)
-        else {
-          const restore = splitCellMarks(marks, node)
-          if (restore !== null) run.undo.push(restore)
-        }
-      } else if (!INLINE_ONLY.has(node.type) || (node.type === 'paragraph' && node.caption !== undefined)) stack.push(node)
+      if (node.type === 'caption' || node.type === 'table_cell') flattenSlot(w, run, node, marks)
+      else if (node.type === 'paragraph') trimLineStarts(w, run, node.children, false)
+      if (node.type === 'caption' || node.type === 'table_cell') continue
+      if (!INLINE_ONLY.has(node.type) || (node.type === 'paragraph' && node.caption !== undefined)) {
+        if (node.type === 'table') limitRows(w, run, node)
+        stack.push([node, node.type === 'table' ? node : run.table])
+      }
     }
   }
-  for (let node = stack.pop(); node !== undefined; node = stack.pop()) {
+  for (let item = stack.pop(); item !== undefined; item = stack.pop()) {
+    const [node, table] = item
+    run.table = table
     if (node.type === 'paragraph') push([node.caption!])
     else forEachSlot(node, push)
   }
   if (run.undo.length === 0) return null
   return () => {
-    for (const put of run.undo) put()
-    relocateLosses(w, run.origins)
-    for (const [node, field] of run.lost) lose(w, node, field)
+    // A list can be changed twice, so the last change is taken back first.
+    for (const put of run.undo.reverse()) put()
+    reportFlattened(w, run, document)
   }
+}
+
+function reportFlattened(w: FlattenWriter, run: Run, document: Node): void {
+  relocateLosses(w, run.origins)
+  for (const [node, field] of run.lost) lose(w, node, field)
+  if (run.lineFeeds.size === 0) return
+  for (const table of writtenTables(w, document)) {
+    for (const text of run.lineFeeds.get(table) ?? []) {
+      // C2-B-218: a quoted cell keeps its line feeds, but not a carriage return.
+      if (!w.delimitedTables.has(table) || text.value.includes('\r')) lose(w, text, 'value')
+    }
+  }
+}
+
+/** The tables that the source holds. An extension writes its source, or its fallback where it is lost. */
+function writtenTables(w: FlattenWriter, document: Node): TableNode[] {
+  const found: TableNode[] = []
+  const pending = [document]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (node.type === 'table') found.push(node)
+    if (isQualifiedExtension(node)) {
+      if (isLostWhole(w, node)) pushAll(pending, node.fallback ?? node.children ?? [])
+      continue
+    }
+    const parent = node
+    forEachSlot(parent, (nodes, step) => { if (isWrittenSlot(parent, step)) pushAll(pending, nodes) })
+  }
+  return found
 }
 
 function relocateLosses(w: FlattenWriter, origins: ReadonlyMap<Node, Node | null>): void {
@@ -228,4 +347,15 @@ function relocateLosses(w: FlattenWriter, origins: ReadonlyMap<Node, Node | null
   const nodes = losses.nodes.map((node) => (node === null ? null : origins.get(node) ?? (origins.has(node) ? undefined : node)))
   losses.entries = losses.entries.filter((_, at) => nodes[at] !== undefined)
   losses.nodes = nodes.filter((node) => node !== undefined)
+}
+
+/** Whether the report of `node` stands for its attributes too. A cell keeps them, unless a slot around it is flattened. */
+export function writesNoAttrs(w: Pick<RepairWriter, 'lost'>, node: Node, flattened?: ReadonlySet<Node>): boolean {
+  if (node.type === 'document' || w.lost.holds(node, 'attrs')) return true
+  return isLostWhole(w, node) && (node.type !== 'table_cell' || flattened?.has(node) === true)
+}
+
+/** Whether `node` is a slot whose blocks are written as their text. */
+export function holdsLostBlocks(w: Pick<RepairWriter, 'lost'>, node: Node): boolean {
+  return node.type === 'table_cell' ? isLostWhole(w, node) : node.type === 'caption' && node.children.some((block) => isLostWhole(w, block))
 }

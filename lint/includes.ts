@@ -18,7 +18,8 @@ function recording(config: IncludeSettings, texts: Map<string, string>): Include
     if ('text' in answer) texts.set(answer.id, typeof answer.text === 'string' ? answer.text : new TextDecoder().decode(answer.text))
     return answer
   }
-  const out: IncludeConfig = { resolver, depth: config.depth, bytes: config.bytes, maxDiagnostics: config.maxDiagnostics }
+  const { depth, bytes, count, maxDiagnostics } = config
+  const out: IncludeConfig = { resolver, depth, bytes, count, maxDiagnostics }
   if (config.file !== undefined) out.file = config.file
   return out
 }

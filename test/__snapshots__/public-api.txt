@@ -1039,6 +1039,7 @@ interface IncludeConfig {
   file?: string
   depth?: number
   bytes?: number
+  count?: number
   maxDiagnostics?: number
 }
 
@@ -2679,6 +2680,14 @@ const spoilerExtensions: readonly ExtensionDefinition[]
 type SwatchPosition = 'before' | 'after' | 'none'
 
 type SwatchShape = 'square' | 'round' | 'ring'
+
+function tableChart(options?: TableChartOptions): ExtensionBundle
+
+interface TableChartOptions {
+  build?: DiagramBuilder
+  table?: 'visible' | 'details'
+  summary?: string
+}
 
 function tableOfContents(options?: TableOfContentsOptions): ExtensionBundle
 

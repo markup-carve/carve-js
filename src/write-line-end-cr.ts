@@ -134,8 +134,12 @@ function readBlocks(nodes: readonly Node[]): readonly Node[] {
 }
 
 /** The blocks of the written `group` as they read back once `loseLineEndCrs` reports the CR of each line end. */
-export function withoutLineEndCrs(w: Pick<Writer, 'lines'>, group: readonly Node[]): readonly Node[] {
-  return countCrEnds(w.lines) === 0 ? group : readBlocks(group)
+export function withoutLineEndCrs(w: Pick<Writer, 'lines'>, group: readonly Node[], crEnds = hasLineEndCrs(w)): readonly Node[] {
+  return crEnds ? readBlocks(group) : group
+}
+
+export function hasLineEndCrs(w: Pick<Writer, 'lines'>): boolean {
+  return countCrEnds(w.lines) > 0
 }
 
 /** C2-W-117: reports each CR at a line end of the written `group`, whose losses start at `from`, whatever its block reads as. */

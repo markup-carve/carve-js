@@ -1,5 +1,5 @@
 // C2-H-069: the comments of a paragraph and the line breaks that go with them.
-import { type Inline, isBreak, type Node } from './ast.ts'
+import { isBreak, type Node } from './ast.ts'
 
 /** A space or tab only text, which a comment-only line may hold beside its comments. */
 function isBlank(value: string): boolean {
@@ -15,7 +15,7 @@ function isBlank(value: string): boolean {
  * at least one comment. `atEnd` asks in addition that the line ends the content and not at a break. In the
  * children of an inline node (`nested`) the line runs on past the list, where it holds the markup of the node.
  */
-function isCommentOnlyLine(nodes: readonly Inline[], from: number, step: number, atEnd: boolean, nested: boolean): boolean {
+function isCommentOnlyLine(nodes: readonly Node[], from: number, step: number, atEnd: boolean, nested: boolean): boolean {
   let comment = false
   let at = from
   for (; at >= 0 && at < nodes.length; at += step) {
@@ -31,7 +31,7 @@ function isCommentOnlyLine(nodes: readonly Inline[], from: number, step: number,
  * C2-H-069: a comment-only line takes one line break around it with it: the one behind it, or the one before it
  * when the content ends with the comment. Each line is read at most twice, from the break on either side.
  */
-export function isSkippedBreak(nodes: readonly Inline[], at: number, nested: boolean): boolean {
+export function isSkippedBreak(nodes: readonly Node[], at: number, nested: boolean): boolean {
   return isCommentOnlyLine(nodes, at - 1, -1, false, nested) || isCommentOnlyLine(nodes, at + 1, 1, true, nested)
 }
 
@@ -51,7 +51,7 @@ export function onlyComments(nodes: readonly Node[]): boolean {
   }
   if (first < 0) return false
   for (let at = 0; at < nodes.length; at++) {
-    if ((at < first || at > last) && !isSkippedBreak(nodes as readonly Inline[], at, false)) return false
+    if ((at < first || at > last) && !isSkippedBreak(nodes, at, false)) return false
   }
   return true
 }

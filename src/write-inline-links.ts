@@ -4,13 +4,12 @@ import {
   BRACKET_CLOSE, BRACKET_OPEN, CELL_PIPE, DESTINATION_ESCAPES, DESTINATION_SPECIAL, ESCAPED_PIPE, ESCAPE_CODE, ESCAPE_MARK,
   LABEL_MARK, RESERVED_LABEL, TAIL_CLOSE, TAIL_OPEN,
 } from './write-tables.ts'
-import { caretStaysBare, startsWithCaret } from './write-pending-note.ts'
+import { caretStaysBare, leadingText, startsWithCaret } from './write-pending-note.ts'
 import { inlineContent } from './ast-blocks.ts'
 import { treesEqual } from './ast-json.ts'
 import {
   type ImageNode, type Inline,
   type LinkNode,
-  type Node,
   type ParagraphNode,
   type TextNode,
   writtenInlines
@@ -109,19 +108,12 @@ export function trimLineEnds(raw: string): string {
 
 /** C2-W-125 case five: an unescaped leading caret of link or span text reads as a footnote reference instead. */
 export function escapeLeadingCaret(w: Pick<Writer, 'escapes' | 'linkSpellings'>, children: readonly Inline[], flags: number): void {
-  const first = children[0]
   if ((flags & IN_NOTE) !== 0) return
-  if (first?.type === 'text' && first.value.startsWith(LABEL_MARK)) {
+  const first = leadingText(children)
+  if (first?.value.startsWith(LABEL_MARK) === true) {
     const escapes = w.escapes.get(first) ?? []
     if (escapes[0] !== 0) setEscapes(w, first, [0, ...escapes])
   }
-}
-
-/** Link or span text that starts with a text caret, which can read as a footnote reference bare (C2-W-125, case five). */
-export function leadingCaret(node: Node): boolean {
-  if (node.type !== 'link' && node.type !== 'span') return false
-  const first = node.children[0]
-  return first?.type === 'text' && first.value.startsWith(LABEL_MARK)
 }
 
 /** C2-I-079: a collapsed or shortcut reference whose key, its content, starts with a caret. */

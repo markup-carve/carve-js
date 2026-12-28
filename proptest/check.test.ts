@@ -183,6 +183,26 @@ void test('a retry budget that fills up between 8 and 16 copies is linear, not s
   assert.equal(growth('x'.repeat(1000), modeled((copies) => steps.get(copies) ?? 0)), null)
 })
 
+// The same case on a slower runner: 1,359 ms up to 16 copies left no time for 32 in a shared budget.
+void test('a plateau is still asked for when the confirmation took most of its time', () => {
+  const steps = new Map([[1, 2.4], [2, 3.67], [4, 26.94], [8, 104], [16, 323.74], [32, 690]])
+  assert.equal(growth('x'.repeat(1000), modeled((copies) => steps.get(copies) ?? 0)), null)
+  // Behind the same start, a cost that keeps its ratio stays a finding.
+  steps.set(32, 1007)
+  assert.notEqual(growth('x'.repeat(1000), modeled((copies) => steps.get(copies) ?? 0)), null)
+})
+
+// Run 51711657904 took 375.69 ms for 16 copies, a hair over what a quadratic step may cost.
+void test('a step short of a quadratic one gets the time to ask for a plateau on a slow runner', () => {
+  const plateau: [number, number][] = [[1, 2], [2, 3.67], [4, 19], [8, 113.98], [16, 375.69], [32, 751]]
+  for (const slower of [1, 1.5, 1.9]) {
+    const steps = new Map<number, number>(plateau.map(([copies, ms]) => [copies, ms * slower]))
+    assert.equal(growth('x'.repeat(1000), modeled((copies) => steps.get(copies) ?? 0)), null, `${slower}`)
+    steps.set(32, 1239 * slower)
+    assert.notEqual(growth('x'.repeat(1000), modeled((copies) => steps.get(copies) ?? 0)), null, `${slower}`)
+  }
+})
+
 void test('the doubling behind 16 copies stays within the time for a confirmation', () => {
   let spent = 0
   const found = growth('x'.repeat(1000), (input) => {

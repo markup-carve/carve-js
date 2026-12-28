@@ -1,5 +1,6 @@
 // The inline nodes as Carve source (C2-W-069 to C2-W-080, C2-W-116). A line break of the
 // content is a line feed in the string; the block that holds the content places the lines.
+import { hasAdjacentTexts, joinedTexts } from './adjacent-texts.ts'
 import { pushAll } from './arrays.ts'
 import {
   BRACE_OPEN, BRACKETED, CLOSE_BRACE, COMMENT_OPEN, ESCAPE_MARK, OPEN_BRACE, QUALIFIED_SEPARATOR, SLASH, STAR, canOpenBare,
@@ -10,7 +11,7 @@ import {
   type Node
 } from './ast.ts'
 import { braceBlock } from './write-attributes.ts'
-import { omittedPair, pairChildren } from './write-pairs.ts'
+import { omittedPair, pairChildren, holdsNothing } from './write-pairs.ts'
 import { isBoundarySpace, isJoining, isWordCharacter } from './unicode.ts'
 import type { InlineWriter } from './write-inline.ts'
 import { AT_PAIRED_END, IN_EMPHASIS, IN_STRONG, writeEnclosed } from './write-inline.ts'
@@ -18,8 +19,18 @@ import { braceAnyway } from './write-link-spellings.ts'
 import { parseChunk } from './write-readback.ts'
 import { lose, type RepairWriter, type Writer } from './write-state.ts'
 
-
 const COMMENT_CLOSE = '%}'
+
+/**
+ * What the source of a braced comment gives as text: all behind the first closer in its value, without the comments
+ * there (C2-W-059). Undefined for another node.
+ */
+export function behindComment(node: Node): string | undefined {
+  if (node.type !== 'comment' || node.form !== 'braced') return undefined
+  const at = node.value.indexOf(COMMENT_CLOSE)
+  return at < 0 ? '' : `${node.value.slice(at + COMMENT_CLOSE.length)} ${COMMENT_CLOSE}`.replaceAll(/\{%[^]*?%\}/gu, '')
+}
+
 /** C2-I-011: an escaped no-break space is white space for a delimiter. */
 const ESCAPED_SPACE = '\\ '
 
@@ -61,11 +72,6 @@ export function edgeMark(node: InlineParent, mark: number): boolean {
   // C2-I-055: behind a `{` the mark is a braced opener, one token that makes no run with the closer.
   return last.value.charCodeAt(end) === mark && last.value.charCodeAt(end - 1) !== BRACE_OPEN
 }
-
-// C2-I-036: the atoms that are no host of an attribute block.
-export const NO_HOSTS: ReadonlySet<string> = new Set([
-  'mention', 'tag', 'xref', 'comment', 'raw_inline', 'smart_punctuation', 'soft_break', 'hard_break',
-])
 
 /** C2-W-117: reports the attributes of an atom in NO_HOSTS, which every path that writes the atom leaves out. */
 export function loseAtomAttributes(w: RepairWriter, node: Node): void {
@@ -188,9 +194,9 @@ export function kindsBelow(w: Pick<Writer, 'kindsBelow'>, node: Node): number {
   return kinds
 }
 
-/** C2-W-116: a node that needs content and has none is left out. */
+/** C2-W-116, C2-W-117: a node that needs content and writes none is left out, since its two delimiters alone are text. */
 export function contentOf(w: Writer, node: InlineParent, flags: number): string | null {
-  if (node.children.length > 0) return writeEnclosed(w, node.children, flags)
+  if (!node.children.every(holdsNothing)) return writeEnclosed(w, node.children, flags)
   lose(w, node, null)
   return null
 }
@@ -247,7 +253,7 @@ function bracedAtSpace(w: Pick<Writer, 'bracedAnyway' | 'linkSpellings'>, node: 
 }
 
 /**
- * C2-W-069, C2-I-048: raw citations, ruby and fallbacks take no escape, so a mark in them can close the bare pair around
+ * C2-W-069, C2-I-048: raw citations, abbreviation keys, ruby and fallbacks take no escape, so a mark in them can close the bare pair around
  * them. The written content decides: the marks and braces of its parts can join, and a backslash or a code span of one part
  * can cover the next (carve#8524). Where the braced form closes early too, the pair stays bare.
  */
@@ -259,7 +265,7 @@ function bracedAroundUnescaped(w: Writer, node: InlineParent, mark: string, cont
   return true
 }
 
-const UNESCAPED: ReadonlySet<string> = new Set(['citation_group', 'ruby', 'small_caps'])
+const UNESCAPED: ReadonlySet<string> = new Set(['abbreviation', 'citation_group', 'ruby', 'small_caps'])
 
 /** Whether `node` holds content that the writer places as it is, at any depth. */
 function holdsUnescaped(node: Node): boolean {
@@ -295,15 +301,7 @@ export function needsPairProtection(node: InlineParent, flags: number, mark: num
 
 /** C2-A-040: adjacent texts are one text, so a mark is judged with the neighbors it has across their boundary. */
 function withJoinedTexts<T extends InlineParent>(node: T): T {
-  const children = node.children
-  if (!children.some((child, at) => child.type === 'text' && children[at + 1]?.type === 'text')) return node
-  const joined: T['children'][number][] = []
-  for (const child of children) {
-    const last = joined[joined.length - 1]
-    if (child.type === 'text' && last?.type === 'text') joined[joined.length - 1] = { type: 'text', value: last.value + child.value }
-    else joined.push(child)
-  }
-  return { ...node, children: joined }
+  return hasAdjacentTexts(node.children) ? { ...node, children: joinedTexts(node.children) } : node
 }
 
 /** C2-I-007: the content of a node written in brackets pairs only within them. C2-W-116: a qualified extension can write its fallback. */

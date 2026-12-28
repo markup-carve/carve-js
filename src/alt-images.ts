@@ -4,6 +4,7 @@
 // what it kept where no image formed is settled up to the first one whose comment changes what follows.
 
 import { ClosedLines, type Line } from './closed-lines.ts'
+import { firstAbove } from './open-entries.ts'
 import { type LineStart, OpenLines } from './open-lines.ts'
 
 // A part of a content may read this many characters again, or this many times its length, so the cost stays linear. Past
@@ -143,6 +144,15 @@ export class AltImages {
    */
   private readonly earlier = new Set<number>()
   private readonly inLabels = new Set<number>()
+  /**
+   * In parts that may end in notes: each `%%` that a pass of the read met outside every atom, the ones of `earlier` in
+   * source order with the number of the next one that this pass comes to, and those of them that it read in an atom and
+   * that no image covers so far.
+   */
+  private readonly met = new Set<number>()
+  private before: number[] = []
+  private nextBefore = 0
+  private readonly hiddenLoose: number[] = []
   /** Whether the bracket that closes now is an image opener with a kept `%%` behind it: the image rests on its label. */
   private closing = false
   /** For a note read on its own ahead of the pass: what that pass reads by. */
@@ -174,8 +184,15 @@ export class AltImages {
   /** The last `%%` that `hides` looked behind, since many labels may be cut at the same one. */
   private hidden: { at: number, reaches: boolean, label: boolean } | null = null
 
+  /**
+   * Whether anything here differs from the start of a content. An image, a caret pair in a note or a `%%` changes it, and
+   * most contents hold none of them. Every method that changes a field behind this one sets it.
+   */
+  private touched = false
+
   reset(text: string): void {
     this.text = text
+    if (!this.touched) return
     this.bounds = null
     this.hidden = null
     this.keptInFront = -1
@@ -189,10 +206,14 @@ export class AltImages {
     this.settledNow = -1
     if (this.comments.size > 0) this.comments.clear()
     this.startPart()
+    this.startRead()
+    this.startPass(0)
+    this.touched = false
   }
 
   /** The content goes on in parts. */
   readInParts(): void {
+    this.touched = true
     this.inParts = true
   }
 
@@ -244,7 +265,7 @@ export class AltImages {
     let from = this.record.formsFrom(this.line)
     if (Number.isNaN(from)) from = this.near.formsFrom(this.line)
     if (Number.isNaN(from)) this.untold = true
-    if (Number.isNaN(from) || from < this.loose) return false
+    if (Number.isNaN(from) || from < this.firstLoose) return false
     this.openFrom = from
     return true
   }
@@ -323,6 +344,7 @@ export class AltImages {
 
   /** Reads `%%` as this does, for a note read on its own ahead of the pass, which learns nothing from it. */
   ahead(into: AltImages): AltImages {
+    into.touched = true
     into.text = this.text
     into.comments = this.comments
     into.texts = this.texts
@@ -345,15 +367,18 @@ export class AltImages {
   }
 
   startRead(): void {
+    if (!this.touched) return
     this.caretFrom = Infinity
     this.unsureTo = -1
     this.kept.length = 0
     if (this.earlier.size > 0) this.earlier.clear()
+    if (this.met.size > 0) this.met.clear()
     if (!this.inParts || !this.partsInNotes) this.inLabels.clear()
   }
 
   /** Starts a pass where `openers` images are open. */
   startPass(openers: number): void {
+    if (!this.touched) return
     this.passedComment = false
     this.keeping = openers
     this.loose = -1
@@ -362,6 +387,9 @@ export class AltImages {
     this.formed.length = 0
     for (const at of this.kept) this.earlier.add(at)
     this.kept.length = 0
+    this.before = this.partsInNotes ? [...this.earlier].sort((a, b) => a - b) : []
+    this.nextBefore = 0
+    this.hiddenLoose.length = 0
     this.lines.start()
     if (this.cut.size > 0) this.cut.clear()
     this.cutTo = -1
@@ -370,6 +398,7 @@ export class AltImages {
 
   /** A caret pair at `at` stands in an open note, and its brackets pair in another way where the caret is text. */
   caretInNote(at: number): void {
+    this.touched = true
     this.caretFrom = Math.min(this.caretFrom, at)
   }
 
@@ -379,6 +408,7 @@ export class AltImages {
    */
   private hides(at: number): void {
     if (this.lines.empty || this.comments.has(at)) return
+    this.touched = true
     if (this.hidden?.at !== at) this.hidden = { at, reaches: this.reachesOut(at), label: this.opensLabel(at) }
     if (this.hidden.reaches) this.lines.forget()
     else if (this.hidden.label) this.lines.doubt()
@@ -397,6 +427,7 @@ export class AltImages {
 
   /** Whether the `%%` at `at`, inside `brackets` open brackets and `delimiters` open delimiters, is text for now. */
   keeps(at: number, brackets: number, delimiters: number): boolean {
+    if (this.partsInNotes) this.met.add(at)
     if (!this.mayKeep(at)) {
       this.hides(at)
       this.forgetStarts(at)
@@ -408,6 +439,7 @@ export class AltImages {
   }
 
   private keep(at: number): void {
+    this.touched = true
     this.kept.push(at)
     if (this.loose < 0) this.loosen(at)
   }
@@ -421,7 +453,9 @@ export class AltImages {
   /** Whether the `%%` at `at` is text for now and does not cut the label it stands in. A comment in a label is one behind it. */
   keepsInLabel(at: number): boolean {
     if (this.cutsLabels) return false
+    if (this.partsInNotes) this.met.add(at)
     if (this.mayKeep(at) || (this.closing && this.texts === null && !this.comments.has(at))) return true
+    this.touched = true
     this.cut.add(at)
     this.cutTo = Math.max(this.cutTo, at)
     this.hides(at)
@@ -468,12 +502,43 @@ export class AltImages {
     return this.keeping
   }
 
-  /** Whether an open image may still cover a `%%` that no image covers so far. */
-  get undecided(): boolean {
-    return this.loose >= 0 && (this.partsInNotes ? this.covering : this.keeping) > 0
+  /** Whether an open image may still cover a `%%` in front of `pos` that no image covers so far. */
+  undecidedAt(pos: number): boolean {
+    if (!this.partsInNotes) return this.keeping > 0 && this.loose >= 0
+    if (this.nextBefore < this.before.length) this.passBefore(pos)
+    return (this.loose >= 0 && this.covering > 0) || (this.hiddenLoose.length > 0 && this.keeping > 0)
+  }
+
+  /** The pass went on to `pos`. A `%%` that an earlier one kept in front of it may stand in an atom now. */
+  private passBefore(pos: number): void {
+    const { before, hiddenLoose, kept, formed } = this
+    for (let at = before[this.nextBefore]; at !== undefined && at < pos; at = before[++this.nextBefore]) {
+      if (kept[firstAbove(kept, at) - 1] === at) continue
+      // The images are in the order of their ends, and one that holds `at` ends in front of `pos`.
+      let last = formed.length - 1
+      while ((formed[last]?.end ?? -1) > at && (formed[last]?.start ?? -1) > at) last--
+      if ((formed[last]?.end ?? -1) < at) hiddenLoose.push(at)
+    }
+  }
+
+  /** The first `%%` of the read that no image covers so far, or Infinity. */
+  private get firstLoose(): number {
+    return Math.min(this.hiddenLoose[0] ?? Infinity, this.loose < 0 ? Infinity : this.loose)
+  }
+
+  /** Whether a `%%` between `from` and `to` stood in an atom in each pass so far, so that a longer first one may meet it. */
+  hidesPercent(from: number, to: number): boolean {
+    for (let at = this.text.indexOf('%%', from); at >= 0 && at < to; at = this.text.indexOf('%%', at)) {
+      if (this.comments.has(at)) at = this.text.indexOf('\n', at)
+      else if (this.met.has(at)) at += 2
+      else return true
+      if (at < 0) return false
+    }
+    return false
   }
 
   enter(start: number): void {
+    this.touched = true
     if (this.keeping === this.covering) this.behind = start
     this.keeping++
   }
@@ -500,6 +565,7 @@ export class AltImages {
 
   form(start: number, end: number): void {
     this.formed.push({ start, end })
+    while ((this.hiddenLoose.at(-1) ?? -1) > start) this.hiddenLoose.pop()
     if (this.loose < start) return
     // One in the label behind the alt text is not covered.
     const last = this.kept.at(-1) ?? -1

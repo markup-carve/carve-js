@@ -53,8 +53,7 @@ function respellNotes(children: DocumentNode['children'], labels: Map<string, st
 }
 
 function finishImportedChildren(
-  children: DocumentNode['children'], sink: Sink, lead: DocumentNode['children'], format: HubFormat,
-  fragmentCase: boolean, input: string, fixups: ImportDiagnostic[],
+  children: DocumentNode['children'], sink: Sink, lead: DocumentNode['children'], format: HubFormat, input: string,
 ): DocumentNode['children'] {
   const hasGfmComment = format === 'gfm' && input.includes('<!--')
   const restored = sink.raw.size > 0 || hasGfmComment ? restoreRaw(children, sink.raw, format) : children
@@ -82,7 +81,6 @@ function finishImportedChildren(
   }
   separateMathFromCode(all, /[`$]/u.test(input))
   restoreDjotHeadingRefs(all, sink.djotHeadingRefs)
-  appendHeadingFragmentFixups(format, fragmentCase, input, all, fixups)
   return all
 }
 
@@ -164,17 +162,20 @@ export function importThroughHtml(input: string, format: HubFormat, constructs =
   // from parse5's implied empty head.
   const headLocation = /<head(?:\s|>)/iu.test(html)
   let result = importHtml(html, true, { source: input, sourceForms: true,
-    markdownEdges: format !== 'djot', commentEmptyTerms: true,
+    markdownEdges: format !== 'djot', throughHub: true,
     djotImageAlt: sink.djotAltCarrier,
     prepare: nodes => prepareHubNodes(nodes, format, input, html, sink),
     finish: children => {
-      const fragments = fragmentCase && (format !== 'gfm' || hasFragmentHref(html))
-      const finished = finishImportedChildren(children, sink, lead, format, fragments, input, fixups)
+      const fragments = fragmentCase && (format !== 'gfm' || hasFragmentHref(html)
+        || sink.references?.definitions.some(definition => definition.href.startsWith('#')) === true)
+      const finished = finishImportedChildren(children, sink, lead, format, input)
       if (headingIds !== undefined) applyPublishedHeadingIds(finished, headingIds, format)
       if (sink.passThrough !== undefined) passThroughTree(finished)
       sink.djotNoteAttrs?.apply(finished)
       respellNotes(finished, sink.noteLabels)
       imported = resolveImportedAbbreviations(finished, sink)
+      // The fixup matches the ids and reports the paths of the finished tree.
+      appendHeadingFragmentFixups(format, fragments, input, finished, fixups)
       return finished
     } }, headLocation)
   result = reconcileImportedAbbreviations(result, imported)
@@ -213,5 +214,5 @@ function restoreTableFootnotes(result: ImportResult, keys: Map<string, string>):
     if (node.type === 'footnote_ref' || node.type === 'footnote') node.key = keys.get(node.key) ?? node.key
     pending.push(...childNodes(node))
   }
-  for (const [temporary, key] of keys) result.source = result.source.replaceAll(temporary, key)
+  for (const [temporary, key] of keys) result.source = result.source.replaceAll(temporary, () => key)
 }

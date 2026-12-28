@@ -2,12 +2,13 @@
 // The label behind `[^` runs to the next `]`, so a pair forms there only where it has no label, or where its content
 // spells a `]` before its own closer.
 import { pushAll } from './arrays.ts'
-import { childNodes, forEachSlot, isBreak, type LinkNode, type Node, type SpanNode, writtenInlines } from './ast.ts'
+import { childNodes, forEachSlot, isBreak, type LinkNode, type Node, type SpanNode, type TextNode, writtenInlines } from './ast.ts'
 import { braceBlock } from './write-attributes.ts'
 import type { CaretPairMemo } from './write-caret-memo.ts'
 import { isBoundarySpace } from './unicode.ts'
 import { maskQuotedBrackets } from './write-quoted-brace.ts'
 import { recordedRaw, type ReadbackWriter, type Writer } from './write-state.ts'
+import { ANY_CARET } from './write-switches.ts'
 import { BRACKETED, BRACKET_CLOSE, BRACKET_OPEN, ESCAPE_MARK, LABEL_MARK, LABEL_OPEN, NOTE_OPEN } from './write-tables.ts'
 
 // The content is scanned as nodes and the attributes as their block; the other fields have no spelling (C2-A-193).
@@ -52,16 +53,17 @@ class LabelScan {
   }
 
   /** Whether the written `nodes` end the label early. A text `]` without its `[` takes a backslash, so it does not. */
-  ends(nodes: readonly Node[], from = 0): boolean {
-    return nodes.some((node, at) => {
-      if (node.type === 'text') return this.textEnds(at === 0 ? node.value.slice(from) : node.value)
+  ends(nodes: readonly Node[], first: Node | null | undefined): boolean {
+    return nodes.some((node) => {
+      if (node.type === 'text') return this.textEnds(node === first ? node.value.slice(LABEL_MARK.length) : node.value)
+      if (node.type === 'small_caps') return this.ends(node.children, first)
       // C2-I-087: the backslash that a hard break is written with is content of the label.
       if (isBreak(node)) {
         if (node.type === 'hard_break' && !this.memo.isBareBreak(node)) this.blank = false
         return false
       }
       this.blank = false
-      return atomStopsLabel(node) || this.ends(writtenInlines(node))
+      return atomStopsLabel(node) || this.ends(writtenInlines(node), first)
     })
   }
 
@@ -77,15 +79,32 @@ class LabelScan {
   }
 }
 
+/**
+ * The text that `nodes` are written with first, also in a ruby or small caps, which have no mark of their own (C2-A-175).
+ * Null where something else is written first, undefined where nothing is.
+ */
+export function leadingText(nodes: readonly Node[]): TextNode | null | undefined {
+  for (const node of nodes) {
+    const found = node.type === 'text' ? node.value === '' ? undefined : node : leadingTextOf(node)
+    if (found !== undefined) return found
+  }
+  return undefined
+}
+
+function leadingTextOf(node: Node): TextNode | null | undefined {
+  if (node.type === 'small_caps') return leadingText(node.children)
+  // A parenthesis stands behind the base of a ruby.
+  return node.type === 'ruby' ? leadingText(node.pairs[0]?.base ?? []) ?? null : null
+}
+
+/** Link or span text that starts with a text caret, which can read as a footnote reference bare (C2-W-125, case five). */
 export function startsWithCaret(node: Node): node is LinkNode | SpanNode {
-  if (node.type !== 'link' && node.type !== 'span') return false
-  const first = node.children[0]
-  return first?.type === 'text' && first.value.startsWith(LABEL_MARK)
+  return (node.type === 'link' || node.type === 'span') && leadingText(node.children)?.value.startsWith(LABEL_MARK) === true
 }
 
 function formsBehindNote(pair: LinkNode | SpanNode, memo: CaretPairMemo): boolean {
   const scan = new LabelScan(memo)
-  return scan.ends(pair.children, LABEL_MARK.length) || scan.blank
+  return scan.ends(pair.children, leadingText(pair.children)) || scan.blank
 }
 
 /**
@@ -105,10 +124,24 @@ export function holdsCaretPair(memo: CaretPairMemo | null, node: Node): boolean 
   return holds
 }
 
+/** `holdsCaretPair` for the pairs that `w` counts. */
+export function countsCaretPair(w: Pick<Writer, 'caretPairs' | 'switches'>, node: Node): boolean {
+  const counts = holdsCaretPair(w.caretPairs, node)
+  if (w.switches.tests(ANY_CARET) && counts !== holdsCaretPair(w.caretPairs === null ? w.switches.heldPairs : null, node)) {
+    w.switches.note(ANY_CARET)
+  }
+  return counts
+}
+
 /** Link text that is a lone caret: `^a` or `^ a` would read as a footnote key, and the rounds decide those. */
 export function caretText(link: LinkNode | SpanNode): boolean {
-  const first = link.children[0]
-  return link.children.length === 1 && first?.type === 'text' && first.value === LABEL_MARK
+  return loneText(link.children) === LABEL_MARK
+}
+
+/** The value of the one text in `nodes`, also in small caps, which have no mark of their own; undefined where there is more. */
+function loneText(nodes: readonly Node[]): string | undefined {
+  const only = nodes.length === 1 ? nodes[0] : undefined
+  return only?.type === 'small_caps' ? loneText(only.children) : only?.type === 'text' ? only.value : undefined
 }
 
 /**
@@ -170,7 +203,7 @@ function pairsBehindNote(group: readonly Node[]): (LinkNode | SpanNode)[] {
  * C2-W-088, C2-I-089: whether the leading caret of `node` stays bare. The first one Stage B meets in a group looks for
  * the pairs behind a text `^[`, and leaves them bare where all of them form there for certain.
  */
-export function caretStaysBare(w: Pick<Writer, 'noteGroup' | 'notePairs' | 'noteCarets' | 'caretPairs'>,
+export function caretStaysBare(w: Pick<Writer, 'noteGroup' | 'notePairs' | 'noteCarets' | 'caretPairs' | 'switches'>,
   node: LinkNode | SpanNode): boolean {
   if (w.noteGroup !== null) {
     w.notePairs = pairsBehindNote(w.noteGroup)
@@ -181,7 +214,9 @@ export function caretStaysBare(w: Pick<Writer, 'noteGroup' | 'notePairs' | 'note
   return w.noteCarets.has(node)
 }
 
-export function certainPairs(w: Pick<Writer, 'notePairs' | 'caretPairs'>): Set<Node> {
-  const memo = w.caretPairs
-  return new Set(memo === null ? [] : w.notePairs.filter((pair) => formsBehindNote(pair, memo)))
+export function certainPairs(w: Pick<Writer, 'notePairs' | 'caretPairs' | 'switches'>): Set<Node> {
+  const memo = w.caretPairs ?? (w.switches.tests(ANY_CARET) ? w.switches.heldPairs : null)
+  const forming = memo === null ? [] : w.notePairs.filter((pair) => formsBehindNote(pair, memo))
+  if (forming.length > 0) w.switches.note(ANY_CARET)
+  return new Set(w.caretPairs === null ? [] : forming)
 }

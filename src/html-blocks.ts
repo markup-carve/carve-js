@@ -9,7 +9,8 @@ import {
 import { plainText, taskText } from './ast-text.ts'
 import { trimWhiteSpace } from './unicode.ts'
 import {
-  type BlockWriter, carriesAttributes, type ContentWriter, escapeAttribute, escapeText, loss, type Pair, type Render, type TagParts,
+  type BlockWriter, carriesAttributes, type ContentWriter, escapeAttribute, escapeText, loseReservedNames, loss, type Pair,
+  type Render, type TagParts,
 } from './html-attributes.ts'
 import {
   bareParagraph, captionLine, expandedBlocks, finishBlock, headingTags, includeParagraph, isBareImage, isIncludeParagraph,
@@ -378,11 +379,14 @@ function* include(r: Render, node: IncludeNode, level: number): BlockWriter {
     yield* contentBlocks(r, children, level)
     return
   }
-  line(r, level, includeParagraph(r, node, false))
+  const paragraph = includeParagraph(r, node, false)
   // C2-N-074, C2-H-165: its caption follows as one more paragraph of its plain text.
   const caption = node.caption?.children[0]
-  const text = caption?.type === 'paragraph' ? degradedInlines(r, caption.children) : ''
-  if (text !== '') line(r, level, `<p>${text}</p>`)
+  const text = caption?.type === 'paragraph' ? degradedInlines(r, caption.children, false) : ''
+  // C2-H-091: the backlinks of a note close the last paragraph.
+  const back = r.backlinkHost === node ? r.backlinks : ''
+  line(r, level, text === '' ? `${paragraph.slice(0, -'</p>'.length)}${back}</p>` : paragraph)
+  if (text !== '') line(r, level, `<p>${text}${back}</p>`)
 }
 
 function* leafExtension(r: Render, node: LeafExtensionNode, level: number): BlockWriter {
@@ -417,4 +421,5 @@ export const BLOCKS: BlockWriters = {
   section: container('section'),
   block_extension: blockExtension,
   leaf_extension: leafExtension,
+  footnote: loseReservedNames,
 } satisfies RequiredBlockWriters & BlockWriters

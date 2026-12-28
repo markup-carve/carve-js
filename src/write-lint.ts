@@ -30,7 +30,7 @@ function possibleText(source: string): boolean {
   if (source.includes('<') && source.includes('>') && /<\/?[a-zA-Z][\w:-]*(?:\s|\/?>)/.test(source)) return true
   if (source.includes('|') || source.includes('~~~') || /:::[^ \t\n]/.test(source)) return true
   if (source.includes('*') && !source.includes('{')) return true
-  if (/(?:^|[\s(\[]|\\\{)[*/]\w/.test(source)) return true
+  if ((source.includes('*') || source.includes('/')) && /(?:^|[\s(\[]|\\\{)[*/]\w/.test(source)) return true
   if (!source.includes('{')) return false
   if (/[*/_~=]\{/.test(source)) return true
   if (!BLOCK_BRACE.test(source)) return false

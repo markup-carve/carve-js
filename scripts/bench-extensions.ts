@@ -4,7 +4,7 @@
 // The last column of each row is the growth from the second-largest to the largest size.
 //   node scripts/bench-extensions.ts [--sizes 2,8,32,128] [--runs 30] [--only core,all,glossary]
 import { cpus, loadavg } from 'node:os'
-import { fileURLToPath } from 'node:url'
+import { isMain } from './is-main.mjs'
 import { render } from '../src/index.ts'
 import { type DocumentTransform } from '../src/api.ts'
 import { type ExtensionDefinition, type ExtensionRenderer } from '../src/extensions/types.ts'
@@ -217,4 +217,4 @@ export function main(): void {
   }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) main()
+if (isMain(import.meta.url)) main()

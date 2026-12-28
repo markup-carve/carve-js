@@ -1,10 +1,12 @@
 // C2-W-146: the text the escaping procedure wrote is tested with the pair rules of lint, and each
 // mark of a reported opening run takes a backslash, so canonical output does not fail them.
-import { ANGLE_CLOSE, ANGLE_OPEN, CLOSE_BRACE, ESCAPE_MARK, IMAGE_PREFIX, MARK, PAIR_MARK, PAIR_MARKS } from './write-tables.ts'
-import { forEachSlot, INLINE_PARENTS, titleOf, type Inline, type InlineExtensionNode, type Node,
+import {
+  ANGLE_CLOSE, ANGLE_OPEN, BRACKET_OPEN, CLOSE_BRACE, ESCAPE_MARK, IMAGE_PREFIX, MARK, PAIR_MARK, PAIR_MARKS,
+} from './write-tables.ts'
+import { childNodes, type DocumentNode, forEachSlot, INLINE_PARENTS, titleOf, type Inline, type InlineExtensionNode, type Node,
   type ParagraphNode, type TextNode } from './ast.ts'
 import type { Writer } from './write-state.ts'
-import { firstAtOrAbove, pushReversed } from './arrays.ts'
+import { firstAtOrAbove, pushAll, pushReversed } from './arrays.ts'
 import { quoted } from './write-attributes.ts'
 import { isEdgeSpaceAt, nextPair, pairEnd } from './pair-marks.ts'
 import { doubles } from './write-inline-text.ts'
@@ -319,9 +321,30 @@ export function writesFallback(node: InlineExtensionNode): boolean {
   return node.source === undefined && node.name.includes('.')
 }
 
-/** C2-W-116: an empty paired node emits no boundary unless it carries an attribute block. */
+/** Whether `node` is an empty text, or small caps, a pair or the written fallback of an extension around nothing else. */
+export function holdsNothing(node: Node): boolean {
+  if (node.type === 'text') return node.value === ''
+  if (node.type === 'inline_extension') return writesFallback(node) && (node.fallback ?? node.children).every(holdsNothing)
+  return node.type === 'small_caps' ? node.children.every(holdsNothing) : omittedPair(node)
+}
+
+/** C2-W-116, C2-W-117: a paired node without content is left out with its attributes, so it emits no boundary. */
 export function omittedPair(node: Node): boolean {
-  return 'children' in node && node.children?.length === 0 && Object.hasOwn(MARK, node.type) && braceBlock(node) === ''
+  return Object.hasOwn(MARK, node.type) && !startsWritten(node) && childNodes(node).every(holdsNothing)
+}
+
+/** The forms that are left out without content. */
+const EMPTY_FORMS: ReadonlySet<string> = new Set(['small_caps', ...Object.keys(MARK)])
+
+/** Whether the first leaf below the pair `node` is written: a short test for deeply nested marks. */
+function startsWritten(node: Node): boolean {
+  let first: Node | undefined = node
+  while (first !== undefined) {
+    if (first.type === 'inline_extension' && writesFallback(first)) first = (first.fallback ?? first.children)[0]
+    else if (EMPTY_FORMS.has(first.type)) first = childNodes(first)[0]
+    else break
+  }
+  return first !== undefined && (first.type !== 'text' || first.value !== '')
 }
 
 /** C2-X-023: a source-less inline fallback continues the surrounding text run. */
@@ -378,4 +401,16 @@ function emittedFallback(node: Node): readonly Node[] | undefined {
   if (node.type === 'inline_extension' && writesFallback(node)) return node.fallback ?? node.children
   if (node.type === 'block_extension' && node.source === undefined) return node.fallback
   return undefined
+}
+
+/** Nested link-shaped text can make the planner report a false unspellable loss. */
+export function hasNestedBracketText(document: DocumentNode): boolean {
+  const pending: Node[] = [...document.children]
+  while (pending.length > 0) {
+    const node = pending.pop()
+    if (node === undefined) continue
+    if (node.type === 'text' && node.value.includes(BRACKET_OPEN.repeat(2))) return true
+    forEachSlot(node, children => pushAll(pending, children))
+  }
+  return false
 }

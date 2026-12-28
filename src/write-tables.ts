@@ -48,7 +48,6 @@ export const JOINING = "\\!^$`"
 export const JOINING_OR_BRACE = "\\!^$`{"
 export const CROSSING_ATOMS = "`<{$:"
 export const ACROSS_OPENERS = "[`<{$:"
-export const ESCAPED_LABEL = "\\[^"
 export const BRACKET_PREFIXES = "!^"
 export const CODE_MARK = "`"
 export const MATH_PREFIX = "$"
@@ -76,7 +75,6 @@ export const NESTED_NOTE = /^\^\[[^\]]*\[/
 export const COMMENT_BEFORE_BRACKET = /%%[^\r\n]*\[/u
 export const ALT_BRACKET_RISK = /[\^\(<`\{]|\]\[/u
 export const DESTINATION_SPECIAL = /[\(\)\\]/u
-export const LITERAL_LABEL_DASH = /^(\\\[\^[^\]\n]+\]: )\\\x2d/gmu
 
 export function isBracketMark(char: string | undefined): boolean {
   return char === BRACKET_OPEN || char === BRACKET_CLOSE
@@ -242,7 +240,6 @@ export function isRepeatedLineCode(code: number): boolean {
   return code === 96 || code === 37
 }
 
-export const QUOTE_PREFIX = /^.*>[ \t]?/u
 export const BLANK_IN_CONTAINERS = /^[ \t>]*\r?$/
 export const QUOTE_CHAIN = /^(?:[ \t]*>)*/
 export const CARET_LINE = /^\^ [ \t]*[^ \t]/

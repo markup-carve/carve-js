@@ -2,6 +2,7 @@
 //   node scripts/generate-include-tables.ts
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { isMain } from './is-main.mjs'
 
 interface Cause {
   rank: number
@@ -29,7 +30,9 @@ interface LintRule {
   messages?: (string | { when: string, text: string })[]
 }
 
-const LIMITS = ['include_bytes', 'include_depth']
+/** The cause that takes the second message of its code: its limit counts includes and not bytes. */
+const COUNT_CAUSE = 'count-spent'
+const LIMITS = ['include_bytes', 'include_count', 'include_depth']
 
 function limitValue(limits: Limit[], name: string): number {
   const row = limits.find((limit) => limit.name === name)
@@ -51,6 +54,10 @@ export function generateIncludeTables(includes: string, limits: string, lintRule
       const first = rule.messages![0]!
       return `  [${JSON.stringify(rule.id)},\n    ${JSON.stringify(typeof first === 'string' ? first : first.text)}],`
     })
+  const budget = lintRows.find((rule) => rule.id === 'include-budget')?.messages ?? []
+  const count = budget.find((item) => typeof item !== 'string' && item.when.includes('include_count'))
+  if (count === undefined || typeof count === 'string') throw new Error('lint-rules.json has no message for include_count')
+  messages.push(`  [${JSON.stringify(COUNT_CAUSE)},\n    ${JSON.stringify(count.text)}],`)
   const optionMessages = lintRows.find((rule) => rule.id === 'include-option-invalid')?.messages ?? []
   const optionMessageLines = optionMessages.flatMap((item) => {
     const text = typeof item === 'string' ? item : item.text
@@ -90,7 +97,7 @@ export function generateIncludeTables(includes: string, limits: string, lintRule
     '',
     ...LIMITS.map((name) => `export const ${name.toUpperCase()} = ${limitValue(rows, name)}`),
     '',
-    '/** The message templates of the include codes, in which `${name}` stands for a value. */',
+    '/** The message templates by include code, or by cause where a code has one per cause; `${name}` stands for a value. */',
     'export const INCLUDE_MESSAGES: ReadonlyMap<string, string> = new Map([',
     ...messages,
     '])',
@@ -104,7 +111,7 @@ export function generateIncludeTables(includes: string, limits: string, lintRule
   return lines.join('\n')
 }
 
-if (process.argv[1] === import.meta.filename) {
+if (isMain(import.meta.url)) {
   const root = join(import.meta.dirname, '..')
   const read = (name: string): string => readFileSync(join(root, 'data', name), 'utf8')
   const text = generateIncludeTables(read('includes.json'), read('limits.json'), read('lint-rules.json'))

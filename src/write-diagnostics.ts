@@ -1,10 +1,14 @@
 // Attribute source losses to the written tree.
 import { CODE_MARK, OPEN_BRACE } from './write-tables.ts'
 import {
-  copyOccurrences, nodeAt, onlyLineFeedLeaf, writeWithDiagnostics, type WriterStats, type LossBudget,
+  nodeAt, writeProbe, type WriterStats, type LossBudget,
 } from './write.ts'
-import { childNodes, type DocumentNode, forEachSlot, type Node, type ParagraphNode, type TextNode } from './ast.ts'
-import { crossesLineBoundary, shortenProbeText, survivingLines } from './write-stanza-loss.ts'
+import { copyOccurrences } from './write-writable.ts'
+import {
+  childNodes, type DocumentNode, type ExtensionDeclaration, forEachSlot, isQualifiedExtension, type Node, type ParagraphNode,
+  SPEC_ORDER, type TextNode,
+} from './ast.ts'
+import { crossesLineBoundary, shortenProbeText, standsInLine, survivingLines } from './write-stanza-loss.ts'
 import { treesEqual } from './ast-json.ts'
 import {
   addFinding, byPlaces, type Diagnostic, type FindingOrder, type FindingPlace, type Frame, inDocumentOrder,
@@ -13,8 +17,12 @@ import {
 import { holdsLineFeed, isKey } from './write-attributes.ts'
 import { codeAttrsEqual, matchingCodeIndex, splitCodeSegments } from './write-code-match.ts'
 import { parseWritten } from './write-check.ts'
+import { holdsLostBlocks, writesNoAttrs } from './write-flatten.ts'
+import { replaceSpans, withIndependentLosses } from './write-independent-losses.ts'
+import { isInlineNode } from './write-inline.ts'
+import { isUnmarked } from './write-split-lines.ts'
 import { lose, type ReadbackWriter, type RepairWriter, type Writer } from './write-state.ts'
-import { rootMetadataLosses } from './write-text-losses.ts'
+import { onlyLineFeedLeaf, rootMetadataLosses } from './write-text-losses.ts'
 
 type DiagnosticWriter = RepairWriter & ReadbackWriter & Pick<Writer, 'alignTables' | 'captionParts' | 'lineFeedValues'>
 
@@ -85,19 +93,47 @@ function writtenAt(w: DiagnosticWriter, frame: Frame): boolean {
   return true
 }
 
-function interruptedVerbatimLeaves(document: DocumentNode, w: DiagnosticWriter, order: FindingOrder): Diagnostic[] {
+interface InterruptedLeaves {
+  leaves: Diagnostic[]
+  /** The marks, links and notes around them, whose two ends stand in different blocks or lines. */
+  marks: Map<string, Diagnostic>
+}
+
+function structureLoss(frame: Frame, ordinal: number, order: FindingOrder): Diagnostic {
+  const entry: Diagnostic = { code: 'structure-unspellable', severity: 'warning', channel: 'render-loss',
+    message: `Carve source cannot spell a ${frame.node.type} node here` }
+  order.set(entry, placeAt(entry, frame.node, placeOf(frame, ordinal), ''))
+  return entry
+}
+
+/** The inline nodes around `leaf`, which a line end of its line block splits, that write marks of their own. */
+function marksAround(leaf: Frame): Frame[] {
+  const marks: Frame[] = []
+  for (let at = leaf.above; at !== null && (isInlineNode(at.node) || at.node.type === 'ruby_pair'); at = at.above) {
+    if (at.node.type !== 'ruby_pair' && !isUnmarked(at.node) && !isQualifiedExtension(at.node)) marks.push(at)
+  }
+  return marks
+}
+
+function interruptedVerbatimLeaves(document: DocumentNode, w: DiagnosticWriter, order: FindingOrder): InterruptedLeaves {
   const leaves: Diagnostic[] = []
+  const marks = new Map<string, Diagnostic>()
+  const ordinals = new Map<Frame, number>()
   walkPlaces(document, (frame, ordinal) => {
     const node = frame.node
-    if (!['code', 'literal_inline', 'math'].includes(node.type) || !('value' in node) ||
-      (!/\r?\n[ \t]*\r?\n/u.test(node.value) && !crossesLineBoundary(frame)) || !writtenAt(w, frame)) return
-    const entry: Diagnostic = { code: 'structure-unspellable', severity: 'warning', channel: 'render-loss',
-      message: `Carve source cannot spell a ${node.type} node here` }
-    const place = placeAt(entry, node, placeOf(frame, ordinal), '')
-    order.set(entry, place)
-    leaves.push(entry)
+    if (childNodes(node).length > 0 && isInlineNode(node)) ordinals.set(frame, ordinal)
+    // A blank line in a code span is written as spaces.
+    const splits = (node.type === 'literal_inline' || node.type === 'math') && /\r?\n[ \t]*\r?\n/u.test(node.value)
+    const crosses = crossesLineBoundary(frame)
+    if ((!splits && !crosses) || !writtenAt(w, frame)) return
+    leaves.push(structureLoss(frame, ordinal, order))
+    if (!crosses && !standsInLine(frame)) return
+    for (const mark of marksAround(frame)) {
+      const { pointer } = placeOf(mark, ordinal)
+      if (!marks.has(pointer)) marks.set(pointer, structureLoss(mark, ordinals.get(mark) ?? ordinal, order))
+    }
   })
-  return leaves
+  return { leaves, marks }
 }
 
 function ancestorPaths(entries: readonly Diagnostic[]): Set<string> {
@@ -116,15 +152,13 @@ function ancestorPaths(entries: readonly Diagnostic[]): Set<string> {
 function reattributeInterruptedLeaves(document: DocumentNode, w: DiagnosticWriter, diagnostics: Diagnostic[],
   order: FindingOrder, source: string): Diagnostic[] {
   if (diagnostics.length === 0) return diagnostics
-  const located = interruptedVerbatimLeaves(document, w, order)
+  const { leaves: located, marks } = interruptedVerbatimLeaves(document, w, order)
   if (located.length === 0) return diagnostics
   const control = copyOccurrences(document, true)
-  for (const entry of located) {
-    const leaf = nodeAt(control, entry.path ?? '')
-    if (leaf !== null && 'value' in leaf) (leaf as { value: string }).value = 'x'
-  }
+  const spans = replaceSpans(control, located)
   shortenProbeText(control)
-  const controlLosses = writeWithDiagnostics(control, { extensions: w.extensions, alignTables: w.alignTables }).diagnostics
+  const { source: controlSource, diagnostics: controlLosses } = writeProbe(control,
+    { extensions: w.extensions, alignTables: w.alignTables })
   const leafPaths = new Set(located.map(entry => entry.path ?? ''))
   const ancestors = ancestorPaths(located)
   const controlStructural = new Set(controlLosses.filter(entry => entry.code === 'structure-unspellable')
@@ -140,11 +174,12 @@ function reattributeInterruptedLeaves(document: DocumentNode, w: DiagnosticWrite
       !ancestors.has(entry.path ?? '')
   })
   const keptStructural = new Set(kept.filter(entry => entry.code === 'structure-unspellable').map(entry => entry.path ?? ''))
-  for (const entry of located) if (!keptStructural.has(entry.path ?? '')) {
+  for (const entry of [...marks.values(), ...located]) if (!keptStructural.has(entry.path ?? '')) {
     kept.push(entry)
     keptStructural.add(entry.path ?? '')
   }
-  return kept
+  return withIndependentLosses(document, w, source, kept, { source: controlSource, losses: controlLosses, spans },
+    new Set(diagnostics.map(({ path }) => path)))
 }
 
 function relocateCommentLosses(diagnostics: Diagnostic[], comments: string[]): void {
@@ -160,12 +195,12 @@ function relocateCommentLosses(diagnostics: Diagnostic[], comments: string[]): v
 /** C2-W-050, C2-W-117: each key value that holds a line feed is written with spaces and reported at its path. */
 function attributeValueLosses(document: DocumentNode, w: DiagnosticWriter): void {
   const pending: Node[] = [document]
+  const flattened = new Set<Node>() // Below a flattened slot, of which the source holds the inline content alone.
   while (pending.length > 0) {
     const node = pending.pop()!
-    // A lost node has its one report (`lose`); an extension written as its fallback writes none of its other slots.
-    const lost = w.lost.has(node)
-    const fallbackOnly = lost && (node.type === 'block_extension' || node.type === 'inline_extension')
-    const keyValues = lost ? undefined : node.attrs?.keyValues
+    // An extension written as its fallback writes none of its other slots.
+    const fallbackOnly = w.lost.has(node) && (node.type === 'block_extension' || node.type === 'inline_extension')
+    const keyValues = writesNoAttrs(w, node, flattened) ? undefined : node.attrs?.keyValues
     if (keyValues !== undefined) {
       const lostKeys = w.lostKeys.get(node)
       for (let index = 0; index < keyValues.length; index++) {
@@ -180,6 +215,7 @@ function attributeValueLosses(document: DocumentNode, w: DiagnosticWriter): void
     if (node.type === 'include') continue
     forEachSlot(node, (children, step) => {
       if (step.startsWith('metadata/') || (fallbackOnly && step !== 'fallback')) return
+      if (flattened.has(node) || holdsLostBlocks(w, node)) for (const child of children) flattened.add(child)
       for (let at = children.length - 1; at >= 0; at--) pending.push(children[at]!)
     }, undefined, document.extensions ?? [])
   }
@@ -214,7 +250,7 @@ function asksCandidates(w: DiagnosticWriter): boolean {
  * `attributeValueLosses`, then `locatedLosses` and `inDocumentOrder`, in one walk of the tree that places each line-feed
  * loss where it meets its node, so no loss is looked up by its node or entry. Null where the walk could place an entry
  * elsewhere: the losses ask for the line-feed candidates, a line-feed loss is about a comment, or a node with a loss or
- * a line feed in a value stands in the tree twice.
+ * a line feed in a value stands in the tree twice, or not at all, as a text that the writer joined.
  *
  * With `budget`, the line-feed losses come in document order, so those behind the first `keep` are only counted in
  * `stats`, and none is spelled when the import leaves their code out.
@@ -233,7 +269,7 @@ function placedLineFeedLosses(document: DocumentNode, w: DiagnosticWriter, stats
     const keyValues = frame.node.attrs?.keyValues
     if (keyValues !== undefined && holdsLineFeed(keyValues)) meetLineFeeds(walk, frame, ordinal, keyValues)
   })
-  if (walk.refused) return null
+  if (walk.refused || walk.found.size < walk.wanted.size) return null
   const places: (FindingPlace | undefined)[] = []
   const entries = [...placeFindings(w.losses, walk.found, (_, place) => { places.push(place) })]
   for (let at = 0; at < walk.added.length; at++) {
@@ -286,7 +322,7 @@ function meetLineFeeds(walk: LineFeedWalk, frame: Frame, ordinal: number, keyVal
   const node = frame.node
   const before = walk.met.size
   if (walk.met.add(node).size === before) walk.refused = true
-  if (walk.refused || !frame.mark || w.lost.has(node)) return
+  if (walk.refused || !frame.mark || writesNoAttrs(w, node)) return
   const lostKeys = w.lostKeys.get(node)
   let place: Place | undefined
   for (let index = 0; index < keyValues.length; index++) {
@@ -360,9 +396,8 @@ function suppressSurvivingCaptionParagraphs(w: DiagnosticWriter): void {
     entries.push(w.losses.entries[at]!)
     nodes.push(node)
   }
-  w.losses.entries = entries
-  w.losses.nodes = nodes
-  for (const node of surviving) w.lost.delete(node)
+  Object.assign(w.losses, { entries, nodes })
+  for (const node of surviving) w.lost.drop(node, null)
 }
 
 /** Locate writer losses, moving a line-feed mismatch from a wrapper to its written leaf. */
@@ -754,6 +789,15 @@ function reportCodeLoss(parent: string, supplied: { node: Node; at: number }, fi
 }
 
 /** A marker has no attribute line of its own; a term's line is read as attributes of its list. */
+/** Whether a term, a description or a caption has a field that `markerFieldLosses` reports: a short test, as few trees have one. */
+function holdsMarkerField(node: Node, declarations?: readonly ExtensionDeclaration[]): boolean {
+  if ((node.type === 'definition_term' || node.type === 'definition_description' || node.type === 'caption') &&
+    (node.attrs !== undefined || node.lang !== undefined || node.dir !== undefined)) return true
+  let found = false
+  forEachSlot(node, (children) => { found ||= children.some((child) => holdsMarkerField(child, declarations)) }, SPEC_ORDER, declarations)
+  return found
+}
+
 function markerFieldLosses(document: DocumentNode, w: DiagnosticWriter, diagnostics: Diagnostic[], order: FindingOrder): Diagnostic[] {
   const moved = new Set<Diagnostic>()
   w.losses.entries.forEach((entry, at) => {
@@ -763,6 +807,7 @@ function markerFieldLosses(document: DocumentNode, w: DiagnosticWriter, diagnost
       entry.code === 'field-unspellable' && entry.message.includes('field attrs of a definition_list')) moved.add(entry)
   })
   const kept = diagnostics.filter(entry => !moved.has(entry))
+  if (!holdsMarkerField(document, document.extensions)) return kept
   const paths = new Set(kept.filter(entry => entry.code === 'field-unspellable').map(entry => entry.path))
   walkPlaces(document, (frame, ordinal) => {
     const node = frame.node

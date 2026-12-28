@@ -145,11 +145,12 @@ it('checks the attributes and the language of a block beside an unrelated matche
   const codes = (fields: Partial<BlockExtensionNode>): string[] =>
     writeWithDiagnostics(block(fields), { extensions: tabsExtensions }).diagnostics.map(({ code }) => code)
   expect(codes({ attrs: { id: 'i', classes: ['k'] }, lang: 'fr' })).toEqual([])
-  expect(codes({ attrs: { classes: ['foo bar'] } })).toContain('structure-unspellable')
-  expect(codes({ lang: 'fr CA' })).toContain('structure-unspellable')
+  // C2-X-023, C2-W-117: a field that source cannot spell is lost alone.
+  expect(codes({ attrs: { classes: ['foo bar'] } })).toEqual(['field-unspellable'])
+  expect(codes({ lang: 'fr CA' })).toEqual(['field-unspellable'])
 })
 
-it('refuses an inline source that another matcher takes or that loses its language (C2-X-049)', () => {
+it('refuses an inline source that another matcher takes, but not one that loses its language (C2-X-049)', () => {
   const written = (name: string, fields: Partial<InlineExtensionNode>, extensions: readonly ExtensionDefinition[]) => {
     const node: InlineExtensionNode = { type: 'inline_extension', name: 'ex.own', version: '1', children: [],
       fallback: [{ type: 'text', value: 'q' }], source: { form: 'inline', name, body: 'x' }, ...fields }
@@ -159,7 +160,7 @@ it('refuses an inline source that another matcher takes or that loses its langua
   }
   expect(written('wiki', {}, [wikiExtension])).toEqual(['q\n', ['structure-unspellable']])
   expect(written('wiki', {}, tabsExtensions)).toEqual([':wiki[x]\n', []])
-  expect(written('own', { lang: 'fr CA' }, tabsExtensions)).toEqual(['q\n', ['structure-unspellable']])
+  expect(written('own', { lang: 'fr CA' }, tabsExtensions)).toEqual([':own[x]\n', ['field-unspellable']])
   // C2-W-050: only the field with the line feed is lost.
   expect(written('own', { attrs: { keyValues: [['k', 'a\nb']] } }, tabsExtensions)).toEqual([':own[x]{k="a b"}\n', ['field-unspellable']])
 })

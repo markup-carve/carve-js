@@ -8,7 +8,14 @@ import type { Holds } from './holds.ts'
  * clause, or a ruling of the pin not yet implemented here, each with its ticket. The field must keep failing until it is
  * fixed, and every other field of the example is still checked.
  */
-export const HELD: ReadonlyMap<string, { fields: readonly string[], fix: string }> = new Map()
+export const HELD: ReadonlyMap<string, { fields: readonly string[], fix: string }> =
+  new Map<string, { fields: readonly string[], fix: string }>([
+  ...['CC-9087', 'CC-9088', 'CC-9089'].map((id) =>
+    [id, { fields: ['html'], fix: 'carve#8723, carve#8743: images behind notes and delimiters that stay open' }] as const),
+  ...['CC-8310', 'CC-8311'].map((id) =>
+    [id, { fields: ['diagnosticsComplete'], fix: 'carve#8855: the next pin reports the emphasis around math' }] as const),
+  ['CC-1233', { fields: ['html'], fix: 'carve#8878: the next pin writes the attributes of a tab on its panel' }],
+])
 
 /** The field each refused tree is refused at: the field its clauses decide. */
 export const REFUSED_AT: ReadonlyMap<string, string> = new Map([
@@ -86,4 +93,8 @@ export const WRITER_PLAN_HELD: Holds = new Map([
   ['CC-8449', 'C2-W-088: the repair path braces a definition-like strong that the plan writes as pinned (carve-rs#6143)'],
   ['CC-8511', 'C2-W-088: the repair path braces a definition-like strong that the plan writes as pinned (carve-rs#6143)'],
   ['CC-8512', 'C2-W-088: the repair path braces a definition-like strong that the plan writes as pinned (carve-rs#6143)'],
+  ['CC-8708', 'C2-W-089: the plan parses to check the source of a link text of a quoted bracket (carve#8560)'],
+  ['CC-8932', 'C2-W-097: the repair path leaves a bracket of an alt text bare that the plan escapes as pinned (carve#8690)'],
+  ['CC-9078', 'C2-W-097: the plan parses to check the backslash of a lone closing bracket of alt text (carve#8700)'],
+  ['CC-9079', 'C2-W-097: the plan parses to check that paired brackets of alt text stay bare (carve#8700)'],
 ])

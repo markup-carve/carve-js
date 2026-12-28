@@ -7,6 +7,7 @@
 // nests a node in itself 300 levels deep. One mutant in ten instead sets a field of fixed values to a value that
 // is valid for another node type (C2-A-050): if the reader accepts it, it must render as the tree it came from.
 // The same seed gives the same mutants.
+import { isMain } from './is-main.mjs'
 import { CARVE_SOURCES } from './corpus.ts'
 import { CarveTreeError, decodeTree, encodeTree, parse, render, tabsExtensions, writeWithDiagnostics } from '../src/index.ts'
 import { NODE_TABLE } from '../src/ast-validate.ts'
@@ -310,7 +311,7 @@ function check(mutant: Json, what: string, counts: Counts): void {
   }
 }
 
-if (process.argv[1] === import.meta.filename) {
+if (isMain(import.meta.url)) {
   const count = Number(option('count', '200000'))
   const seed = Number(option('seed', '1'))
   const report = Number(option('report', '20'))

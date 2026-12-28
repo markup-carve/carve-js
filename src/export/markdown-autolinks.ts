@@ -32,11 +32,13 @@ interface LineView {
 
 /** Whether any literal of `list` could take part in a bare autolink, so plain prose skips the line view. */
 function hasCandidate(list: readonly Inline[], literal: (node: Inline) => string | undefined, flattened: Flattened): boolean {
-  for (const node of list) {
-    // The raw text of the two most common nodes skips the copy `clean` makes; it drops only CR, DEL and C1.
-    const value = node.type === 'text' || node.type === 'literal_inline' ? node.value : literal(node)
-    if (value !== undefined ? isCandidate(value) : hasCandidate(flattened(node) ?? childrenOf(node) ?? [], literal, flattened)) {
-      return true
+  const pending: (readonly Inline[])[] = [list]
+  for (let nodes = pending.pop(); nodes !== undefined; nodes = pending.pop()) {
+    for (const node of nodes) {
+      // The raw text of the two most common nodes skips the copy `clean` makes; it drops only CR, DEL and C1.
+      const value = node.type === 'text' || node.type === 'literal_inline' ? node.value : literal(node)
+      if (value === undefined) pending.push(flattened(node) ?? childrenOf(node) ?? [])
+      else if (isCandidate(value)) return true
     }
   }
   return false
@@ -54,7 +56,8 @@ function addLiteral(line: LineView, node: Inline, value: string): void {
   line.view += value
 }
 
-function addInline(line: LineView, node: Inline): void {
+/** Adds what `node` writes before its children, and leaves those and what follows them on `pending`. */
+function addInline(line: LineView, node: Inline, pending: (Inline | string)[]): void {
   const value = line.literal(node)
   if (value !== undefined) return addLiteral(line, node, value)
   if (node.type === 'soft_break' || node.type === 'hard_break') {
@@ -65,14 +68,19 @@ function addInline(line: LineView, node: Inline): void {
   const flat = line.flattened(node)
   const children = OPAQUE.has(node.type) ? undefined : childrenOf(node)
   if (flat !== undefined) {
-    for (const child of flat) addInline(line, child)
+    pushReversed(pending, flat)
   } else if (children === undefined) line.view += '~'
   else {
     const delimited = DELIMITED.has(node.type)
     line.view += delimited ? '*' : '<'
-    for (const child of children) addInline(line, child)
-    line.view += delimited ? '*' : '>'
+    pending.push(delimited ? '*' : '>')
+    pushReversed(pending, children)
   }
+}
+
+/** Puts `nodes` on `pending` so that the first one is taken next. */
+export function pushReversed(pending: (Inline | string)[], nodes: readonly Inline[]): void {
+  for (let at = nodes.length - 1; at >= 0; at--) pending.push(nodes[at]!)
 }
 
 /**
@@ -87,7 +95,12 @@ export function autolinkEscapes(
 ): Map<Inline, ReadonlySet<number>> | undefined {
   if (!hasCandidate(list, literal, flattened)) return undefined
   const line: LineView = { view: '', spots: [], literal, flattened }
-  for (const node of list) addInline(line, node)
+  const pending: (Inline | string)[] = []
+  pushReversed(pending, list)
+  for (let part = pending.pop(); part !== undefined; part = pending.pop()) {
+    if (typeof part === 'string') line.view += part
+    else addInline(line, part, pending)
+  }
   let escapes: Map<Inline, Set<number>> | undefined
   for (const spot of line.spots) {
     if (!opensAutolink(line.view, spot.global)) continue

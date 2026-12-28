@@ -31,6 +31,7 @@ import { htmlFragmentParser, parseHtmlDocument } from './html-parser.ts'
 
 import { depthBudget, nodeBudget, preflightNodes, setNodeBudget } from './html-budget.ts'
 
+import { hintListTables } from './html-list-table-hint.ts'
 import { htmlList } from './html-list.ts'
 import { isImage, isImageRun, isPhrasing, isRaw } from './html-shared.ts'
 
@@ -60,6 +61,7 @@ import { utf8Length } from '../../src/positions.ts'
 import { DEFAULT_LABELS } from '../../src/option-tables.ts'
 
 import { isClaimableName } from '../../src/ast-validate.ts'
+import { MAX_TREE_DEPTH } from '../../src/ast-validate-schema.ts'
 
 /** C2-H-020: a bare image is a block image; C2-H-102: a paragraph of one display formula has the role `math`. */
 function runParagraph(children: Inline[]): Block {
@@ -251,11 +253,16 @@ function simpleBlockElement(node: Html.Element, context: HtmlContext): Block[] |
   }
 }
 
-/** C2-M-069: a paragraph, heading or term with no content is dropped; a drop that loses an attribute is reported. */
+/**
+ * C2-M-069: a paragraph, heading or term with no content is dropped; a drop that loses an attribute is reported. So is
+ * a heading of Djot, Markdown or GFM (carve#8879): its author wrote a heading, where empty HTML tags carry nothing.
+ */
 export function withContent<T extends Block | DefinitionEntry>(node: T, element: Html.Element, context: HtmlContext): T[] {
   if (!('children' in node) || node.children.length > 0) return [node]
   if (node.attrs !== undefined || node.lang !== undefined || node.dir !== undefined) {
     report(context, element, 'import-structure-repaired', `Empty HTML ${element.tagName} with attributes dropped`)
+  } else if (node.type === 'heading' && context.throughHub === true) {
+    report(context, element, 'import-structure-repaired', 'Empty heading dropped')
   }
   return []
 }
@@ -530,13 +537,16 @@ export function isFullDocument(input: string): boolean {
   return head === '<!doctype' || head.startsWith('<html')
 }
 
+/** Where the parse stops: `html` and `body` do not count for a caller's `maxDepth`, which is checked before the engine limit. */
+const PARSE_DEPTH = MAX_TREE_DEPTH + 2
+
 /**
  * C2-M-002: parse5 `parseFragment` with a `body` context, where parse5 defaults to `template`. The children leave the
  * fragment root at once: parse5 splices each one off the front, which is quadratic.
  */
 function parseFragment(input: string, sourceLocations = true): Html.DocumentFragment {
   const body = defaultTreeAdapter.createElement('body', html.NS.HTML, [])
-  const parser = htmlFragmentParser(body, sourceLocations)
+  const parser = htmlFragmentParser(body, sourceLocations, PARSE_DEPTH)
   parser.tokenizer.write(input, true)
   const fragment = defaultTreeAdapter.createDocumentFragment()
   const root = defaultTreeAdapter.getFirstChild(parser.document)
@@ -552,7 +562,7 @@ export interface HubHooks {
   prepare?: (nodes: Html.ChildNode[]) => void
   finish?: (children: DocumentNode['children']) => DocumentNode['children']
   markdownEdges?: boolean
-  commentEmptyTerms?: boolean
+  throughHub?: boolean
   djotImageAlt?: string | undefined
   /** The reference forms come from the source format, which spells them its own way, not from HTML carriers. */
   sourceForms?: boolean
@@ -574,7 +584,7 @@ interface HtmlSettings extends LossSettings {
 
 function htmlContext(input: string, rawHtml: boolean, hooks: HubHooks, labels: Readonly<Record<string, string>>,
   settings: HtmlSettings | undefined): HtmlContext {
-  const context: HtmlContext = { format: 'html', input, rawHtml, legacyImportSource: hooks.sourceForms === true,
+  const context: HtmlContext = { format: 'html', input, rawHtml,
     labels: { ...DEFAULT_LABELS, ...labels }, diagnostics: [], deferred: [],
     readers: { block, blockChildren, flow, inline, table },
     notes: new Map(), footnotes: [], abbreviations: new Map(), templates: new Map(), definitions: new Map(),
@@ -582,7 +592,7 @@ function htmlContext(input: string, rawHtml: boolean, hooks: HubHooks, labels: R
   if (settings !== undefined) Object.assign(context, { losses: settings, listTable: settings.listTable === true,
     alignmentClasses: settings.alignmentClasses })
   context.markdownEdges = hooks.markdownEdges === true
-  context.commentEmptyTerms = hooks.commentEmptyTerms === true
+  context.throughHub = hooks.throughHub === true
   context.djotImageAlt = hooks.djotImageAlt
   return context
 }
@@ -609,9 +619,10 @@ export function importHtml(
   const full = isFullDocument(input)
   // C2-M-003: U+0000 in text is U+FFFD, where parse5 drops it in body text; the swap keeps every UTF-16 offset.
   const parsed = input.replaceAll('\0', '\ufffd')
-  const foreign = full ? parseHtmlDocument(parsed, sourceLocations) : parseFragment(parsed, sourceLocations)
+  const foreign = full ? parseHtmlDocument(parsed, sourceLocations, PARSE_DEPTH) : parseFragment(parsed, sourceLocations)
   const maxNodes = nodeBudget(settings)
-  // The caller's budgets run first, so a caller limit throws `ImportLimitError` even past the engine depth guard (0.1).
+  // The caller's budgets run first, so a caller limit that the parsed part exceeds throws `ImportLimitError` even past
+  // the engine depth guard (0.1).
   const parsedNodes = preflightNodes(foreign, maxNodes, depthBudget(settings))
   ensureForeignDepth(foreign, 'html')
   hooks.prepare?.(foreign.childNodes)
@@ -630,7 +641,10 @@ export function importHtml(
   const all: DocumentNode['children'] = [...children, ...definitions, ...tail]
   spelledForms(all, context, hooks)
   if (context.figureGroups !== undefined) repairNestedGroups(all, context, context.figureGroups)
-  return complete(context, fillEmptyNotes(hooks.finish ? hooks.finish(all) : all))
+  const result = complete(context, fillEmptyNotes(hooks.finish ? hooks.finish(all) : all))
+  // Only a direct HTML import has settings, and only it reads `listTable`.
+  if (settings !== undefined && settings.listTable !== true) result.diagnostics = hintListTables(result.tree, result.diagnostics)
+  return result
 }
 
 /**

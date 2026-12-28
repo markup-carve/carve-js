@@ -3,6 +3,7 @@ import { AST_RESULTS } from './ast-tables.ts'
 import { childNodes, isRecord, type Attrs, type Node, type TextNode, titleOf } from './ast.ts'
 import { isAsciiPunctuation } from './unicode.ts'
 import { spelledValue } from './write-attributes.ts'
+import type { SpelledCells } from './table-grid.ts'
 import type { Check } from './write-check-state.ts'
 import { firstFrom } from './write-inline-text.ts'
 
@@ -23,8 +24,8 @@ function sameList(a: readonly ComparedValue[], b: unknown): boolean {
 }
 
 function sameFields(left: Fields, right: Fields): boolean {
-  for (const name in left) if (!skipped(left, name, false) && left[name] !== undefined && !sameValue(left[name], right[name])) return false
-  for (const name in right) if (!skipped(right, name, false) && right[name] !== undefined && left[name] === undefined) return false
+  for (const name in left) if (!skipped(left, name, null) && left[name] !== undefined && !sameValue(left[name], right[name])) return false
+  for (const name in right) if (!skipped(right, name, null) && right[name] !== undefined && left[name] === undefined) return false
   return true
 }
 
@@ -33,8 +34,13 @@ export function sameValue(a: unknown, b: unknown): boolean {
   return isRecord(a) && isRecord(b) ? sameFields(a, b) : a === b
 }
 
+/** C2-A-162: whether `name` is a count that a mark gives. */
+function isSpelled(spelled: SpelledCells | null, cell: Fields, name: string): boolean {
+  return (name === 'colspan' || name === 'rowspan') && spelled !== null && spelled.gives(cell, name)
+}
+
 /** C2-A-162: only typed nodes have geometry and the generated resolution results. */
-function skipped(node: Fields, name: string, spanMarks: boolean): boolean {
+function skipped(node: Fields, name: string, spelled: SpelledCells | null): boolean {
   const type = node['type']
   if (typeof type !== 'string') return false
   // C2-A-228: the writer ignores a host node id as it ignores `data`.
@@ -44,15 +50,15 @@ function skipped(node: Fields, name: string, spanMarks: boolean): boolean {
   const result = AST_RESULTS.get(type)?.find((entry) => entry.field === name)
   if (result === undefined) return false
   if (result.when === 'reference use') return node['key'] !== undefined
-  if (result.when === 'derived from authored span mark') return spanMarks
+  if (result.when === 'derived from authored span mark') return isSpelled(spelled, node, name)
   return true
 }
 
-function isCompared(c: Check, node: Node, name: string): boolean {
+function isCompared(spelled: SpelledCells | null, node: Node, name: string): boolean {
   if (NODE_SLOTS.includes(name)) return false
   if (name === 'data' && node.data !== undefined && ownData(node).length === 0) return false
   if (name === 'title') return titleOf(node) === undefined
-  return !isRecord(node) || !skipped(node, name, c.spanMarks)
+  return !isRecord(node) || !skipped(node, name, spelled)
 }
 
 /**
@@ -75,14 +81,28 @@ function writtenAttrs(c: Check, e: Node): Attrs | Fields | undefined {
 export function differingField(c: Check, e: Node, a: Node): string | null {
   // Every node is a record; the guard gives the fields of both by name.
   if (!isRecord(e) || !isRecord(a)) return null
-  for (const name in e) {
-    const value = name === 'attrs' ? writtenAttrs(c, e) : e[name]
-    if (value !== undefined && isCompared(c, e, name) && !sameValue(value, a[name])) return name
-  }
-  for (const name in a) {
-    if (a[name] !== undefined && e[name] === undefined && isCompared(c, a, name)) return name
-  }
+  for (const name in e) if (losesField(c, e, a, name)) return name
+  for (const name in a) if (gainsField(c, e, a, name)) return name
   return null
+}
+
+/** The names of all fields in which `e` and `a` differ, those of `e` first. */
+export function differingFields(c: Check, e: Node, a: Node): string[] {
+  if (differingField(c, e, a) === null || !isRecord(e) || !isRecord(a)) return []
+  const names: string[] = []
+  // A supplied node may inherit a field, as in `differingField`.
+  for (const name in e) if (losesField(c, e, a, name)) names.push(name)
+  for (const name in a) if (gainsField(c, e, a, name)) names.push(name)
+  return names
+}
+
+function losesField(c: Check, e: Node & Fields, a: Node & Fields, name: string): boolean {
+  const value = name === 'attrs' ? writtenAttrs(c, e) : e[name]
+  return value !== undefined && value !== a[name] && isCompared(c.spelled, e, name) && !sameValue(value, a[name])
+}
+
+function gainsField(c: Check, e: Node & Fields, a: Node & Fields, name: string): boolean {
+  return a[name] !== undefined && e[name] === undefined && isCompared(c.parsedSpelled, a, name)
 }
 
 /** Asks for the other spelling of `node`. */

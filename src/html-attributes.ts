@@ -8,7 +8,7 @@ import { SNIPPET_CARRIERS } from './snippet-marks.ts'
 import {
   type Block, type BlockExtensionNode, type DocumentNode, type FootnoteNode, type Inline,
   type InlineExtensionNode, type InlineFootnoteNode,
-  type ListItemNode, type Node, type ParagraphNode,
+  type IncludeNode, type ListItemNode, type Node, type ParagraphNode,
 } from './ast.ts'
 import type { BodyReplay, DeferredOutput, DirectiveBody, NotePlacement } from './html-placement.ts'
 import { type DerivedBudget } from './derived-text.ts'
@@ -42,6 +42,8 @@ export interface Render {
   renderInlineExtension: (node: InlineExtensionNode) => ExtensionWriter
   activeExtensions?: { nodes: Map<Node, Set<number>>, count: number }
   failedExtension: BlockExtensionNode | InlineExtensionNode | null
+  /** The block extension whose renderer returned core content, which holds its own indentation. */
+  coreExtension: Node | null
   /** C2-X-036: what the renderers wrote, which decides the losses of a profile that count. */
   extensions: RenderedExtensions
   /** Writes blocks through the writer of their type: the dispatcher of html-blocks.ts, which the block families call back. */
@@ -73,7 +75,7 @@ export interface Render {
   noteBodies?: (InlineFootnoteNode | FootnoteNode)[]
   abbrDepth: number
   /** The paragraph that takes the backlinks of the note that is written, and their text (C2-H-091). */
-  backlinkHost: ParagraphNode | null
+  backlinkHost: ParagraphNode | IncludeNode | null
   backlinks: string
   /** C2-H-172: false where the text nodes are known to hold no bidirectional control. */
   bidi: boolean
@@ -172,7 +174,7 @@ function invalidHtmlWidth(text: string, at: number): number {
 
 /**
  * C2-H-002: the three markup characters and the no-break space. The text keeps its bidirectional
- * controls, so this is for text known to hold none and for the text of a roundtrip carrier (C2-H-172).
+ * controls, so this is for text known to hold none and for the text of a roundtrip template (C2-H-172).
  */
 export function escapeCarrierText(text: string): string {
   if (typeof text !== 'string') throw new TypeError('expected a string to escape')
@@ -624,6 +626,11 @@ function carrierDropped(r: Render, key: string, value: string, origin: Node | nu
     `Dropped the authored attribute ${key}: the name is reserved for roundtrip import`)
   if (origin === null || droppedAttributeRange(r, standIn(origin), key.toLowerCase(), value)) return
   nodeRange(r, r.losses.entries.at(-1)!, origin, key, key.length + (value === '' ? 0 : value.length + 1))
+}
+
+/** C2-H-116: reports the reserved names of a definition, whose attributes no element takes. */
+export function loseReservedNames(r: Render, node: Node): void {
+  for (const [key, value] of node.attrs?.keyValues ?? []) if (CARRIERS.has(key.toLowerCase())) carrierDropped(r, key, value, node)
 }
 
 function addKeyValue(

@@ -3,16 +3,22 @@ import { childNodes, type DocumentNode, type LineBlockNode, type Node } from './
 import { treesEqual } from './ast-json.ts'
 import type { Frame } from './diagnostics.ts'
 import { nodeAtPointer as nodeAt } from './annotation-text.ts'
+import { joinBlankLines } from './write-code-span.ts'
 import { parseWritten } from './write-readback.ts'
 import type { ReadbackWriter } from './write-state.ts'
 
 /** C2-A-069: a stanza line has its own inline children. C2-B-123 still recognizes fences. */
 export function crossesLineBoundary(frame: Frame): boolean {
   const node = frame.node
-  if ((node.type !== 'code' && node.type !== 'math') || !node.value.includes('\n')) return false
-  if (STANZA_FENCE.test(node.value)) return false
+  if (node.type !== 'code' && node.type !== 'math') return false
+  const value = node.type === 'code' ? joinBlankLines(node.value) : node.value
+  return value.includes('\n') && !STANZA_FENCE.test(value) && standsInLine(frame)
+}
+
+/** Whether the node of `frame` is written in a line of a line block. */
+export function standsInLine(frame: Frame): boolean {
   for (let at = frame; at.above !== null; at = at.above) {
-    if (!at.step.startsWith('children/') && !at.step.startsWith('fallback/')) return false
+    if (!/^(?:children|fallback|pairs|base|annotation)\//u.test(at.step)) return false
     if (at.above.node.type === 'line') return stanzaIsWritten(at.above)
   }
   return false
@@ -70,7 +76,9 @@ export function shortenProbeText(document: DocumentNode): void {
     const node = pending.pop()!
     if (node.type === 'text' && node.value.length > 256 && /^[A-Za-z0-9 ]+$/u.test(node.value) &&
       Object.keys(node).every(key => ['type', 'value', 'pos'].includes(key))) {
-      node.value = node.value.slice(0, 32) + node.value.slice(-32)
+      const text = node.value.trim()
+      const from = node.value.indexOf(text)
+      node.value = node.value.slice(0, from + 32) + node.value.slice(from + Math.max(32, text.length - 32))
     }
     if (node.type === 'include') continue
     for (const child of childNodes(node)) pending.push(child)

@@ -265,8 +265,9 @@ class Summary {
     const newUsed = new Set(matches.map(match => match.next))
     const oldRest = before.flatMap((value, index) => oldUsed.has(index) ? [] : [indexed(value, index)])
     const newRest = after.flatMap((value, index) => newUsed.has(index) ? [] : [indexed(value, index)])
+    const newByIndex = new Map(newRest.map(item => [item.index, item]))
     const aligned = oldRest.flatMap(old => {
-      const next = newRest.find(item => item.index === old.index)
+      const next = newByIndex.get(old.index)
       const oldChildren = record(old.value) ? old.value['children'] : undefined
       const newChildren = next !== undefined && record(next.value) ? next.value['children'] : undefined
       const emptied = Array.isArray(oldChildren) && Array.isArray(newChildren)

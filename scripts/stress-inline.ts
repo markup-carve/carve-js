@@ -3,6 +3,7 @@
 // when every attempt at a row has a last step above `--limit` (default 30).
 //   node scripts/stress-inline.ts [--sizes 1000,10000,100000] [--limit N]
 import { loadavg } from 'node:os'
+import { isMain } from './is-main.mjs'
 import { acquireInlineState, scanInline } from '../src/index.ts'
 
 function option(name: string, fallback: string): string {
@@ -71,7 +72,7 @@ function time(src: string): number {
 }
 
 // The shapes are also read by scripts/stress-tree.ts, which must not start this run.
-if (process.argv[1] === import.meta.filename) {
+if (isMain(import.meta.url)) {
   console.log(`Node ${process.version}, load average ${loadavg().map((n) => n.toFixed(2)).join(' ')}`)
   console.log(`CPU milliseconds of one inline pass at the sizes ${sizes.join(', ')}; the last column is the last step`)
   console.log('')

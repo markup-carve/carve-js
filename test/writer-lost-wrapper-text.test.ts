@@ -86,12 +86,11 @@ describe('C2-W-159: a hard break at the end of a snippet value is a backslash (c
     expect(snippet(strong(text('a')), hard)).toEqual(['{$v}: *a*\\\n', []])
   })
 
-  it('with every other break as a space and a loss', () => {
-    const loss = ['structure-unspellable ']
-    expect(snippet(text('a'), hard, text('b'))).toEqual(['{$v}: a b\n', loss])
-    expect(snippet(text('a'), hard, text('b'), hard)).toEqual(['{$v}: a b\\\n', loss])
-    expect(snippet(text('a'), soft)).toEqual(['{$v}: a\n', loss])
-    expect(snippet(strong(text('a'), hard))).toEqual(['{$v}: {*a *}\n', loss])
+  it('with every other break as a space and a loss at the break (carve-js#6835)', () => {
+    expect(snippet(text('a'), hard, text('b'))).toEqual(['{$v}: a b\n', [lost('1')]])
+    expect(snippet(text('a'), hard, text('b'), hard)).toEqual(['{$v}: a b\\\n', [lost('1')]])
+    expect(snippet(text('a'), soft)).toEqual(['{$v}: a\n', [lost('1')]])
+    expect(snippet(strong(text('a'), hard))).toEqual(['{$v}: {*a *}\n', [lost('0/children/1')]])
   })
 
   it('in formatted source', () => {

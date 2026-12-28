@@ -3,12 +3,16 @@
 import { spliceAll } from './arrays.ts'
 import {
   type BlockExtensionNode, childNodes, type DocumentNode, forEachSlot,
-  type InlineExtensionNode, isQualifiedExtension, type Node, type RubyNode,
+  type InlineExtensionNode, isQualifiedExtension, type Node, nodeAt, type RubyNode,
 } from './ast.ts'
-import { type Diagnostic, inDocumentOrder, placeAt, placeOf, walkPlaces } from './diagnostics.ts'
+import { type Diagnostic, type Frame, inDocumentOrder, placeAt, placeOf, walkPlaces } from './diagnostics.ts'
 import { codePointBefore, isWordCharacter } from './unicode.ts'
 import { braceBlock } from './write-attributes.ts'
+import { isEmptyLeaf } from './write-leaf-end.ts'
+import { MovedLists, owned } from './write-moved-lists.ts'
+import { holdsNothing, omittedPair } from './write-pairs.ts'
 import { copySlotTree } from './write-slot-copy.ts'
+import { markPlacedBreak } from './write-snippet-lines.ts'
 import { CELL_PIPE, ESCAPED_PIPE, MARK } from './write-tables.ts'
 import { fallbackLoss, lossOf } from './write-state.ts'
 import type { WriteOptions } from './write.ts'
@@ -36,14 +40,14 @@ function lacksInlineSource(node: Node): node is InlineExtensionNode {
   return node.type === 'inline_extension' && isQualifiedExtension(node) && node.source?.form !== 'inline'
 }
 
-/** C2-W-116: whether `node` is a pair or small caps that is left out where its content is. An attribute block is written. */
+/** C2-W-116: whether `node` is a pair or small caps that is left out where its content is. */
 function needsContent(node: Node): boolean {
-  return node.type === 'small_caps' || (Object.hasOwn(MARK, node.type) && braceBlock(node) === '')
+  return node.type === 'small_caps' || Object.hasOwn(MARK, node.type)
 }
 
 /** Whether the writer puts nothing or other nodes in the place of `node`, whatever stands beside it. */
 export function givesWay(node: Node): boolean {
-  return lacksInlineSource(node) || (needsContent(node) && childNodes(node).length === 0)
+  return lacksInlineSource(node) || (needsContent(node) && childNodes(node).every(holdsNothing))
 }
 
 function endsInWord(text: string, before: boolean): boolean {
@@ -57,10 +61,10 @@ function closesPlace(node: Node, before: boolean): boolean {
   if (node.type === 'tag') return endsInWord(node.name, before)
   // C2-I-026: a braced comment counts as nothing.
   if (node.type === 'comment') return node.form === 'braced' && before
+  // C2-W-116: a pair without content is not written.
+  if (holdsNothing(node)) return before
   // An attribute block behind any other node ends with a brace.
   if (braceBlock(node) !== '') return false
-  // C2-W-116: a pair without content is not written.
-  if (needsContent(node) && childNodes(node).length === 0) return before
   if (node.type === 'citation_group') return endsInWord(node.raw, before)
   if (node.type === 'abbreviation') return endsInWord(node.key, before)
   // The colon of a text can take a backslash, the one of a symbol cannot.
@@ -135,8 +139,18 @@ class SourcePlaces {
       const place = node.type === 'caption' ? path : `${path}/${at}`
       if (givesWay(node) && !holders.has(node)) this.refused.add(place)
       closed = this.sibling(node, place, closed)
+      if (this.refused.size > 0 && needsContent(node) && !holders.has(node) && this.isEmptied(node, place)) this.refused.add(place)
     })
     return closed
+  }
+
+  /** Whether `node` writes nothing once the sources in it that are refused give way. */
+  private isEmptied(node: Node, path: string): boolean {
+    if (hasInlineSource(node)) {
+      const step = node.fallback === undefined ? 'children' : 'fallback'
+      return this.refused.has(path) && (node.fallback ?? node.children).every((child, at) => this.isEmptied(child, `${path}/${step}/${at}`))
+    }
+    return needsContent(node) ? childNodes(node).every((child, at) => this.isEmptied(child, `${path}/children/${at}`)) : holdsNothing(node)
   }
 
   private sibling(node: Node, path: string, before: boolean): boolean {
@@ -172,12 +186,40 @@ export function refusePlaces(document: DocumentNode, refused: Set<string>): void
 
 /** What stands in the place of a refused `node`, with the slot it comes from. */
 function contentInPlace(node: Node): readonly [slot: string, content: readonly Node[]] {
-  return node.type === 'inline_extension' && node.fallback !== undefined ? ['fallback', node.fallback] : ['children', childNodes(node)]
+  if (node.type === 'inline_extension' && node.fallback !== undefined) return ['fallback', node.fallback]
+  const children = childNodes(node)
+  return ['children', needsContent(node) && children.every(holdsNothing) ? [] : children]
 }
 
-function withoutSource(node: BlockExtensionNode | InlineExtensionNode): Node {
+export function withoutSource(node: BlockExtensionNode | InlineExtensionNode): Node {
   const { source: _source, attrs: _attrs, lang: _lang, dir: _dir, ...rest } = node
   return rest
+}
+
+/** A copy of `document` in which the extensions at `paths` have no source. */
+export function withoutSources(document: DocumentNode, paths: readonly string[]): DocumentNode {
+  const copy = copySlotTree(document)
+  for (const path of paths) {
+    const node = nodeAt(copy, path)
+    if (node?.type === 'block_extension' || node?.type === 'inline_extension') delete node.source
+  }
+  return copy
+}
+
+function isLeftOut(node: Node): boolean {
+  return omittedPair(node) || ((node.type === 'heading' || node.type === 'definition_term') && isEmptyLeaf(node.children))
+}
+
+/**
+ * Whether a node around the one of `frame` is left out, whose loss covers what it holds but an extension and the
+ * fallback of that. `known` has the answers by parent.
+ */
+function inOmitted(frame: Frame, known: Map<Frame, boolean>): boolean {
+  const { above } = frame
+  if (above === null || isQualifiedExtension(above.node)) return false
+  let omitted = known.get(above)
+  if (omitted === undefined) known.set(above, omitted = isLeftOut(above.node) || inOmitted(above, known))
+  return omitted
 }
 
 /** A copy of a tree in which each refused inline node is replaced by its fallback, or left out where it has no content. */
@@ -185,10 +227,7 @@ export class PlacedFallbacks {
   readonly document: DocumentNode
   private readonly source: DocumentNode
   private readonly refused: ReadonlySet<string>
-  /** For each list that holds a fallback, the steps that led to its nodes. */
-  private readonly steps = new Map<readonly Node[], string[]>()
-  /** By the path of such a list in `source`, the new place of each node that stays. */
-  private readonly moved = new Map<string, Map<string, string>>()
+  private readonly lists = new MovedLists()
 
   constructor(source: DocumentNode, refused: ReadonlySet<string>, copied: DocumentNode | null) {
     this.source = source
@@ -211,15 +250,14 @@ export class PlacedFallbacks {
 
   private fill(nodes: readonly Node[], slot: string): void {
     const steps: string[] = []
-    // The copy owns its lists.
-    const list = nodes as Node[]
+    const list = owned(nodes)
     const filled = list.flatMap((node, at): Node[] => {
       if (!this.isRefused(node, `${slot}/${at}`)) {
         steps.push(`${at}`)
         return [node]
       }
       const [field, content] = contentInPlace(node)
-      const inner = this.steps.get(content)
+      const inner = this.lists.stepsOf(content)
       content.forEach((_, index) => { steps.push(`${at}/${field}/${inner?.[index] ?? index}`) })
       return [...content]
     })
@@ -229,21 +267,9 @@ export class PlacedFallbacks {
       filled.push(isQualifiedExtension(first) ? withoutSource(first) : first)
       steps.push('0')
     }
+    markPlacedBreak(list, filled)
     spliceAll(list, 0, list.length, filled)
-    this.steps.set(list, steps)
-    this.moved.set(slot, new Map(steps.map((step, at) => [step, `${at}`])))
-  }
-
-  /** The path in the source tree of `path` in the written one. */
-  private sourcePath(path: string): string {
-    let at: unknown = this.document
-    let mapped = ''
-    for (const token of path.split('/').slice(1)) {
-      const steps = Array.isArray(at) ? this.steps.get(at) : undefined
-      mapped += `/${steps?.[Number(token)] ?? token}`
-      at = typeof at === 'object' && at !== null ? Reflect.get(at, token) : undefined
-    }
-    return mapped
+    this.lists.add(list, slot, steps)
   }
 
   /** `diagnostics` of the written tree, with the loss of each refused extension, at the paths of the source tree. */
@@ -251,49 +277,28 @@ export class PlacedFallbacks {
     const reported = new Set<string>()
     for (const entry of diagnostics) {
       if (entry.path === undefined) continue
-      entry.path = this.sourcePath(entry.path)
+      entry.path = this.lists.sourcePath(this.document, entry.path)
       if (entry.code === 'structure-unspellable') reported.add(entry.path)
     }
     const lost: Diagnostic[] = []
+    const covered = new Set<string | undefined>()
+    const omitted = new Map<Frame, boolean>()
     walkPlaces(this.source, (frame, ordinal) => {
-      if (!hasInlineSource(frame.node) && !givesWay(frame.node)) return
+      if (!hasInlineSource(frame.node) && !givesWay(frame.node) && !needsContent(frame.node)) return
       const place = placeOf(frame, ordinal)
-      if (!this.refused.has(place.pointer) || reported.has(place.pointer)) return
+      if (!this.refused.has(place.pointer)) return
+      if (Object.hasOwn(MARK, frame.node.type)) omitted.set(frame, true)
+      if (!isQualifiedExtension(frame.node) && inOmitted(frame, omitted)) covered.add(place.pointer)
+      if (covered.has(place.pointer) || reported.has(place.pointer)) return
       const entry = isQualifiedExtension(frame.node) ? fallbackLoss(frame.node) : lossOf(frame.node, null)
       placeAt(entry, frame.node, place, '')
       lost.push(entry)
     })
-    return inDocumentOrder(this.source, [...lost, ...diagnostics])
-  }
-
-  /** The path in the written tree of `path` in the source tree, or null for a node that a fallback replaced. */
-  private writtenPath(path: string): string | null {
-    let read = ''
-    let written = ''
-    for (const token of path.split('/').slice(1)) {
-      const moved = this.moved.get(read)
-      const step = moved === undefined ? token : moved.get(token)
-      if (step === undefined) return null
-      read += `/${token}`
-      written += `/${step}`
-    }
-    return written
+    return inDocumentOrder(this.source, [...lost, ...diagnostics.filter(({ path }) => !covered.has(path))])
   }
 
   /** `options` with the layout facts at the paths of the written tree. */
   options(options: WriteOptions | undefined): WriteOptions | undefined {
-    const layout = options?.layout
-    if (layout === undefined) return options
-    const nodes = layout.nodes.flatMap((entry) => {
-      const path = this.writtenPath(entry.path)
-      if (path === null) return []
-      if (entry.wraps === undefined) return [{ ...entry, path }]
-      const wraps = entry.wraps.flatMap((wrap) => {
-        const place = this.writtenPath(wrap.path)
-        return place === null ? [] : [{ ...wrap, path: place }]
-      })
-      return [{ ...entry, path, wraps }]
-    })
-    return { ...options, layout: { ...layout, nodes } }
+    return this.lists.options(options)
   }
 }

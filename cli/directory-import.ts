@@ -4,8 +4,9 @@
 import { chmodSync, closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync,
   readFileSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path'
-import { parseFragment, type DefaultTreeAdapterTypes as Html } from 'parse5'
 import { importDocument, type ImportDiagnostic } from '../import/src/index.ts'
+import { rawIds } from '../import/src/heading-fragment-case.ts'
+import { type RawHtmlElement, rawHtmlElements } from '../import/src/raw-html-elements.ts'
 import { render, resolveTree, write } from '../src/index.ts'
 import { plainText } from '../src/ast-text.ts'
 import { slugify } from '../src/slug.ts'
@@ -32,25 +33,10 @@ export class DirectoryImportError extends Error {
 
 const MARKDOWN = /\.(md|markdown)$/i
 
-function elements(html: string): Html.Element[] {
-  const found: Html.Element[] = []
-  const pending: Html.ParentNode[] = [parseFragment(html)]
-  for (let node = pending.pop(); node; node = pending.pop()) {
-    for (const child of node.childNodes) {
-      if (!('tagName' in child)) continue
-      found.push(child)
-      pending.push(child)
-    }
-  }
-  return found
-}
-
 /** The ids a link fragment may name in a rendered file, raw HTML included. */
 function htmlIds(html: string): Set<string> {
   const ids = new Set<string>()
-  for (const element of elements(html)) {
-    for (const attr of element.attrs) if (attr.name === 'id' || (attr.name === 'name' && element.tagName === 'a')) ids.add(attr.value)
-  }
+  rawIds(html, ids)
   return ids
 }
 
@@ -128,19 +114,19 @@ const URL_ATTRIBUTES: ReadonlyMap<string, readonly string[] | null> = new Map([
   ['href', null], ['src', null], ['poster', null], ['data', ['object']], ['action', ['form']], ['formaction', ['button', 'input']],
 ])
 
-function isUrlAttribute(element: Html.Element, name: string): boolean {
+function isUrlAttribute(element: RawHtmlElement, name: string): boolean {
   if (!URL_ATTRIBUTES.has(name)) return false
   const tags = URL_ATTRIBUTES.get(name)
   return tags === null || tags!.includes(element.tagName)
 }
 
-function attributeUrls(element: Html.Element, name: string, value: string): RawUrl[] {
+function attributeUrls(element: RawHtmlElement, name: string, value: string): RawUrl[] {
   if (name !== 'srcset' && name !== 'imagesrcset') return isUrlAttribute(element, name) ? [{ target: normalizeHtmlUrl(value) }] : []
   return /\bdata:/i.test(value) ? [{ target: value, manual: true }] : srcsetUrls(value).map((target) => ({ target }))
 }
 
 function htmlUrls(html: string): RawUrl[] {
-  return elements(html).flatMap((element) => element.attrs.flatMap((attr) => attributeUrls(element, attr.name, attr.value)))
+  return rawHtmlElements(html).flatMap((element) => element.attrs.flatMap((attr) => attributeUrls(element, attr.name, attr.value)))
 }
 
 /** A fragment character as a Markdown destination writes it: printable non-ASCII stays, the rest is percent-encoded. */

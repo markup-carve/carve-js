@@ -61,8 +61,13 @@ export function dropDeadEntries(state: InlineState): void {
   let floor = NONE
   for (let at = 0; at < state.depthLength; at++) {
     if (depthClass[at] === DEAD) continue
-    for (const entries of [depthClass, depthToken, depthSlash, depthStar]) entries.copyWithin(length, at, at + 1)
-    if (depthClass[length]! >= FLOOR) {
+    if (length < at) {
+      depthClass[length] = depthClass[at] ?? DEAD
+      depthToken[length] = depthToken[at] ?? NONE
+      depthSlash[length] = depthSlash[at] ?? NONE
+      depthStar[length] = depthStar[at] ?? NONE
+    }
+    if ((depthClass[length] ?? DEAD) >= FLOOR) {
       depthToken[length] = floor
       floor = length
     }

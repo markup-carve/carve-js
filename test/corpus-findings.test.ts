@@ -129,8 +129,8 @@ describe('a source given as bytes', () => {
   it('C2-B-218: the subparts agree with the WHATWG decoder: the text less each U+FFFD it adds is the source bytes', () => {
     let seed = 7
     const next = (): number => {
-      seed = (seed * 1103515245 + 12345) % 2147483648
-      return seed
+      seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff
+      return seed >>> 8
     }
     for (let round = 0; round < 2000; round++) {
       const pick = [0x61, 0x80, 0xbf, 0xc2, 0xe0, 0xed, 0xf0, 0xf4, 0xff]

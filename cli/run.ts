@@ -1,5 +1,6 @@
 // The program of spec/0.2/tooling.md ("Commands" to "Exit codes"), and the engine's upgrade command (C2-T-003).
-import { writeFileSync } from 'node:fs'
+import { statSync, writeFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { CarveInputError, CarveTreeError, CarveWriteError,
   decodeTree, encodeEnvelope, encodeTree, format, parse, parseWithDiagnostics, renderView,
   type Diagnostic,
@@ -495,7 +496,7 @@ type LintSettings = { rules?: Record<string, 'on' | 'off'>, platforms?: string[]
 
 /** `--fix`: the source with each documented replacement (cli/fix.ts), written back or to the product. */
 function fixed(path: string, display: string, source: string, settings: LintSettings, args: ParsedArgs): string {
-  const result = fixSource(source, settings as Parameters<typeof fixSource>[1])
+  const result = fixSource(source, { ...settings, ...includesOf(path, args) } as Parameters<typeof fixSource>[1])
   const applied = Object.entries(result.applied)
   if (applied.length > 0) {
     const counts = applied.map(([rule, count]) => `${rule} ${count}`).join(', ')
@@ -670,15 +671,25 @@ function upgraded(original: string, args: ParsedArgs): ReturnType<typeof upgrade
   return { ...result, changed: result.output !== original, records: [...migrated.records, ...records] }
 }
 
-/** The upgrade command of the reference engine (C2-T-003, UPGRADING.md). */
-function upgradeFile(path: string, display: string, bytes: Uint8Array, args: ParsedArgs): FileResult {
-  const result = upgraded(upgradeSource(display, bytes), args)
+/** Writes the file or the output; a result the HTML check blocks leaves the file as it is. */
+function emitUpgrade(path: string, display: string, result: ReturnType<typeof upgrade>, args: ParsedArgs): void {
+  if (args.values['check'] === true && args.values['write'] !== true) return
   const blocked = !canWriteUpgrade(result)
+  const quiet = args.values['json'] === true
   if (blocked && args.values['force'] === true && args.values['check'] !== true) {
     process.stderr.write('carve: --force cannot override the HTML check\n')
   }
-  if (args.values['write'] === true && result.changed && !blocked) writeOut(path, result.output)
-  else if (args.values['write'] !== true && args.values['check'] !== true && args.values['json'] !== true) emit(result.output)
+  if (args.values['write'] !== true) {
+    if (!quiet) emit(result.output)
+  } else if (!blocked) {
+    if (result.changed) writeOut(path, result.output)
+  } else if (!quiet) process.stderr.write(`carve: ${display} not written: its HTML would change\n`)
+}
+
+/** The upgrade command of the reference engine (C2-T-003, UPGRADING.md). */
+function upgradeFile(path: string, display: string, bytes: Uint8Array, args: ParsedArgs): FileResult {
+  const result = upgraded(upgradeSource(display, bytes), args)
+  emitUpgrade(path, display, result, args)
   if (args.values['json'] !== true) for (const entry of result.records) process.stderr.write(`${formatRecord(display, entry)}\n`)
   return { status: needsAttention(result) || (args.values['check'] === true && result.changed) ? 1 : 0,
     diagnostics: { file: display, changed: result.changed, check: result.check, records: result.records } }
@@ -765,35 +776,59 @@ export function run(args: ParsedArgs): number {
   const collected: Collected = { diagnostics: [], losses: [], includes: [] }
   const output = args.values['output']
   product = typeof output === 'string' ? [] : null
-  let finished = false
+  const hadProduct: boolean[] = []
+  let status = 1
   try {
-    const status = runFiles(files, args, collected)
-    finished = true
+    status = runFiles(files, args, collected, hadProduct)
     return status
   } finally {
-    // C2-T-017: what the files before a failure produced stays written; a run that produced nothing keeps the file.
+    // C2-T-017: what the files before a failure produced stays written; a failed run that produced nothing keeps the file.
     const held = product
     product = null
-    if (held !== null && (finished || held.length > 0)) writeOut(output as string, held.join(''))
+    // C2-T-053: an input that the run has no result for stays.
+    if (held !== null && typeof output === 'string' && (status === 0 || held.length > 0)
+      && !holdsPath(files.filter((_, at) => hadProduct[at] !== true), output)) writeOut(output, held.join(''))
   }
 }
 
-function runFiles(files: readonly string[], args: ParsedArgs, collected: Collected): number {
+/** The file at `path` past its links, or its absolute path where there is none that can be looked up. */
+function identity(path: string): string {
+  try {
+    const { dev, ino } = statSync(path, { bigint: true })
+    return `${dev}:${ino}`
+  } catch { return resolve(path) }
+}
+
+/** Whether one of `files` is the file at `path`. */
+function holdsPath(files: readonly string[], path: string): boolean {
+  const target = identity(path)
+  return files.some((file) => file !== '-' && identity(file) === target)
+}
+
+function runFile(file: string, args: ParsedArgs): FileResult {
+  try { return executeFile(file, args) }
+  catch (error) {
+    if (!(error instanceof FileFailure)) throw error
+    process.stderr.write(`carve[${error.category}]: ${error.message}\n`)
+    if (error.details !== '') process.stderr.write(error.details)
+    return error.result
+  }
+}
+
+/** Runs `files` in order; `hadProduct` takes for each one that did not stop the run whether it added to the product. */
+function runFiles(files: readonly string[], args: ParsedArgs, collected: Collected, hadProduct: boolean[]): number {
   let status = 0
-  for (const file of files) {
-    let result: FileResult
-    try { result = executeFile(file, args) }
-    catch (error) {
-      if (!(error instanceof FileFailure)) {
-        if (args.command === 'lint' && args.values['llms'] === true && collected.diagnostics.length > 0) emitLintSummary(collected, files.length)
-        throw error
-      }
-      process.stderr.write(`carve[${error.category}]: ${error.message}\n`)
-      if (error.details !== '') process.stderr.write(error.details)
-      result = error.result
+  try {
+    for (const file of files) {
+      const before = product?.length
+      const result = runFile(file, args)
+      hadProduct.push(product?.length !== before)
+      collect(collected, result)
+      status = Math.max(status, result.status)
     }
-    collect(collected, result)
-    status = Math.max(status, result.status)
+  } catch (error) {
+    if (args.command === 'lint' && args.values['llms'] === true && collected.diagnostics.length > 0) emitLintSummary(collected, files.length)
+    throw error
   }
   finishRun(args, collected, files.length)
   return status

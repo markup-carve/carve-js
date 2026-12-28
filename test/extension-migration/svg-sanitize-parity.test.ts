@@ -59,7 +59,7 @@ function liveProblems(svg: string): string[] {
 
 let seed = 1
 const rnd = (): number => {
-  seed = (seed * 1103515245 + 12345) & 0x7fffffff
+  seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff
   return seed / 0x7fffffff
 }
 const pick = <T>(items: readonly T[]): T => items[Math.floor(rnd() * items.length)]!

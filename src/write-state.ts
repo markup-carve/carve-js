@@ -1,8 +1,11 @@
 // What one run of the writer holds (spec/0.2/writer.md): the lines written so far, the escapes
 // and spellings the reparse asked for (C2-W-089), the facts of the sidecar and the losses.
 import { pushAll } from './arrays.ts'
+import type { SpanCuts } from './write-span-limit.ts'
 import { LINE_COMMENT } from './write-tables.ts'
-import type { CodeBlockNode, DocumentNode, ImageNode, Inline, LinkNode, Node, ParagraphNode, SpanNode, TextNode } from './ast.ts'
+import type {
+  CodeBlockNode, CommentNode, DocumentNode, ImageNode, Inline, LinkNode, Node, ParagraphNode, SpanNode, TextNode
+} from './ast.ts'
 import { addFinding, type Diagnostic, type Findings } from './diagnostics.ts'
 import { isSecondHalf } from './positions.ts'
 import type { ExtensionDefinition } from './extensions/types.ts'
@@ -12,7 +15,10 @@ import { CaretPairMemo } from './write-caret-memo.ts'
 import type { Snapshot } from './write-passes.ts'
 import type { SourceTableRows } from './write-layout-sidecar.ts'
 import type { LinkSpellings } from './write-link-spellings.ts'
+import type { LineBlanks } from './write-line-starts.ts'
+import { LostNodes } from './write-lost-nodes.ts'
 import type { Plan } from './write-plan.ts'
+import { ModeSwitches } from './write-switches.ts'
 
 /**
  * The sources `parseChunk` has seen since the last clear, with the tree of each short or repeated one. A tree is not held
@@ -26,6 +32,8 @@ export interface ParseCache {
   treeChars: number
   /** The last sources too long for `trees`, with their trees, newest first. */
   recent: [string, DocumentNode][]
+  /** The source of the last lint round with its positioned tree, which the next round charges as its own parse. */
+  ahead: [string, DocumentNode] | null
   /** Trees for the parses of sources `trees` no longer holds. */
   kept: KeptTrees
 }
@@ -115,8 +123,12 @@ export interface PlanWriter {
   /** C2-W-005: the output starts with one blank line, because its first block reads differently on line 1 (C2-B-161). */
   blankFirst: boolean
   prewrittenAttributes: Node | null
+  /** The term that opens the description list written last: its attribute line stands above the list (C2-W-117). */
+  openingTerm: Node | null
   /** C2-I-118: images write the brackets of their alt text bare, for a group past the depth cap where they are text. */
   bareAlts: boolean
+  /** C2-W-005: whether an alt text got another form than C2-W-097 names, which `nameAltForms` tests again in its group. */
+  otherAltForm: boolean
   /** The blocks of the document root, each with the one before it: only there does a typed opener open a metadata block (C2-B-232). */
   topBlocks: ReadonlyMap<Node, Node | undefined>
   /** C2-W-155: the departures of every run of top-level lists, built once on first use (write-blocks.ts). */
@@ -185,20 +197,12 @@ export interface RepairChoices {
   notePairs: readonly (LinkNode | SpanNode)[]
   /** What `holdsCaretPair` found, by node; null where the test of a pending note lost a node, so every caret pair counts. */
   caretPairs: CaretPairMemo | null
-  /** C2-I-033: whether the bracket repairs skip a quoted attribute value, as only the second write of a group does. */
-  attributeShields: boolean
-  /** The same for the scan that finds the note a label may keep its caret bare in. */
-  noteShields: boolean
-  /** C2-I-089: whether a pending text note may leave a caret or its own bracket bare; false where that lost a node. */
-  bareCarets: boolean
-  /** C2-I-089: whether a failed fallback goes on beside a bare `^[`, after every other form lost a node. */
-  noteRounds: boolean
+  /** What the writes of one group switch, shared with the probes. */
+  switches: ModeSwitches
   /** C2-W-123: the colon containers written without their closer, which a comment line ends with their last fence. */
   openColons: Set<Node>
   /** C2-I-118: the escapes the comparison placed at once behind capped openers, in the order the rounds would place them. */
   cappedRuns: [TextNode, number][]
-  /** C2-I-118: while not null, each written leaf adds the text openers that would hold a bracket of the tree at the cap. */
-  capOpeners: [TextNode, number][] | null
   /** C2-W-088: false while a group is written again by rounds of the reported openers only. */
   kindRounds: boolean
   /** C2-W-088, C2-W-005: true while a group whose closer repairs gave no kind lost a node is written again with them. */
@@ -220,15 +224,21 @@ export interface RepairChoices {
   trialsRetested: boolean
 }
 
+/** One record of `lost` (the place) or of `lostKeys` (the key). */
+export type LoggedLoss = readonly [node: Node, map: 'place', place: string | null] | readonly [node: Node, map: 'key', key: string]
+
 /** Losses and trace data recorded across repair rounds. */
 export interface RepairWriter {
-  /** C2-W-011: what could not be written, one entry per node. */
+  /** C2-W-145: the counts past the limit, which the tree holds cut while it is written. */
+  spanCuts: SpanCuts | null
+  /** C2-W-011: what could not be written, one entry per node and field. */
   losses: Findings
-  lost: Set<Node>
+  /** The places each node with a loss was reported at: null for the node, or a field it has. */
+  lost: LostNodes
   /** C2-W-136: the keys of `attrs` of a node that were reported and not written; the reparse check does not ask for them. */
-  lostKeys: Map<Node, string[]>
-  /** What `lose` and `loseKey` added, in order (a key, or null for the node), so a refused round takes it back. */
-  lossLog: [Node, string | null][]
+  lostKeys: Map<Node, readonly string[]>
+  /** What `lose` and `loseKey` added, in order, so a refused round takes it back. */
+  lossLog: LoggedLoss[]
   /** C2-W-069, C2-W-070: the emphasis and strong nodes braced whatever their form. */
   bracedAnyway: Set<Node>
   /** What the pass being run read and charged (write-passes.ts), shared with its probes; null outside a pass. */
@@ -256,16 +266,32 @@ export interface LayoutWriter {
   wrapPoints: Map<TextNode, number[]> | null
   /** C2-L-021: the nodes of a cell whose start is the start of the fragment of a continuation row. */
   wrapStarts: Set<Node> | null
+  /** The blanks at the start of a line that are written in front of a node, although no parse reads them. */
+  lineBlanks: LineBlanks
   /** The only block of a caption written as its text (write-flatten.ts), and the source last written for that text. */
   captionParts: Map<Node, { block: Node, part: string }>
   /** The single text run of a flattened code title, or an empty list for an omitted title. */
   plainTitles?: Map<CodeBlockNode, TextNode[]>
+  /** C2-W-066: the tables written in a delimited form. A flattened cell is restored later, so the format cannot be asked again. */
+  delimitedTables: Set<Node>
   /** C2-B-137: the line comments reported because the open container above reads them in. */
   readComments: Set<Node>
   /** The longest colon run among the fenced containers below a node (C2-W-039). */
   colonRuns: Map<Node, number>
   /** Whether emphasis (1) and strong (2) occur below a node (C2-W-070). */
+  /** C2-L-034: whether each hard-break div read so far holds a soft break. */
+  softBreakDivs: Map<Node, boolean>
   kindsBelow: Map<Node, number>
+}
+
+/** The charges of one write of a group (C2-W-133), in order. */
+export interface WorkLog {
+  /** Each parse with its source and tree, also where a kept tree stood in and nothing was charged; a number for characters without one. */
+  charges: ([string, DocumentNode | null, boolean] | number)[]
+  /** The most characters a test of the budget asked for beside what was charged. */
+  reserve: number
+  /** Whether a limit was reached, or a batch stood in for rounds that a second write would parse. */
+  unrepeatable: boolean
 }
 
 /** Definitions, parse cache, and budget shared by the readback phase. */
@@ -292,6 +318,8 @@ export interface ReadbackState {
   /** Shared parse budget and charge counters for every group in the document. */
   work: {
     chars: number, limit: number, recoveryLimit?: number, spent: number, cap: number, source: number, written: number, rewritten: number
+    /** What a write of a group charges, while a later write can take its result (write-mode-memo.ts). */
+    log: WorkLog | null
     /** Whether a group kept a text whose lint escapes did not read back or fit the budget. */
     unsettledLint?: boolean
   }
@@ -355,6 +383,7 @@ export function createWriter(facts: Map<Node, WriterFacts> | null, alignTables: 
   extensions: readonly ExtensionDefinition[] = []): Writer {
   return {
     directSpelling: false,
+    spanCuts: null,
     extensions,
     spellClaimed,
     lines: [], lead: null, leadSkip: 0, bareDotLead: null, escapes: new Map(), escapeTrace: null, prunedFrom: new Map(),
@@ -363,29 +392,31 @@ export function createWriter(facts: Map<Node, WriterFacts> | null, alignTables: 
     forms: new Map(), glued: new Set(),
     bracedAnyway: new Set(), caseEightLinks: new Set(), noteCarets: new Set(), noteGroup: null, notePairs: [],
     caretPairs: new CaretPairMemo([], () => false),
-    attributeShields: false, noteShields: true, bareCarets: true, noteRounds: false,
+    switches: new ModeSwitches(),
     openColons: new Set(), starts: new Map(),
     attempts: new Map(), facts, verbatimRefs: true, treeReferences: new Set(), rawReferences: new Set(), keyedLinkHrefs: new Set(),
     referenceHrefSample: new Map(), wrapPoints: null,
-    wrapStarts: null,    alignTables, blankFirst: false, losses: { entries: [], nodes: [] }, lost: new Set(),
-    captionParts: new Map(), readComments: new Set(),
+    wrapStarts: null, lineBlanks: new Map(), alignTables, blankFirst: false, losses: { entries: [], nodes: [] }, lost: new LostNodes(),
+    captionParts: new Map(), delimitedTables: new Set(), readComments: new Set(),
     lostKeys: new Map(), lineFeedValues: false,
-    lossLog: [], colonRuns: new Map(), kindsBelow: new Map(), contentKeys: new Map(), abbreviations: new Map(), linkKeys: new Set(),
+    lossLog: [], colonRuns: new Map(), kindsBelow: new Map(), softBreakDivs: new Map(),
+    contentKeys: new Map(), abbreviations: new Map(), linkKeys: new Set(),
     parsed: null,
-    prewrittenAttributes: null, bareAlts: false, cappedRuns: [], capOpeners: null, kindRounds: true, closerKinds: false,
+    prewrittenAttributes: null, openingTerm: null, bareAlts: false, otherAltForm: false,
+    cappedRuns: [], kindRounds: true, closerKinds: false,
     linkFallback: true, sawLink: false, linkPlaced: new Map(), wholeTrials: false,
     trialLog: null, trialsRetested: false,
     topBlocks: new Map(),
     openerRuns: null, planKinds: false, planWhy: null, plan: null,
     parses: 0,
-    parseCache: { trees: new Map(), version: 0, treeChars: 0, recent: [],
+    parseCache: { trees: new Map(), version: 0, treeChars: 0, recent: [], ahead: null,
       kept: { parsed: new Map(), bare: new Map(), chars: 0 } },
     extensionSources: new Map(), verifiedSourceBytes: undefined, authored: null, authoredLines: null,
     authoredLeaves: new Map(), authoredStarts: new Map(), authoredRanges: new Map(),
     trialSpellings: null, plusRejected: false, collapsedLabels: new Map(),
     labelReads: new Map(), linkSpellings: null, readBacks: new Map(), readTrees: new Map(), readTreeVersion: 0,
     probes: new Map(), nodeIds: new Map(), standIns: new Map(), lostContent: new Set(), lineOpens: new Map(), edge: null,
-    work: { chars: 0, limit: Infinity, spent: 0, cap: Infinity, source: 0, written: 0, rewritten: 0 },
+    work: { chars: 0, limit: Infinity, spent: 0, cap: Infinity, source: 0, written: 0, rewritten: 0, log: null },
     leadingFrontmatter: null, pass: null,
   }
 }
@@ -423,8 +454,11 @@ export function notePlace(w: PlanWriter, node: ParagraphNode, prefix: string): v
   if (column < PLACE_COLUMNS) w.starts.set(node, w.lines.length * PLACE_COLUMNS + column)
 }
 
+const SURROGATE = /[\uD800-\uDFFF]/
+
 /** The offset in UTF-16 units of the code point `column` of `line`. */
 export function columnOffset(line: string, column: number): number {
+  if (!SURROGATE.test(line)) return Math.max(0, Math.min(column, line.length))
   let at = 0
   for (let left = column; left > 0 && at < line.length; left--) at += isSecondHalf(line, at + 1) ? 2 : 1
   return at
@@ -458,13 +492,10 @@ export function emitLines(w: PlanWriter, prefix: string, indent: string, text: s
   }
 }
 
-/** C2-W-011, C2-W-117: records that `node`, or its field `field`, could not be written. One entry per node. */
 /** C2-W-136: the key at `index` of the `attrs` of `node` has no spelling beside the field that writes the same key. */
 export function loseKey(w: RepairWriter, node: Node, index: number, key: string): void {
-  const keys = w.lostKeys.get(node) ?? []
-  if (keys.includes(key)) return
-  w.lostKeys.set(node, [...keys, key])
-  w.lossLog.push([node, key])
+  if (w.lostKeys.get(node)?.includes(key) === true) return
+  logLoss(w, [node, 'key', key])
   const message = `Carve source cannot spell the key ${key} in the attrs of a ${node.type} node beside the table fields that write it`
   const entry: Diagnostic = { code: 'field-unspellable', severity: 'warning', channel: 'render-loss', message }
   addFinding(w.losses, node, entry)
@@ -495,28 +526,40 @@ export function lossOf(node: Node, field: string | null): Diagnostic {
   return { code, severity: 'warning', channel: 'render-loss', message }
 }
 
-/** The supplied node of each copy the writer spells in its place: the two have one loss. */
-const COPIED = new WeakMap<Node, Node>()
-
-export function spellsInPlaceOf(copy: Node, original: Node): void {
-  COPIED.set(copy, original)
+/** Adds `loss` to the record it names and to the undo log. */
+export function logLoss(w: RepairWriter, loss: LoggedLoss): void {
+  w.lossLog.push(loss)
+  const [node, map] = loss
+  if (map === 'place') w.lost.add(node, loss[2])
+  else w.lostKeys.set(node, [...w.lostKeys.get(node) ?? [], loss[2]])
 }
 
+/** Whether `node` itself is reported as lost, not only one of its fields. */
+export function isLostWhole(w: Pick<RepairWriter, 'lost'>, node: Node): boolean {
+  return w.lost.holds(node, null)
+}
+
+/** The nodes that lose their blocks and stay. Any other lost node is not written, and none of its fields is. */
+const KEEPS_FIELDS: ReadonlySet<Node['type']> = new Set(['table_cell', 'caption'])
+
+/** C2-W-011, C2-W-117: records that `node`, or its field `field`, could not be written. One entry per node and field. */
 export function lose(w: RepairWriter, node: Node, field: string | null): void {
-  const original = COPIED.get(node) ?? node
-  if (w.lost.has(node) || w.lost.has(original)) return
-  w.lost.add(node)
-  w.lossLog.push([node, null])
-  if (original !== node) {
-    w.lost.add(original)
-    w.lossLog.push([original, null])
-  }
+  // A field the node does not have is reported at the node.
+  const place = field !== null && Object.hasOwn(node, field) ? field : null
+  if (w.lost.holds(node, place)) return
+  if (place !== null && !KEEPS_FIELDS.has(node.type) && isLostWhole(w, node)) return
+  logLoss(w, [node, 'place', place])
   const entry = lossOf(node, field)
   addFinding(w.losses, node, entry)
-  if (field !== null && Object.hasOwn(node, field)) {
+  if (place !== null) {
     w.losses.steps ??= new Map()
-    w.losses.steps.set(entry, `/${field}`)
+    w.losses.steps.set(entry, `/${place}`)
   }
+}
+
+/** Records a difference the parse of the written lines shows. A node that lost a field differs by it, so that is no loss of the node. */
+export function loseUnread(w: RepairWriter, node: Node, field: string | null): void {
+  if (field !== null || !w.lost.has(node)) lose(w, node, field)
 }
 
 // Marks an entry of an extension whose fallback stands in the source, not one whose source form reads back as something else.
@@ -541,6 +584,21 @@ export function holdsFallback(entry: Diagnostic): boolean {
   return FALLBACK_LOSSES.has(entry)
 }
 
+// The report of a whole table that stands for the comments in front of it, which are named where something else is lost too.
+const COMMENTS_IN_FRONT = new WeakMap<Diagnostic, readonly CommentNode[]>()
+
+/** Reports `table` as a whole for the `comments` that its source holds in front of it. */
+export function loseToComments(w: RepairWriter, table: Node, comments: readonly CommentNode[]): void {
+  const before = w.losses.entries.length
+  lose(w, table, null)
+  const entry = w.losses.entries[before]
+  if (entry !== undefined) COMMENTS_IN_FRONT.set(entry, comments)
+}
+
+export function commentsInFront(entry: Diagnostic): readonly CommentNode[] | undefined {
+  return COMMENTS_IN_FRONT.get(entry)
+}
+
 /** A point in the losses of `w` that `rollBackLosses` returns to. */
 export interface LossMark {
   entries: number
@@ -556,15 +614,16 @@ export function rollBackLosses(w: RepairWriter, mark: LossMark): void {
   w.losses.entries.length = mark.entries
   w.losses.nodes.length = mark.entries
   while (w.lossLog.length > mark.log) {
-    const [node, key] = w.lossLog.pop()!
-    if (key === null) {
-      w.lost.delete(node)
-      continue
-    }
-    const keys = w.lostKeys.get(node)!.slice(0, -1)
-    if (keys.length === 0) w.lostKeys.delete(node)
-    else w.lostKeys.set(node, keys)
+    const [node, map, item] = w.lossLog.pop()!
+    if (map === 'place') w.lost.drop(node, item)
+    else dropKey(w.lostKeys, node, item)
   }
+}
+
+function dropKey(keys: RepairWriter['lostKeys'], node: Node, key: string): void {
+  const kept = keys.get(node)?.filter((each) => each !== key) ?? []
+  if (kept.length === 0) keys.delete(node)
+  else keys.set(node, kept)
 }
 
 /** Copies the losses reported after `mark`; the returned function reports them again once they were rolled back. */
@@ -575,10 +634,7 @@ export function keepLosses(w: RepairWriter, mark: LossMark): () => void {
   return () => {
     pushAll(w.losses.entries, entries)
     pushAll(w.losses.nodes, nodes)
-    for (const [node, key] of log) {
-      w.lossLog.push([node, key])
-      if (key === null) w.lost.add(node)
-      else w.lostKeys.set(node, [...w.lostKeys.get(node) ?? [], key])
-    }
+    // A copy of each, since `write-passes.ts` keeps one cell for each item of the log.
+    for (const [node, map, item] of log) logLoss(w, map === 'place' ? [node, map, item] : [node, map, item])
   }
 }
