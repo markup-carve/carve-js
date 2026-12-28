@@ -53,6 +53,13 @@ describe('C2-W-117: a link beside two code spans that no source keeps apart', ()
     expect(losses).toEqual(lost('/children/0/children/1'))
   })
 
+  it.each(['[text][nope]', '[text][two]'])('keeps a link around an image behind the text %s', (label) => {
+    const pair = reference('ref', 'u', { type: 'image', key: 'ref', namespace: 'link', refForm: 'full', src: 'u', alt: 'i' })
+    const [source, losses] = write(tree(paragraph(text(` ${label}`), pair), definition('ref', 'u'), definition('two', 'u')))
+    expect(source).toBe(` ${label.replaceAll('[', '\\[')}[![i][ref]][ref]\n\n[ref]: u\n\n[two]: u\n`)
+    expect(losses).toEqual(['field-unspellable /children/0/children/0/value'])
+  })
+
   const label = [...both, text('[z][a]'), link('legit', text('OK'))]
   it.each<[string, Block, string, string]>([
     ['a heading', { type: 'heading', level: 2, children: label }, '== `ab`\\[z]\\[a][OK](legit)\n', '/children/0/children/1'],

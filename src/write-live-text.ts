@@ -692,6 +692,14 @@ function nextReading({ source, live }: Reading, expected: Expected): Reading | u
       if (next !== undefined && (best === undefined || isSafer(next, best))) best = next
     }
   }
+  if (active.length === 0 || active.length === live.length) return best
+  // A reference without a definition can take in the start of a link of the tree, which is back once that one is escaped.
+  const inactive = live.filter((construct) => !construct.active)
+  for (const mark of marks) {
+    const next = escapedReading(source, inactive, expected, mark)
+    // One that leaves something live could lead the next rounds to escape that link.
+    if (next?.live.length === 0 && (best === undefined || isSafer(next, best))) best = next
+  }
   return best
 }
 
