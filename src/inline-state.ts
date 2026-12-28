@@ -6,6 +6,7 @@ import { EVENT_WIDTH } from './events.ts'
 import type { TextNotes } from './text-notes.ts'
 import { NoteRecord } from './note-record.ts'
 import type { FirstMark } from './first-mark.ts'
+import type { EntryList } from './open-entries.ts'
 import type { ScanMark } from './scan-mark.ts'
 import { NO_CHARACTER } from './unicode.ts'
 
@@ -107,6 +108,10 @@ export interface InlineState extends AttributeMemo {
   noteMayClose: boolean
   /** How the first pass stands behind what it read of the part, and whether later ones followed it. */
   firstPass: FirstMark | null
+  /** What is known of the open entries at the last line start, once the content is read in parts. */
+  openEntries: EntryList | null
+  /** Where the tokens of a first pass that went on start, or NONE in another pass. */
+  firstBase: number
   wentOn: boolean
   /** The notes that never close and that parts of the content ended in. */
   endedInNotes: number[]
@@ -221,6 +226,8 @@ function createState(): InlineState {
     hiddenTo: 0,
     noteMayClose: false,
     firstPass: null,
+    openEntries: null,
+    firstBase: NONE,
     wentOn: false,
     endedInNotes: [],
     retriesLeft: 0,

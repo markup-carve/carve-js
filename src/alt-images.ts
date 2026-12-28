@@ -116,7 +116,7 @@ export class AltImages {
   /** The reads past the bound. */
   private hasty = 0
   /** The last comment settled in the part, or -1, and whether the pass read a settled comment of any part. */
-  private settledTo = -1
+  settledTo = -1
   private passedComment = false
   /** The open images that keep a `%%`. */
   private keeping = 0

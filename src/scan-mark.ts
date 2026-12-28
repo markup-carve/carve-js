@@ -16,10 +16,21 @@ class SavedEntries {
     this.length = length
   }
 
+  /** Saves where the open brackets start. */
+  saveStarts({ tokens, brackets, bracketDepth }: InlineState): void {
+    if (bracketDepth > this.entries.length) this.entries = new Int32Array(2 * bracketDepth)
+    const { entries } = this
+    for (let at = 0; at < bracketDepth; at++) entries[at] = tokens[brackets[at]! + TOKEN_START]!
+    this.length = bracketDepth
+  }
+
   get saved(): Int32Array {
     return this.entries.subarray(0, this.length)
   }
 }
+
+// Each save of a mark has a number of its own.
+let saves = 0
 
 export class ScanMark {
   pos = 0
@@ -27,6 +38,7 @@ export class ScanMark {
   first: FirstMark | null = null
   /** The open image openers. */
   openers = 0
+  private number = 0
   private tokenLength = 0
   protected tokenEnd = 0
   private labelComments = 0
@@ -38,7 +50,7 @@ export class ScanMark {
   private valueFailEnd = NONE
   /** The open brackets, as token offsets: plain ones and those of inline extensions. */
   protected readonly brackets = new SavedEntries()
-  private readonly starts: number[] = []
+  private readonly starts = new SavedEntries()
   /** The tokens in front of the mark that an image dropped which formed behind it, from the offset `droppedFrom` on. */
   private dropped: Int32Array | null = null
   private droppedFrom = 0
@@ -54,6 +66,7 @@ export class ScanMark {
 
   save(state: InlineState, pos: number): void {
     this.pos = pos
+    this.number = ++saves
     this.openers = state.images.openers
     this.dropped = null
     this.tokenLength = state.tokenLength
@@ -65,10 +78,9 @@ export class ScanMark {
     this.singleQuoteFailEnd = state.singleQuoteFailEnd
     this.valueFailEnd = state.valueFailEnd
     // Without the dead ones the entries are bounded by the depth cap.
-    dropDeadEntries(state)
+    if (state.depthLength > state.bracketDepth + state.depthLive + state.depthTextNotes) dropDeadEntries(state)
     this.brackets.save(state.brackets, state.bracketDepth)
-    this.starts.length = 0
-    for (const open of this.brackets.saved) this.starts.push(state.tokens[open + TOKEN_START]!)
+    this.starts.saveStarts(state)
     this.depthClass.save(state.depthClass, state.depthLength)
     this.depthToken.save(state.depthToken, state.depthLength)
     this.depthSlash.save(state.depthSlash, state.depthLength)
@@ -92,19 +104,27 @@ export class ScanMark {
   }
 
   restore(state: InlineState): void {
-    if (this.dropped !== null) state.tokens.set(this.dropped, this.droppedFrom)
-    this.dropped = null
-    state.tokenLength = this.tokenLength
+    this.restoreTokens(state)
     state.tokenEnd = this.tokenEnd
-    // Setting a length calls into the engine, also where it stays the same.
-    if (state.labelComments.length !== this.labelComments) state.labelComments.length = this.labelComments
     state.notesOpen = 0
+    state.firstBase = NONE
     this.restoreStacks(state)
     if (this.brackets.length > 0) this.restoreBrackets(state)
   }
 
+  /** Sets back the tokens in front of the mark, but not what became of the open brackets, and returns their length. */
+  restoreTokens(state: InlineState): number {
+    if (this.dropped !== null) state.tokens.set(this.dropped, this.droppedFrom)
+    this.dropped = null
+    state.tokenLength = this.tokenLength
+    // Setting a length calls into the engine, also where it stays the same.
+    if (state.labelComments.length !== this.labelComments) state.labelComments.length = this.labelComments
+    return this.tokenLength
+  }
+
   /** Sets back the stacks and the memos. */
   protected restoreStacks(state: InlineState): void {
+    state.openEntries?.setBack(this.number)
     state.codeRunEnd = this.codeRunEnd
     state.xrefFailEnd = this.xrefFailEnd
     state.doubleQuoteFailEnd = this.doubleQuoteFailEnd
@@ -129,9 +149,11 @@ export class ScanMark {
   /** No bracket here stands in a note. A closer behind the mark may have settled it. */
   private restoreBrackets({ tokens }: InlineState): void {
     const { saved } = this.brackets
-    for (const [at, open] of saved.entries()) {
+    const starts = this.starts.saved
+    for (let at = 0; at < saved.length; at++) {
+      const open = saved[at]!
       tokens[open] = TOKEN_OPEN
-      tokens[open + TOKEN_START] = this.starts[at]!
+      tokens[open + TOKEN_START] = starts[at]!
       tokens[open + TOKEN_B] = NONE
       tokens[open + TOKEN_C] = 0
     }

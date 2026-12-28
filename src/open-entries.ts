@@ -24,22 +24,82 @@ export interface OpenStack {
   readonly belowImages: number
 }
 
-/** The entries of the last line start. The lower ones most often stay for the next one. */
-export class EntryList {
-  private readonly entries: OpenEntry[] = []
-  private count = 0
-  top: OpenEntry | null = null
+const NO_BRACKET = -1
 
-  restart(): void {
-    this.count = 0
-    this.top = null
+/**
+ * The entries of the last line start, by their places on the shadow stack. The lower ones most often stay for the next
+ * one, also where the scan was set back to the same mark in between.
+ */
+export class EntryList {
+  private readonly entries: (OpenEntry | null)[] = []
+  /** Per entry: how many brackets are open up to it, and the number of the first that opens an image, or -1. */
+  private readonly brackets: Int32Array
+  private readonly images: Int32Array
+  /** The mark that the scan was last set back to, and how many entries are the same as there. */
+  private mark = NO_BRACKET
+  private sameAsMark = 0
+  /** The mark that the scan was set back to since the last line start, or the one before. */
+  private lastMark = NO_BRACKET
+  private isSetBack = false
+  /** The lowest entries that changed since the scan was set back, and since the last line start. */
+  private changedSinceMark = 0
+  private changed = 0
+
+  constructor(most: number) {
+    this.brackets = new Int32Array(most)
+    this.images = new Int32Array(most)
   }
 
-  add(role: number, code: number, start: number): void {
-    const known = this.entries[this.count]
-    const same = known !== undefined && known.below === this.top && known.role === role && known.code === code && known.start === start
-    this.top = same ? known : { below: this.top, role, code, start }
-    this.entries[this.count++] = this.top
+  /** The entry at `at` is another one now. */
+  change(at: number): void {
+    if (at < this.changed) this.changed = at
+    if (at < this.changedSinceMark) this.changedSinceMark = at
+  }
+
+  setBack(mark: number): void {
+    this.lastMark = mark
+    this.isSetBack = true
+    this.changedSinceMark = Infinity
+  }
+
+  /** A line starts with `length` entries. Returns how many of them are known. */
+  start(length: number): number {
+    let known = this.changed
+    if (this.isSetBack) known = this.mark === this.lastMark ? Math.min(this.sameAsMark, this.changedSinceMark) : 0
+    known = Math.min(known, length)
+    this.sameAsMark = this.changedSinceMark >= known ? Math.min(this.changedSinceMark, length) : Math.min(this.sameAsMark, known)
+    this.mark = this.lastMark
+    this.isSetBack = false
+    this.changed = Infinity
+    return known
+  }
+
+  /** The entry at `at` left. */
+  skip(at: number): void {
+    this.put(at, this.entries[at - 1] ?? null, 0, NO_BRACKET)
+  }
+
+  add(at: number, role: number, code: number, start: number, isImage: boolean): void {
+    const image = isImage ? this.bracketsBelow(at) : NO_BRACKET
+    this.put(at, { below: this.entries[at - 1] ?? null, role, code, start }, role === BRACKET ? 1 : 0, image)
+  }
+
+  private put(at: number, entry: OpenEntry | null, brackets: number, image: number): void {
+    const before = at > 0 ? this.images[at - 1]! : NO_BRACKET
+    this.entries[at] = entry
+    this.brackets[at] = this.bracketsBelow(at) + brackets
+    this.images[at] = before === NO_BRACKET ? image : before
+  }
+
+  /** How many brackets are open below the entry at `at`. */
+  bracketsBelow(at: number): number {
+    return at > 0 ? this.brackets[at - 1]! : 0
+  }
+
+  /** The stack of `length` entries. */
+  stack(length: number, marks: number): OpenStack {
+    const image = length > 0 ? this.images[length - 1]! : NO_BRACKET
+    return { top: this.entries[length - 1] ?? null, marks, belowImages: image === NO_BRACKET ? Infinity : image }
   }
 }
 

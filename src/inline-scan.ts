@@ -512,7 +512,7 @@ function staysAsRead(state: InlineState): boolean {
   const { textNotes, noteRecord, end } = state
   const firstPass = firstPassOf(state)
   if (textNotes === null || firstPass.pos === end) return true
-  if (!firstPass.openNotes.some((start) => textNotes.has(start))) return true
+  if (!firstPass.hasOpenNote(textNotes)) return true
   return noteRecord.staysOpened(firstPass.pos, firstPass.room, firstPass.above)
 }
 
@@ -629,15 +629,18 @@ function readInParts(state: InlineState, mark: ScanMark, closed: ScanMark | null
   const readsOfPart = careful ? READS_OF_CAREFUL_PART : READS_OF_PART
   let goal = 0
   let ahead = FREE_AHEAD + READS_AHEAD * end
+  // A walk may settle percent signs far behind its part. The reads that took count for the text up to there, once.
+  let counted = mark.pos
   while (mark.pos < end) {
-    const { pos } = mark
     const before = state.charactersRead - images.aside - state.walked
     const to = settlePart(state, mark, goal, careful)
     if ((careful && images.gaveUp) || images.stopped) return false
     mark.save(state, to)
     if (careful && roomLeft(state) === DEPTH_CAP) closed.save(state, to)
+    const reached = images.partsInNotes ? Math.max(counted, mark.pos, images.settledTo) : mark.pos
     endPartAt(state, mark)
-    ahead -= Math.max(0, state.charactersRead - images.aside - state.walked - before - readsOfPart * (mark.pos - pos))
+    ahead -= Math.max(0, state.charactersRead - images.aside - state.walked - before - readsOfPart * (reached - counted))
+    counted = reached
     if (ahead >= 0) continue
     images.stopped = !careful && !images.mayGuess
     if (careful || images.stopped) return false

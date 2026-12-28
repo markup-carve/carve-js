@@ -65,6 +65,8 @@ export class NoteWalk {
   /** Where the first pass does not open the note, it closes only if it does with its caret pairs open, as `hidden` tells. */
   private readonly hidden = new Trail()
   private isHidden = false
+  /** The notes that this pass opened in the note. */
+  private inHidden: number[] = []
   /** How many image openers are open around the note. */
   private around = 0
   /** Where images are open around the note, the line start behind it that the passes read on to, or NONE. */
@@ -87,7 +89,7 @@ export class NoteWalk {
   walk(start: ScanMark): void {
     const { state } = this
     const from = state.charactersRead
-    if (this.mayGoOn(from) && this.enter(start)) this.settle(from)
+    if (this.mayGoOn(from) && this.enter(start)) this.settleSigns(from)
     state.walked += state.charactersRead - from
   }
 
@@ -99,7 +101,7 @@ export class NoteWalk {
       state.walked + read <= FREE_IN_WALK + READS_OF_WALK * state.end
   }
 
-  private settle(from: number): void {
+  private settleSigns(from: number): void {
     const { state } = this
     while (this.mayGoOn(from)) {
       const at = this.firstOutside()
@@ -166,7 +168,7 @@ export class NoteWalk {
     const formed = state.images.takeFormed()
     this.behind = NONE
     if (this.around > 0 && !this.outerStayOpen(close)) return NONE
-    if (!this.readFirst(close)) return NONE
+    if (!this.readFirst(close) || this.inHidden.some((at) => this.opened.has(at))) return NONE
     return state.images.firstOutside(formed, close)
   }
 
@@ -229,14 +231,16 @@ export class NoteWalk {
 
   /**
    * Reads the note with its caret pairs open, as the scan does ahead of a pass for a note that the first one does not
-   * open. Returns whether it closes. A note inside it that the first pass opens reads in another way, so there is none.
+   * open. Returns whether it closes. A note inside it that the first pass opens would read in another way, so the walk
+   * ends where there is one.
    */
   private readHidden(): boolean {
     const { state, note } = this
     this.readAs(new Map(), null)
     this.readOn(this.hidden, this.mark, () => (state.passNotes.get(note) ?? NONE) !== NONE)
     if ((state.passNotes.get(note) ?? NONE) === NONE) return false
-    return ![...state.passNotes.keys()].some((at) => at !== note && this.opened.has(at))
+    this.inHidden = [...state.passNotes.keys()].filter((at) => at !== note)
+    return true
   }
 
   /** Reads on along `trail` until `stops`, with the tokens behind those of `base`, and returns the offset there. */
