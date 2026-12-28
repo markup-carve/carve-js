@@ -62,7 +62,54 @@ function placesInJoined({ cells, places }: RowLayout, read: readonly TableCellNo
   return place === cells.length ? places.map((written) => found.get(written)) : undefined
 }
 
-/** The report of a span. A `^` that stands can join another cell than its own, so its place in the row does not refute it. */
+/** The rows of a tree and those of its source. */
+class RowPlaces {
+  private readonly layouts = new Layouts()
+  private readonly found = new Map<number, (number | undefined)[] | undefined>()
+  /** The row and the place of the cell that each `^` joins in the tree, by the path of the mark. */
+  private owners: Map<string, { row: number, at: number }> | undefined
+
+  constructor(private readonly held: readonly PlacedRow[], private readonly after: readonly PlacedRow[]) {}
+
+  layoutOf(row: number): RowLayout | undefined {
+    const placed = this.held[row]
+    return placed === undefined ? undefined : this.layouts.of(placed)
+  }
+
+  /** The place in its source of each cell of a row whose source joins cells, as `placesInJoined` gives it. */
+  joined(row: number): (number | undefined)[] | undefined {
+    if (this.found.has(row)) return this.found.get(row)
+    const [layout, read] = [this.layoutOf(row), this.after[row]]
+    const places = layout === undefined || read === undefined ? undefined : placesInJoined(layout, read.row.children)
+    this.found.set(row, places)
+    return places
+  }
+
+  /** Whether the `^` at `at` in a row has the place `place` in the source below the cell that it joins in the tree. */
+  isBelowOwn(row: number, at: number, place: number): boolean {
+    this.owners ??= this.ownersOfMarks()
+    const owner = this.owners.get(`${this.held[row]?.path}/children/${at}`)
+    if (owner === undefined) return false
+    const read = this.after[owner.row]?.row.children ?? []
+    const layout = this.layoutOf(owner.row)
+    const places = layout?.cells.length === read.length ? layout.places : this.joined(owner.row)
+    return places?.[owner.at] === place && (read[place]?.rowspan ?? 1) > row - owner.row
+  }
+
+  private ownersOfMarks(): Map<string, { row: number, at: number }> {
+    const owners = new Map<string, { row: number, at: number }>()
+    for (const row of this.held.keys()) {
+      for (const { at, marks } of this.layoutOf(row)?.rowSpans ?? []) {
+        for (const [step, mark] of marks.entries()) {
+          if (mark !== undefined) owners.set(`${this.held[row + 1 + step]?.path}/children/${mark}`, { row, at })
+        }
+      }
+    }
+    return owners
+  }
+}
+
+/** The report of a span. Its place in the row does not refute it, as a cell can stand without its marks. */
 const SPAN_FIELD = /\/(?:colspan|rowspan|span)$/u
 
 const lengthsOf = (spans: RowLayout['rowSpans']): Map<number, number> => new Map(spans.map(({ at, marks }) => [at, marks.length + 1]))
@@ -86,26 +133,28 @@ interface Correction {
 
 /**
  * The reports in a row that name what stands in its source `read`, and those of the cells that another cell took in and
- * that have none in their place. The report of a cell counts for its fields and for the marks of its column span.
+ * that have none in their place. The report of a cell counts for its fields and for the span of its `<` marks.
  */
 function correctionOf(placed: PlacedRow, read: TableRowNode, { whole, inside, fields }: CellReports,
-  layouts: Layouts): Correction | undefined {
-  const layout = layouts.of(placed)
-  const places = layout === undefined ? undefined : placesInJoined(layout, read.children)
+  rows: RowPlaces, row: number): Correction | undefined {
+  const layout = rows.layoutOf(row)
+  const places = rows.joined(row)
   if (layout === undefined || places === undefined) return undefined
   const cells = placed.row.children
   const backOf = (at: number): TableCellNode | undefined => read.children[places[at] ?? -1]
-  const [rows, columns] = [lengthsOf(layout.rowSpans), lengthsOf(layout.columnSpans)]
+  const [rowSpans, columns] = [lengthsOf(layout.rowSpans), lengthsOf(layout.columnSpans)]
   const isStanding = (at: number, isSame: (own: TableCellNode, back: TableCellNode) => boolean): boolean => {
     const [own, back] = [cells[at], backOf(at)]
     if (own === undefined || back === undefined) return false
+    // A `^` that a join moved to another column joins another cell than its own.
+    if (own.span === 'rowspan' && !rows.isBelowOwn(row, at, places[at] ?? -1)) return false
     // C2-W-145: the source holds a count past the limit as the columns that are written for it.
     return isSame(isWideCell(own) ? { ...own, colspan: columns.get(at) ?? 1 } : own, back)
   }
   const moved = [...whole].flatMap(([at, reports]) => isStanding(at, isSameCell) ? reports : [])
   // A lost span has a report of its own. One that the cell gained from a `^` in another column has none.
   const isGrown = (at: number): boolean =>
-    (backOf(at)?.rowspan ?? 1) > (rows.get(at) ?? 1) || (backOf(at)?.colspan ?? 1) > (columns.get(at) ?? 1)
+    (backOf(at)?.rowspan ?? 1) > (rowSpans.get(at) ?? 1) || (backOf(at)?.colspan ?? 1) > (columns.get(at) ?? 1)
   const content = [...inside].flatMap(([at, reports]) => isStanding(at, holdsContent) && !isGrown(at) ? reports : [])
   const same = [...fields].flatMap(([at, reports]) =>
     isStanding(at, isSameCell) ? reports.filter(({ path }) => cells[at]?.span === 'colspan' || !SPAN_FIELD.test(path ?? '')) : [])
@@ -113,7 +162,8 @@ function correctionOf(placed: PlacedRow, read: TableRowNode, { whole, inside, fi
   const unnamed = places.flatMap((place, at) => place === undefined && cells[at]?.span === undefined && !whole.has(at) ? [at] : [])
   const taken = new Set(unnamed.filter((at, index) => index < moved.length || !inside.has(at)))
   const marks = layout.columnSpans.flatMap((span) => taken.has(span.at) ? span.marks : [])
-  const covered = [...taken, ...marks].flatMap((at) => at === undefined ? [] : fields.get(at) ?? [])
+  const covered = [...[...taken].flatMap((at) => fields.get(at) ?? []),
+    ...marks.flatMap((at) => at === undefined ? [] : fields.get(at) ?? []).filter(({ path }) => SPAN_FIELD.test(path ?? ''))]
   return { dropped: [...moved, ...content, ...same, ...covered], added: [...taken].flatMap((at) => cellLoss(placed, at, null)) }
 }
 
@@ -127,13 +177,13 @@ export function withoutStandingCells(document: DocumentNode, read: () => Documen
   if (rows.size === 0) return reports
   const after = rowsOf(read())
   if (after.length !== held.length) return reports
-  const layouts = new Layouts()
+  const places = new RowPlaces(held, after)
   const dropped = new Set<Diagnostic>()
   const added: Diagnostic[] = []
   for (const [at, placed] of held.entries()) {
     const found = rows.get(placed.path)
     const now = after[at]
-    const correction = found === undefined || now === undefined ? undefined : correctionOf(placed, now.row, found, layouts)
+    const correction = found === undefined || now === undefined ? undefined : correctionOf(placed, now.row, found, places, at)
     for (const report of correction?.dropped ?? []) dropped.add(report)
     pushAll(added, correction?.added ?? [])
   }

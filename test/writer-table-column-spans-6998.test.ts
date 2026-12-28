@@ -148,6 +148,34 @@ describe('the reports of the cells behind a joined one', () => {
   })
 })
 
+describe('carve-js#7020: the reports of the marks in a joined row', () => {
+  const caret = (fields: object = {}): Json => ({ type: 'table_cell', header: false, span: 'rowspan', children: [], ...fields })
+  const metadata = { title: [{ type: 'text', value: 'm' }] }
+  const spanning = (value: string, rowspan = 2): Json => words(value, { rowspan })
+  const joined = (row: number): string[] => [`structure ${row}/0/0`, `field ${row}/1`, `structure ${row}/1/0`]
+
+  it('keeps the report of a `^` that moves below another cell', () => {
+    expect(written(3, [...plain('a', 'b'), spanning('c')], [link(), link(), caret()]).losses).toEqual([...joined(1), 'structure 1/2'])
+  })
+
+  it('keeps it in a later row of the span', () => {
+    expect(written(3, [...plain('a', 'b'), spanning('c', 3)], [...plain('d', 'e'), caret()], [link(), link(), caret()]).losses)
+      .toEqual([...joined(2), 'structure 2/2'])
+  })
+
+  it('names no `^` that moves with its own cell', () => {
+    const { losses } = written(4, [link(), link(), words('w'), spanning('c')], [link(), link(), words('v'), caret()])
+    expect(losses.filter((loss) => loss.includes('/3'))).toEqual([])
+    expect(losses).toEqual(expect.arrayContaining(['structure 0/1', 'structure 1/1']))
+  })
+
+  it('keeps the report of the metadata of a `<` behind a joined cell', () => {
+    const row = [link(), words('w', { colspan: 2 }), { ...less(), metadata }, link(), ...plain('x', 'y', 'z')]
+    expect(written(7, row, plain('p', 'q', 'r', 's', 't', 'u', 'v')).losses)
+      .toEqual(['structure 0/0/0', 'structure 0/1', 'field 0/1/0/0/value', 'field 0/2/metadata', 'structure 0/3/0/0'])
+  })
+})
+
 describe('the reports of the column spans of a joined row', () => {
   const tag = (): Json => cell([{ type: 'tag', name: 'a|b' }])
   const below = plain('p', 'q', 'r', 's', 't', 'u', 'v', 'w')
