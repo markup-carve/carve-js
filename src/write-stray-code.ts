@@ -19,6 +19,8 @@ export const FIRST_PRIVATE = 0xe100
 
 interface LossyWrite {
   output: { source: string, diagnostics: readonly Diagnostic[] }
+  /** The parse of the source, where a step before has it. */
+  read?: DocumentNode
 }
 
 type Span = Extract<Node, { type: 'code' | 'raw_inline' | 'literal_inline' | 'math' }>
@@ -206,7 +208,7 @@ interface Strays {
   leaves: ReadonlyMap<Leaf, number | undefined>
 }
 
-const readOf = ({ output: { source } }: LossyWrite): DocumentNode => buildSource(source, true).document
+const readOf = ({ output: { source }, read }: LossyWrite): DocumentNode => read ?? buildSource(source, true).document
 
 /** The spans that the output reads as, in `back`, and the tree does not hold. */
 function straysOf(leaves: ReadonlyMap<string, Leaf>, { output: { source, diagnostics } }: LossyWrite, back: DocumentNode): Strays {
@@ -312,7 +314,7 @@ function writeEscaped<Written extends LossyWrite>(document: DocumentNode, first:
   const clean = (text: string): string => text.replaceAll(slash, '').replaceAll(tick, CODE_MARK).replaceAll(ESCAPE_MARK + ESCAPE_MARK, '')
   const known = new Set(written.output.diagnostics.map(({ path }) => path))
   const joinedIn = (back: DocumentNode): Diagnostic[] => joinedCellLosses(document, () => readOf(written), back, known, clean)
-  return { second: { ...written, output: { ...written.output, source } }, joinedIn }
+  return { second: { ...written, output: { ...written.output, source }, read: undefined }, joinedIn }
 }
 
 /**

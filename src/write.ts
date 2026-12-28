@@ -61,6 +61,7 @@ import { writableTree } from './write-writable.ts'
 import { withFilledBodies } from './write-empty-bodies.ts'
 import { withoutLostTitles } from './write-lost-titles.ts'
 import { type GroupSteps, writeGroupBesideLosses } from './write-without-losses.ts'
+import { withKeptLinks } from './write-lost-links.ts'
 import { type Unwritten, unwrittenFields, withoutUnwritten, withUnhostedLosses } from './write-unhosted-fields.ts'
 /** One entry of a sidecar, as far as the writer reads it (C2-L-009, C2-L-046). */
 export interface LayoutEntry extends WriterFacts {
@@ -532,16 +533,20 @@ function attachAuthoredSource(w: Pick<Writer, 'authored' | 'authoredLines'>,
 const SOURCE_ROUNDS = 8
 const SOURCE_CHARACTERS = 1 << 15
 
-type Written = { output: WriteOutput, stats: WriterStats }
+/** `read` is the parse of the source, where a step has it. */
+type Written = { output: WriteOutput, stats: WriterStats, read?: DocumentNode }
 type WriteArguments = [document: DocumentNode, options: WriteOptions | undefined, path?: WriterPath, check?: boolean, linkKeys?:
   ReadonlySet<string>, original?: string | null, verifiedSourceBytes?: Uint8Array, budget?: LossBudget,
   abbreviations?: ReadonlyMap<string, string>, authoredSource?: AuthoredSource, repairCode?: boolean, repairTables?: boolean]
 
 /** Writes a tree that is known to be valid. A field of a text that source has no place for never reaches the writer. */
 export function writeTreeWithStats(...args: WriteArguments): Written {
-  const [document, ...rest] = args
-  const repairTables = args[11]
-  return withoutStrayCode(document, repairTables !== false, (tree) => writeEscaped(tree, ...rest))
+  const [document, options, path, check = options?.check !== false, ...rest] = args
+  const repairTables = args[11] !== false
+  const write = (tree: DocumentNode, settings: WriteOptions | undefined) =>
+    withoutStrayCode(tree, repairTables, (copy) => writeEscaped(copy, settings, path, check, ...rest))
+  const written = write(document, options)
+  return check && repairTables && written.output.diagnostics.length > 0 ? withKeptLinks(document, options, written, write) : written
 }
 
 function writeEscaped(...args: WriteArguments): Written {

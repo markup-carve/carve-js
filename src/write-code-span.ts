@@ -1,4 +1,5 @@
-import type { CodeNode } from './ast.ts'
+import type { CodeNode, Node } from './ast.ts'
+import { braceBlock } from './write-attributes.ts'
 import { lose, type RepairWriter } from './write-state.ts'
 import { CODE_MARK, CODE_UNIT } from './write-tables.ts'
 /** The lengths of backtick runs already present in a code value. */
@@ -42,4 +43,10 @@ export function codeValue(w: RepairWriter, node: CodeNode): string {
   const value = joinBlankLines(node.value)
   if (value !== node.value) lose(w, node, 'value')
   return value
+}
+
+/** C2-W-112: the code span `nodes[at]` has the code span behind it glued to it, with no attribute block between. */
+export function joinsNextCode(nodes: readonly Node[], at: number): boolean {
+  const node = nodes[at]
+  return node?.type === 'code' && nodes[at + 1]?.type === 'code' && braceBlock(node) === ''
 }
