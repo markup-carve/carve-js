@@ -100,4 +100,23 @@ describe('the columns of a row span', () => {
     const html = render(doc(COLUMNS, group('table_body', rows), group('table_body', [[cell('c')]])))
     expect(lines(html)).toEqual([`<tr>${td('a', 'left', ' rowspan="2"')}</tr>`, '<tr></tr>', `<tr>${td('b', 'left')}</tr>`, `<tr>${td('c', 'left')}</tr>`])
   })
+
+  it('count in the row without a mark of a table that a renderer builds', () => {
+    const mark = { type: 'table_cell', header: false, span: 'colspan', children: [] }
+    const rows = [[cell('wide', { colspan: 2 }), cell('c')], [cell('a', { colspan: 2 }), mark, cell('d')]]
+    const [table] = doc(COLUMNS, group('table_body', rows, { rowHeadColumns: 2 })).children
+    const box = { type: 'block_extension', name: 'test.box', version: '1', children: [], fallback: [] }
+    const document = { type: 'document', astVersion: '3.0', extensions: [{ name: 'test.box', version: '1', required: false, slots: [] }], children: [box] }
+    const html = render(document as unknown as DocumentNode, { renderers: { 'test.box': { version: '1', render: (_, host) => host.blocks([table!]) } } })
+    expect(lines(html)).toEqual(['wide', 'a'].map((value, at) =>
+      `<tr><th colspan="2" scope="row" style="text-align: left;">${value}</th>${td(at === 0 ? 'c' : 'd', 'right')}</tr>`))
+  })
+
+  it('stay apart behind a count of the largest safe integer', () => {
+    const wide = { colspan: Number.MAX_SAFE_INTEGER }
+    const head = [cell('h', wide), cell('i', { valign: 'top' }), cell('j', { valign: 'bottom' })]
+    const html = render(doc([{}], group('table_head', [head]), group('table_body', [[cell('a', wide), cell('b'), cell('c')]])))
+    expect(lines(html)[1]).toBe(`<tr><td colspan="${wide.colspan}">a</td><td style="vertical-align: top;">b</td>`
+      + '<td style="vertical-align: bottom;">c</td></tr>')
+  })
 })

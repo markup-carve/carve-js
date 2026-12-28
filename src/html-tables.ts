@@ -9,7 +9,7 @@ import { attributes, type BlockWriter, type ContentWriter, type Pair, type Rende
 import { captionLine, isTextParagraph, line, paragraphHtml, tag, visibleBlocks, writeBlocks } from './html-block-core.ts'
 import { inlineHtml } from './html-inline.ts'
 import { headMarks } from './resolve-columns.ts'
-import { CountedPlacement, hasMark, type MarkedTableGrid } from './table-grid.ts'
+import { CountedPlacement, type MarkedTableGrid } from './table-grid.ts'
 import { percentageText } from './decimal.ts'
 
 type TableGroup = TableHeadNode | TableBodyNode | TableFootNode
@@ -114,8 +114,6 @@ interface TableLayout {
   rowHeads: number
   /** The column of each cell in a supplied table with span marks, and the index of the next row to write. */
   grid: MarkedTableGrid | undefined
-  /** Whether the counts place the cells of the table. With span marks each cell of a parse starts at its index (C2-B-174). */
-  counted: boolean
   row: number
 }
 
@@ -131,10 +129,10 @@ function* rowHtml(
   if (grid !== undefined) {
     return `<tr${tag(r, row)}>${yield* markedRowHtml(r, cells, grid, layout, inHead, level)}</tr>`
   }
+  const marked = cells.some((cell) => cell.span !== undefined)
   let html = ''
-  let index = 0
   for (const cell of cells) {
-    const column = layout.counted ? placement.place(cell) : index++
+    const column = marked ? placement.placeMarked(cell) : placement.place(cell)
     if (cell.span !== undefined) continue
     const part = cellHtml(r, cell, layout.columns[column], layout.headValign[column], inHead, level, column < layout.rowHeads)
     html += typeof part === 'string' ? part : yield* part
@@ -212,10 +210,7 @@ export function* table(r: Render, node: TableNode, level: number): BlockWriter {
   const caption = node.caption
   if (caption !== undefined) yield* captionLine(r, caption, 'caption', level + 1)
   const grid = r.resolution.tableGrids.get(rendererOrigin(node))
-  const layout: TableLayout = {
-    columns: node.columns, headValign: headMarks(node, 'valign', grid), rowHeads: 0,
-    grid, counted: grid === undefined && !hasMark(node), row: 0,
-  }
+  const layout: TableLayout = { columns: node.columns, headValign: headMarks(node, 'valign', grid), rowHeads: 0, grid, row: 0 }
   writeColumnGroup(r, layout.columns, level + 1)
   yield* writeGroups(r, layout, node.children.filter(isGroup), level + 1)
   line(r, level, '</table>')

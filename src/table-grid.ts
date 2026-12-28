@@ -52,21 +52,29 @@ function markedColumns(cells: readonly GridCell[], at: number): number {
   return marked
 }
 
+/** A count reaches at most this column and each cell behind it takes one slot, so every column stays a safe integer. */
+const LAST_COUNTED_COLUMN = Number.MAX_SAFE_INTEGER - 2 ** 32
+
 /**
- * Places the cells of one group in a table without span marks (C2-A-093), row by row from left to right. The columns
- * are kept as ranges, so the work does not grow with a count.
+ * Places the cells of one group in a table without a grid, row by row from left to right: by their counts in a row
+ * without span marks (C2-A-093). The columns are kept as ranges, so the work does not grow with a count.
  */
 export class CountedPlacement {
   private readonly covered = new CoveredColumns()
   private row = 0
   private column = 0
 
-  /** The column of the next cell of the row. */
+  /** The column of the next cell of a row without span marks. */
   place(cell: GridCell): number {
     const from = this.covered.firstFree(this.column, this.row)
-    this.column = Math.min(from + Math.floor(count(cell.colspan)), Number.MAX_SAFE_INTEGER)
-    const rows = count(cell.rowspan)
-    if (rows > 1) this.covered.cover(from, this.column, this.row + rows - 1)
+    this.column = this.coverBelow(cell, from)
+    return from
+  }
+
+  /** The column of the next cell of a row with span marks, where each cell, a mark included, holds one slot. */
+  placeMarked(cell: GridCell): number {
+    const from = this.column++
+    if (cell.span === undefined) this.coverBelow(cell, from)
     return from
   }
 
@@ -74,6 +82,14 @@ export class CountedPlacement {
   endRow(): void {
     this.row++
     this.column = 0
+  }
+
+  /** Covers the columns of a cell in the rows its count spans. Returns the first column behind them. */
+  private coverBelow(cell: GridCell, from: number): number {
+    const to = from + Math.max(1, Math.min(Math.floor(count(cell.colspan)), LAST_COUNTED_COLUMN - from))
+    const rows = count(cell.rowspan)
+    if (rows > 1) this.covered.cover(from, to, this.row + rows - 1)
+    return to
   }
 }
 
