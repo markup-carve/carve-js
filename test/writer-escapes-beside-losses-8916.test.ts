@@ -473,6 +473,16 @@ describe('a block behind a paragraph that is written as blank lines', () => {
       .toEqual(['>\n>\n> a\n>\n> -\\-b\n>\n>\n', [lost, value, node('/children/0/children/2/children/0')]])
   })
 
+  it('escapes a text that would open a block behind the text with the blank line', () => {
+    const reports = [lost, field('/children/0/children/1/children/0/value')]
+    for (const [value, written] of [['- hi', '\\- hi'], ['# h', '\\# h'], ['1. x', '1\\. x']] as const) {
+      expect(write(documentOf(quote(blank(), paragraph(text('a\n\n'), text(value))))))
+        .toEqual([`>\n>\n> a\n>\n> ${written}\n`, reports])
+    }
+    expect(write(documentOf(quote(blank(), paragraph(text('a\n\n'), text('# h'), { type: 'strong', children: [text('x')] })))))
+      .toEqual(['>\n>\n> a\n>\n> \\# h{*x*}\n', reports])
+  })
+
   it('reports a text whose line feed makes a blank line with the soft break behind it', () => {
     const split = paragraph(text('a\n'), softBreak, text('b'))
     expect(write(documentOf(quote(paragraph(text('')), blank(), split, paragraph(text('k')))))[1])

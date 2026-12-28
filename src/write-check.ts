@@ -751,13 +751,14 @@ function compareInOrder(c: Check, { es, as, split }: AlignedBlocks, absorbed: bo
   for (let at = 0; at < es.length && read < as.length; at++) {
     // A lost block that reads as the last block of the one above is reported once, not with every container it joined.
     const takes = at === es.length - 1 ? absorbed : es.length - at > as.length - read && c.w.lost.has(es[at + 1]!)
+    const e = es[at]!
     const block = as[read++]!
-    const [roots, from] = enterSplit(c, split.get(block), es[at]!) ?? [as, read - 1]
-    if (!compareBlock(c, es[at]!, block, takes)) {
-      if (block.type !== 'paragraph') repairOpenedLine(c, childNodes(es[at]!), es[at]!, block)
-      return resumeLeafLine(c, es[at], roots, from)
+    const [roots, from] = enterSplit(c, split.get(block), e) ?? [as, read - 1]
+    if (!compareBlock(c, e, block, takes)) {
+      if (block.type !== 'paragraph') repairOpenedLine(c, childNodes(e), e, block)
+      return resumeLeafLine(c, e, roots, from)
     }
-    resumeEndedLeaf(c, es[at], roots, from)
+    resumeEndedLeaf(c, e, roots, from)
     // Such lost blocks take no block of the parse, so the blocks behind them meet their own parse (C2-B-137).
     while (takes && es.length - at - 1 > as.length - read && c.w.lost.has(es[at + 1]!)) at++
   }
