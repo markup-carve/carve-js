@@ -77,11 +77,21 @@ function startsWithBlank(nodes: readonly Node[], at: number): boolean {
   return STARTS_WITH_FEED.test(text.value) || (text.value === '' && nodes[at + 2]?.type === 'soft_break')
 }
 
-/** Whether `nodes[at]` makes a blank line with its neighbor: as a text, or as a break with content on both sides. */
+/** Whether only empty texts stand between the break `nodes[at]` and one in front of it. */
+function followsBreak(nodes: readonly Node[], at: number): boolean {
+  let before = at - 1
+  for (let node = nodes[before]; node?.type === 'text' && node.value === ''; node = nodes[before]) before--
+  return isBreak(nodes[before])
+}
+
+/**
+ * Whether `nodes[at]` makes a blank line with its neighbor: as a text, or as a break with content on both sides. The second
+ * of two breaks is a loss of its own.
+ */
 function isBrokenAt(nodes: readonly Node[], at: number): boolean {
   if (nodes[at]?.type === 'text') return startsWithBlank(nodes, at - 1) || endsInBlank(nodes, at + 1)
   const isInner = at > 0 && at < nodes.length - 1
-  return isInner && isBreak(nodes[at]) && (startsWithBlank(nodes, at) || endsInBlank(nodes, at))
+  return isInner && isBreak(nodes[at]) && !followsBreak(nodes, at) && (startsWithBlank(nodes, at) || endsInBlank(nodes, at))
 }
 
 /** Whether `node` ends the line of a line block that holds it. */
