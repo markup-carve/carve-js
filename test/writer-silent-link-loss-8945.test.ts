@@ -67,6 +67,17 @@ describe('C2-W-117: a link beside two code spans that no source keeps apart', ()
     expect(source).toBe('`ab`\\[\\[x][nope][two][![i][ref]][ref]\n\n[ref]: u\n\n[two]: u\n')
   })
 
+  it('does not take a reference with a key of another case for the shortcut reference', () => {
+    const two: Inline = { type: 'link', key: 'two', namespace: 'link', refForm: 'shortcut', href: 'u', children: [text('two')] }
+    const pair = reference('ref', 'u', { type: 'image', key: 'ref', namespace: 'link', refForm: 'full', src: 'u', alt: 'i' })
+    const document = tree(paragraph(...both, text('[[x][TWO]'), two, pair), definition('ref', 'u'), definition('two', 'u'), definition('TWO', 'wrong'))
+    const { source } = writeWithDiagnostics(document)
+    const read = JSON.stringify(parse(source).children[0])
+    expect(read).toContain('"href":"u"')
+    expect(read).toContain('"key":"two"')
+    expect(read).not.toContain('wrong')
+  })
+
   it('keeps a span and an emphasis beside such a link', () => {
     const picture = (key: string): Inline => ({ type: 'image', key, namespace: 'link', refForm: 'full', src: 'u', alt: 'i' })
     const definitions = [definition('ref', 'u'), definition('two', 'u'), note]

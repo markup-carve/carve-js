@@ -12,8 +12,8 @@ import type { ExtensionSource } from './extensions/types.ts'
 import { ByteCursor } from './positions.ts'
 import { isAsciiPunctuation } from './unicode.ts'
 import {
-  attributeKeys, type Construct, constructsOf, CONTEXT, INLINE_TYPES, isReferenceTarget, lettersOf, type Place, pointerOf, referenceKey,
-  Reported, shownOf, verbatimKey,
+  attributeKeys, type Construct, constructsOf, CONTEXT, INLINE_TYPES, isReferenceTarget, lettersOf, type Place,
+  pointerCounts, pointerOf, referenceKey, Reported, shownOf, verbatimKey,
 } from './write-live-constructs.ts'
 import { type Losses, lossesOf, unescaped } from './write-live-losses.ts'
 import { openRanges, textMarks } from './write-live-marks.ts'
@@ -327,9 +327,12 @@ class Expected {
   /** The values of the tree that the write reports. What they read as is part of that report. */
   private readonly lost: string
   private readonly spelling: BlockSpelling
+  private readonly document: DocumentNode
+  private pointerNodes: Map<string, number> | undefined
 
   constructor(document: DocumentNode, { texts, reported }: Losses, spelling: BlockSpelling, read: DocumentNode) {
     this.lost = texts.join('\n')
+    this.document = document
     this.spelling = spelling
     const { sources, order } = this.add(document, reported, read)
     this.order = order
@@ -426,14 +429,11 @@ class Expected {
     return { live, missing }
   }
 
-  /** Whether fewer links or images of `read` than of the tree point at something. */
+  /** Whether fewer nodes of `read` than of the tree point at something, as a link or a footnote reference. */
   lacksPointer(read: DocumentNode): boolean {
-    const found = new Map<string, number>()
-    for (const construct of constructs(read).all) {
-      const pointer = pointerOf(construct)
-      if (pointer !== undefined) found.set(pointer, (found.get(pointer) ?? 0) + 1)
-    }
-    return [...this.pointers].some(([pointer, count]) => (found.get(pointer) ?? 0) < count)
+    const found = pointerCounts(read)
+    this.pointerNodes ??= pointerCounts(this.document)
+    return [...this.pointerNodes].some(([key, count]) => (found.get(key) ?? 0) < count)
   }
 
   /** Whether `construct` is a reference to a definition of the tree. One without a definition is shown as text. */
@@ -754,7 +754,7 @@ function withoutUndefined({ source, live }: Reading, best: Reading, expected: Ex
   let fullest = best
   for (const mark of marksFor(live)) {
     const next = escapedReading(source, inactive, expected, mark)
-    // One that lacks a link can have escaped it.
+    // One that lacks a link can have escaped it, or read a text as another one.
     if (next?.live.length === 0 && next.missing < fullest.missing && !expected.lacksPointer(next.read)) fullest = next
   }
   return fullest

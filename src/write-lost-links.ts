@@ -1,7 +1,6 @@
 // C2-W-117: beside another loss the writer can leave a link as text without a report. The nodes that point at something are
 // compared with those of the parse of the source, and each lost one that no report covers gets its own.
 import { type DocumentNode, forEachSlot, isBreak, isQualifiedExtension, type Node, nodeAt, SOURCE_ORDER } from './ast.ts'
-import { foldLabel } from './ast-attributes.ts'
 import { pushAll } from './arrays.ts'
 import { type Diagnostic, inDocumentOrder, placeAt, placeOf, walkPlaces } from './diagnostics.ts'
 import { buildSource } from './ast-blocks.ts'
@@ -9,7 +8,7 @@ import { holdsBlankLine } from './write-check-placed.ts'
 import { combineStats } from './write-code-line-feed.ts'
 import { withJoinedCode, writesSlotOf } from './write-code-runs.ts'
 import { CODE_LIKE } from './write-tables.ts'
-import { CONTEXT, lettersOf, shownOf } from './write-live-constructs.ts'
+import { CONTEXT, lettersOf, pointerKey, shownOf } from './write-live-constructs.ts'
 import { lossOf } from './write-state.ts'
 import type { WriteOptions, WriteOutput, WriterStats } from './write.ts'
 
@@ -40,15 +39,6 @@ interface Pointers {
 function hasNoSpelling(node: Node): boolean {
   if ((node.type !== 'link' && node.type !== 'image') || node.key !== undefined) return false
   return /[ \t\r\n]/u.test((node.type === 'link' ? node.href : node.src) ?? '')
-}
-
-/** What `node` points at, by its type. */
-function keyOf(node: Node): string | undefined {
-  if (node.type === 'autolink') return `autolink ${node.href}`
-  if (node.type === 'footnote_ref' || node.type === 'link_reference_definition') return `${node.type} ${foldLabel(node.key)}`
-  if (node.type !== 'link' && node.type !== 'image') return undefined
-  if (node.key !== undefined) return `${node.type} to ${foldLabel(node.key)}`
-  return `${node.type} ${(node.type === 'link' ? node.href : node.src) ?? ''}`
 }
 
 /** What the pointers of a tree show, in one string, so that the text of a nested one is a part of it. */
@@ -99,7 +89,7 @@ function pointersOf(root: DocumentNode, isPlaced: boolean): Pointers {
     }, SOURCE_ORDER, root.extensions)
   }
   const visit = (node: Node): void => {
-    const key = keyOf(node)
+    const key = pointerKey(node)
     if (key !== undefined) depth++
     const [start, from, sources] = [letters.length, shown.length, shown.sources]
     if (isPlaced) letters += lettersOf(shownOf(node))
