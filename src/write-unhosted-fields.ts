@@ -24,8 +24,8 @@ type Unhosted = TextNode | NonBreakingSpaceNode
 /** The nodes that `isEmptyBody`, `isEmptyNote` and `blankLeads` look at. */
 const BODIES: ReadonlySet<Node['type']> = new Set(['list_item', 'definition_description', 'definition_term', 'footnote'])
 
-function isBlankBody(node: Node): boolean {
-  return isEmptyBody(node) || isEmptyNote(node) || blankLeads(node).length > 0
+function isBlankBody(node: Node, crs: boolean): boolean {
+  return isEmptyBody(node, crs) || isEmptyNote(node, crs) || blankLeads(node, crs).length > 0
 }
 
 type Claimed = BlockExtensionNode | InlineExtensionNode
@@ -70,8 +70,8 @@ function isLoss(node: Unhosted | Claimed, field: typeof FIELDS[number]): boolean
   return field === 'data' ? ownData(node).length > 0 : node[field] !== undefined
 }
 
-/** Reads the tree once for both kinds of fields. */
-export function unwrittenFields(root: Node, declarations: readonly ExtensionDeclaration[] = []): Unwritten {
+/** Reads the tree once for both kinds of fields. `crs`: whether a line of one CR is blank. */
+export function unwrittenFields(root: Node, declarations: readonly ExtensionDeclaration[] = [], crs = false): Unwritten {
   const found: Unwritten = { ids: false, fields: false, places: false, lineBlockComments: false, blankBodies: false }
   let lineBlock = false
   let lineComment = false
@@ -85,7 +85,7 @@ export function unwrittenFields(root: Node, declarations: readonly ExtensionDecl
       if (holdsUnhostedField(node)) found.fields = true
       if (hasInlineSource(node)) found.places = true
       if (node.source !== undefined) found.blankBodies = true
-    } else if (BODIES.has(node.type)) found.blankBodies ||= isBlankBody(node)
+    } else if (BODIES.has(node.type)) found.blankBodies ||= isBlankBody(node, crs)
     if (givesWay(node)) found.places = true
     lineBlock ||= node.type === 'line_block'
     lineComment ||= isLineComment(node)
