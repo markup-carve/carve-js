@@ -107,28 +107,34 @@ function countTypes(nodes: readonly Node[]): Map<string, number> {
   return counts
 }
 
+const valueOf = (node: Node): string => node.type === 'text' ? node.value : ''
+
 /** Whether `next` gives more texts than `known`, loses none that it gave and has no more nodes that `blocks` do not have. */
 function isCloser(blocks: readonly Node[], known: ChangedTexts, next: ChangedTexts): boolean {
-  if (next.texts.size >= known.texts.size || [...next.texts].some((text) => !known.texts.has(text))) return false
+  // Of two equal texts either one can align, so their values count.
+  const values = new Set([...known.texts].map(valueOf))
+  if (next.texts.size >= known.texts.size || [...next.texts].some((text) => !values.has(valueOf(text)))) return false
   const counts = countTypes(blocks)
   return distance(next.parsed.children, counts) <= distance(known.parsed.children, counts)
 }
 
 const spansIn = (nodes: readonly Node[]): number => writtenNodes(nodes).filter(({ type }) => CODE_LIKE.has(type)).length
 
-/** A text of attribute blocks alone, which `write-live-text.ts` escapes. */
-const ATTRIBUTES_ONLY = /^(?:\{[^{}]*\})+$/u
+/** A text of attribute blocks alone, or of nested brackets, which `write-live-text.ts` escapes. */
+const LIVE_TEXT = /^(?:\{[^{}]*\})+$|\[[^[\]]*\[/u
 
-/** The line blocks with a changed text and no report. One whose backticks form a span is left to `write-stray-code.ts`. */
+/**
+ * The line blocks with a changed text and no report. A later step escapes the constructs of a live text and of one whose
+ * backticks form a span, and reports a line, but none of them escapes smart punctuation.
+ */
 function changedLeaves(w: Writer, blocks: readonly Node[], { texts, smart, parsed }: ChangedTexts): Node[] {
   const isStray = spansIn(parsed.children) > spansIn(blocks)
   return writtenNodes(blocks).filter((node) => {
     if (!LEAVES.has(node.type) || isLostWhole(w, node)) return false
     const below = writtenNodes(childNodes(node)).filter((each) => each.type === 'text')
-    // The other changes in a line block have a report of their own later.
-    const changed = node.type === 'line' ? smart : texts
-    return below.some((each) => changed.has(each) && !ATTRIBUTES_ONLY.test(each.value)) &&
-      !(isStray && below.some(({ value }) => value.includes(CODE_MARK)))
+    if (below.some((each) => smart.has(each))) return true
+    if (node.type === 'line' || (isStray && below.some(({ value }) => value.includes(CODE_MARK)))) return false
+    return below.some((each) => texts.has(each) && !LIVE_TEXT.test(each.value))
   })
 }
 
