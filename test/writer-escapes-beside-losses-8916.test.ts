@@ -455,4 +455,23 @@ describe('a block behind a paragraph that is written as blank lines', () => {
     expect(write(documentOf(paragraph(text('p\n\n'), { type: 'code', value: '' })))[1])
       .toEqual([node('/children/0'), field('/children/0/children/0/value')])
   })
+
+  it('keeps the escapes of the content behind a text that holds the blank line', () => {
+    const value = field('/children/0/children/1/children/0/value')
+    const div = (...children: Block[]): Block => ({ type: 'div', children })
+    expect(write(documentOf(div(paragraph(), paragraph(text('a\n\n'), text('--'))))))
+      .toEqual([':::\na\n\n-\\-\n:::\n', [node('/children/0/children/0'), value]])
+    expect(write(documentOf(div(blank(), paragraph(text('a\n\nb'), { type: 'link', href: 'u', children: [text('w...')] })))))
+      .toEqual([':::\n\n\na\n\nb[w\\...](u)\n:::\n', [lost, value]])
+  })
+
+  it('reports a paragraph of blank lines in a list below other losses', () => {
+    const item = (...children: Block[]): Extract<Block, { type: 'list' }>['children'][number] => ({ type: 'list_item', children })
+    const list: Block = { type: 'list', marker: { kind: 'bullet', char: '-' }, spacing: 'loose',
+      children: [item(paragraph(text('k'), softBreak), paragraph(text(''))), item(paragraph(text('b')))] }
+    const [source, reports] = write(documentOf(quote({ type: 'div', children: [blank()] }, paragraph(text('\r')), paragraph(text('w')), list)))
+    expect(source).toContain('> w\n>\n> - k\n>\n> - b\n')
+    expect(reports).toEqual([node('/children/0/children/0/children/0/children/0'), field('/children/0/children/1/children/0/value'),
+      node('/children/0/children/3/children/0/children/0/children/1'), node('/children/0/children/3/children/0/children/1')])
+  })
 })

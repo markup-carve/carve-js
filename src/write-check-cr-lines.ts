@@ -109,6 +109,12 @@ function withoutSplitParts(es: readonly Node[], as: readonly Node[], write: Writ
   return { es, as: read.concat(as.slice(from)), split }
 }
 
+/** Whether a text in front of other content of `node` holds a line feed, so that a blank line there is reported at `node`. */
+function holdsInnerLine(node: Node): boolean {
+  return isInlineParent(node) && node.children.some((child, at) =>
+    child.type === 'text' && at + 1 < node.children.length && child.value.includes('\n'))
+}
+
 /**
  * `es` without the paragraphs of blank lines, which take no block of the parse `as`, and `as` with one block for each
  * paragraph that a blank line splits, so that the blocks below both meet their own.
@@ -118,7 +124,7 @@ export function withoutBlankParagraphs(c: Check, es: readonly Node[], as: readon
   const whole: AlignedBlocks = { es, as, split: new Map() }
   if (kept.length === es.length) return whole
   const aligned = withoutSplitParts(kept, as, write)
-  if (es.length <= as.length && aligned.split.size === 0) return whole
+  if (aligned.split.size === 0 ? es.length <= as.length : kept.some(holdsInnerLine)) return whole
   for (const node of es) {
     if (isBlankCrParagraph(node)) loseBlankCrLines(c, node)
     else if (isEmptyParagraph(node)) loseEmptyParagraph(c, node)
