@@ -3,7 +3,7 @@
 // blank too: the line ending takes that CR (C2-W-016). It is off where the writer writes back the parse of a source.
 import {
   type Block, type DefinitionDescriptionNode, type DefinitionTermNode, type Inline, isQualifiedExtension, type ListItemNode, type Node,
-  type TextNode,
+  type ParagraphNode, type TextNode,
 } from './ast.ts'
 import { omittedPair } from './write-pairs.ts'
 
@@ -34,6 +34,7 @@ function readText(value: string, line: Line, crs: boolean): { line: Line, opened
 function lineBehind(node: Node, line: Line, crs: boolean): Line {
   if (node.type === 'text') return readText(node.value, line, crs).line
   if (node.type === 'soft_break') return 'blank'
+  if (node.type === 'ruby' && node.pairs.length === 0) return crs ? line : 'content'
   const held = inner(node)
   if (held !== null) return lineBehindAll(held.nodes, line, crs)
   return node.type !== 'inline_extension' && omittedPair(node) ? line : 'content'
@@ -50,6 +51,25 @@ function lineBehindAll(nodes: readonly Node[], line: Line, crs: boolean): Line {
 /** Whether the inline `nodes` leave each of their lines empty. */
 function isBlank(nodes: readonly Node[], crs: boolean): boolean {
   return lineBehindAll(nodes, 'blank', crs) !== 'content'
+}
+
+/** The first line of the inline `nodes`, or 'broken' where a line break ends it without content. */
+function firstLine(nodes: readonly Node[], line: Line): Line | 'broken' {
+  for (const node of nodes) {
+    if (node.type === 'soft_break') return 'broken'
+    const end = node.type === 'text' ? node.value.indexOf('\n') : -1
+    if (node.type === 'text' && end >= 0) return readText(node.value.slice(0, end), line, true).line === 'content' ? 'content' : 'broken'
+    const held = inner(node)
+    const behind = held === null ? lineBehind(node, line, true) : firstLine(held.nodes, line)
+    if (behind === 'content' || behind === 'broken') return behind
+    line = behind
+  }
+  return line
+}
+
+/** Whether the paragraph `node` starts with an empty line, in front of which its attribute line reads as text. */
+export function startsEmpty(node: ParagraphNode): boolean {
+  return firstLine(node.children, 'blank') !== 'content'
 }
 
 /** Whether a line of one CR is blank in a plain paragraph, in one with an attribute line, and behind the marker of a heading. */

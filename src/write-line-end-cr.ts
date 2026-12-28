@@ -1,6 +1,8 @@
 // C2-W-016: a CR at the end of a written line is read as part of the line ending, so no spelling keeps it.
 import { pushAll, pushReversed } from './arrays.ts'
 import { captionOf, childNodes, type CommentNode, type HeadingNode, type Node, type ParagraphNode, type TextNode } from './ast.ts'
+import { braceBlock } from './write-attributes.ts'
+import { startsEmpty } from './write-blank-content.ts'
 import { lose, type RepairWriter, type Writer } from './write-state.ts'
 import { countCrEnds } from './write-trim.ts'
 
@@ -148,4 +150,28 @@ export function loseLineEndCrs(w: RepairWriter & Pick<Writer, 'lines'>, group: r
   const structures = w.losses.nodes.slice(from).filter((_, at) => w.losses.entries[from + at]?.code === 'structure-unspellable')
   if (structures.some((node) => node === null || node.type === 'document')) return
   for (const node of lineEndCrs(group, new Set(structures as Node[]))) lose(w, node, 'value')
+}
+
+/** The blocks that are written in the place of the lost `node`, which has no spelling of its own. */
+function writtenInPlace(node: Node): readonly Node[] {
+  if (node.type === 'block_extension') return node.fallback
+  return node.type === 'section' ? node.children : []
+}
+
+/**
+ * C2-W-117: reports the attributes of each paragraph below a lost section or extension that starts with an empty line: its attribute
+ * line reads as text there. The comparison does not reach below such a block. The losses of the written group start at `from`.
+ */
+export function loseUncomparedLines(w: RepairWriter, from: number): void {
+  const pending: Node[] = w.losses.nodes.slice(from).flatMap((node, at) =>
+    node !== null && w.losses.entries[from + at]?.code === 'structure-unspellable' ? writtenInPlace(node) : [])
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    // A nested section is lost itself, so it is one of the blocks above.
+    if (writesSource(node) || node.type === 'table' || node.type === 'section') continue
+    if (node.type !== 'paragraph') pushAll(pending, childNodes(node))
+    else if (braceBlock(node) !== '' && startsEmpty(node)) {
+      if (node.attrs !== undefined) lose(w, node, 'attrs')
+      if (node.lang !== undefined) lose(w, node, 'lang')
+    }
+  }
 }

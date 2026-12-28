@@ -1,0 +1,96 @@
+// C2-W-057, C2-W-117: a ruby without pairs writes nothing, so beside a lone CR it leaves a body empty (carve#8959, #7033).
+import { describe, expect, it } from 'vitest'
+import type { Block, DocumentNode, Inline, ListItemNode } from '../src/ast.ts'
+import { parse, writeWithDiagnostics } from '../src/index.ts'
+
+type Top = DocumentNode['children'][number]
+
+const text = (value: string): Inline => ({ type: 'text', value })
+const soft: Inline = { type: 'soft_break' }
+const cr = text('\r')
+const ruby: Inline = { type: 'ruby', pairs: [] }
+const paragraph = (...children: Inline[]): Block => ({ type: 'paragraph', children })
+const named = (...children: Inline[]): Block => ({ type: 'paragraph', attrs: { id: 'x' }, children })
+const section = (...children: Block[]): Block => ({ type: 'section', children })
+const item = (...children: Block[]): ListItemNode => ({ type: 'list_item', children })
+const list = (...children: ListItemNode[]): Block =>
+  ({ type: 'list', marker: { kind: 'bullet', char: '-' }, spacing: 'tight', children })
+const note = (...children: Block[]): Top => ({ type: 'footnote', namespace: 'footnote', key: 'n', children })
+const a = paragraph(text('a'))
+
+/** The source, and the code and path of each loss without `children`. */
+function write(...children: Top[]): [string, string[]] {
+  const { source, diagnostics } = writeWithDiagnostics({ type: 'document', astVersion: '3.0', children })
+  return [source, diagnostics.map(({ code, path }) => `${code.split('-')[0]} ${path!.replaceAll('/children', '')}`)]
+}
+
+const lost = (...paths: string[]): string[] => paths.map((path) => `structure ${path}`)
+const KEPT = '[^n]: {#x}\n  \r\n'
+
+describe('a ruby without pairs', () => {
+  it('leaves an item empty, alone and on either side of a CR', () => {
+    expect(write(list(item(paragraph(ruby, cr)), item(a)))).toEqual(['- %%\n- a\n', lost('/0/0', '/0/0/0/0', '/0/0/0/1')])
+    expect(write(list(item(paragraph(cr, ruby)), item(a)))).toEqual(['- %%\n- a\n', lost('/0/0', '/0/0/0/0', '/0/0/0/1')])
+    expect(write(list(item(paragraph(ruby)), item(a)))).toEqual(['- %%\n- a\n', lost('/0/0', '/0/0/0/0')])
+  })
+
+  it('leaves a term and a description empty', () => {
+    expect(write({ type: 'definition_list', children: [{ type: 'definition_term', children: [ruby, cr] },
+      { type: 'definition_description', children: [paragraph(ruby, cr)] }] })[0]).toBe(':: %%\n: %%\n')
+  })
+
+  it('is left out with its line in front of other content', () => {
+    expect(write(note(paragraph(ruby, cr), a))).toEqual(['[^n]: a\n', lost('/0/0', '/0/0/0', '/0/0/1')])
+    expect(write(note(paragraph(ruby), a))).toEqual(['[^n]: a\n', lost('/0/0', '/0/0/0')])
+    expect(write(list(item(paragraph(ruby, soft, text('b'))), item(a)))).toEqual(['- b\n- a\n', lost('/0/0/0/0', '/0/0/0/1')])
+  })
+
+  it('counts as nothing in small caps too', () => {
+    expect(write(list(item(paragraph({ type: 'small_caps', children: [ruby] }, cr)), item(a)))[0]).toBe('- %%\n- a\n')
+  })
+
+  it('takes the footnote that holds nothing else, which is reported', () => {
+    expect(write(note(paragraph(ruby, cr)))).toEqual(['[^n]: \r\n', ['structure /0', 'structure /0/0/0', 'field /0/0/1/value']])
+    expect(write(note(paragraph(ruby)))).toEqual(['[^n]:\n', lost('/0', '/0/0/0')])
+  })
+
+  it('stays in front of a CR that content follows', () => {
+    expect(write(list(item(paragraph(ruby, text('\rb'))), item(a)))).toEqual(['- \rb\n- a\n', lost('/0/0/0/0')])
+  })
+})
+
+describe('an attribute line in front of a CR', () => {
+  it('keeps the footnote beside a paragraph of an empty ruby', () => {
+    const fields = (path: string): string[] => [`field ${path}/attrs`, `field ${path}/0/value`]
+    expect(write(note(named(cr), paragraph(ruby)))).toEqual([KEPT, [...fields('/0/0'), ...lost('/0/1/0')]])
+    expect(write(note(paragraph(ruby), named(cr)))).toEqual([KEPT, [...lost('/0/0', '/0/0/0'), ...fields('/0/1')]])
+    expect(write(note(named(ruby, cr)))).toEqual([KEPT, ['field /0/0/attrs', 'structure /0/0/0', 'field /0/0/1/value']])
+    expect(parse(KEPT).children).toMatchObject([{ type: 'footnote' }])
+  })
+
+  it('keeps the footnote in front of a ruby alone, which is not reported', () => {
+    expect(write(note(named(ruby)))).toEqual(['[^n]: {#x}\n', ['field /0/0/attrs', 'structure /0/0/0']])
+    expect(parse('[^n]: {#x}\n').children).toMatchObject([{ type: 'footnote' }])
+  })
+
+  it('is reported in a section', () => {
+    const below = (path: string): string[] => [`structure ${path}`, `field ${path}/0/attrs`, `field ${path}/0/0/value`]
+    expect(write(note(section(named(cr))))).toEqual([KEPT, below('/0/0')])
+    expect(write(note(section(named(cr), paragraph(ruby))))).toEqual([KEPT, [...below('/0/0'), 'structure /0/0/1/0']])
+    expect(write(section(named(cr)))).toEqual(['{#x}\n\r\n', below('/0')])
+    expect(write({ type: 'block_quote', children: [section(named(cr))] })).toEqual(['> {#x}\n> \r\n', below('/0/0')])
+    expect(write(section(named(ruby)))).toEqual(['{#x}\n', ['structure /0', 'field /0/0/attrs', 'structure /0/0/0']])
+  })
+
+  it('is reported with its language, and in a section of a section', () => {
+    const both = { ...named(cr), lang: 'de' } as Block
+    expect(write(note(section(section(both))))).toEqual(['[^n]: {#x :de}\n  \r\n',
+      ['structure /0/0', 'structure /0/0/0', 'field /0/0/0/0/attrs', 'field /0/0/0/0/lang', 'field /0/0/0/0/0/value']])
+  })
+
+  it('is no loss in a section where content follows on its first line', () => {
+    expect(write(section(named(text('b'))))).toEqual(['{#x}\nb\n', lost('/0')])
+    expect(write(section(named(text('\rb'))))).toEqual(['{#x}\n\rb\n', lost('/0')])
+    expect(write(section(named(ruby, text('b'))))).toEqual(['{#x}\nb\n', lost('/0', '/0/0/0')])
+  })
+})
