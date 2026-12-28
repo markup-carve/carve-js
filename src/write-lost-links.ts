@@ -1,6 +1,8 @@
 // C2-W-117: beside another loss the writer can leave a link as text without a report. The nodes that point at something are
 // compared with those of the parse of the source, and each lost one that no report covers gets its own.
-import { type DocumentNode, forEachSlot, isBreak, isInlineParent, isQualifiedExtension, type Node, nodeAt, SOURCE_ORDER } from './ast.ts'
+import {
+  type DocumentNode, forEachSlot, isBlockParent, isBreak, isInlineParent, isQualifiedExtension, type Node, nodeAt, SOURCE_ORDER,
+} from './ast.ts'
 import { foldLabel } from './ast-attributes.ts'
 import { type Diagnostic, inDocumentOrder, placeAt, placeOf, walkPlaces } from './diagnostics.ts'
 import { buildSource } from './ast-blocks.ts'
@@ -182,7 +184,7 @@ interface Written {
 
 interface Covered {
   reported: ReadonlySet<string>
-  /** The nodes that are lost, and those of them that are lost with what they hold. The inline content of a lost node is still written. */
+  /** The nodes that are lost, and those of them that are lost with what they hold. The content of most lost nodes is still written. */
   lost: ReadonlySet<string>
   whole: ReadonlySet<string>
   /** The nodes above a report, and those of them above that of a verbatim value. */
@@ -213,7 +215,7 @@ function coveredPaths(document: DocumentNode, diagnostics: readonly Diagnostic[]
     addAbove(path, above)
     const node = code === 'structure-unspellable' ? nodeAt(document, path) : null
     if (node !== null) lost.add(path)
-    if (node !== null && !isInlineParent(node)) whole.add(path)
+    if (node !== null && !isInlineParent(node) && !isBlockParent(node)) whole.add(path)
     if (node !== null && CODE_LIKE.has(node.type) && holdsBlankLine(node)) addAbove(path, around)
   }
   return { reported, lost, whole, above, around }

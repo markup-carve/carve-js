@@ -169,6 +169,12 @@ describe('C2-W-117: the reports beside that of a lost link', () => {
       .toEqual(lost('/children/0/children/0', '/children/0/children/0/children/1', '/children/0/children/2'))
   })
 
+  it('names a lost link in a lost figure group', () => {
+    const inner: Block = { type: 'figure_group', children: [paragraph(link('u v', text('x')), text('m'), link('u', text('ok')))] }
+    expect(write(tree({ type: 'figure_group', children: [inner] }))[1])
+      .toEqual(lost('/children/0/children/0', '/children/0/children/0/children/0/children/0'))
+  })
+
   it('names no field of a lost link, and those of the nodes in it', () => {
     const attrs = { keyValues: [['k', 'a\nb'] as [string, string]] }
     const node: Inline = { type: 'link', href: 'u v', attrs, children: [{ type: 'code', value: 'c', attrs }] }
