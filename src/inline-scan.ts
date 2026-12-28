@@ -101,8 +101,9 @@ function recordsBrackets({ images, closedNotes }: InlineState): boolean {
   return images.partsInNotes && closedNotes === null
 }
 
-function finishOpened(state: InlineState): void {
-  if (recordsBrackets(state)) state.noteRecord.finishOpened(state.text)
+/** A pass ended at `pos`. */
+function finishOpened(state: InlineState, pos: number): void {
+  if (pos === state.end && recordsBrackets(state)) state.noteRecord.finishOpened(state.text)
 }
 
 /** Sets the state back to `mark`, or for a first pass that goes on, to where it stood. */
@@ -228,7 +229,7 @@ function scanFrom(state: InlineState, start: number, goal: number, mostNotes: nu
     }
   }
   state.charactersRead += pos - start
-  if (pos === end) finishOpened(state)
+  finishOpened(state, pos)
   return pos
 }
 
