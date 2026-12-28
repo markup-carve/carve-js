@@ -1,7 +1,8 @@
 // C2-W-016: a CR at the end of a written line is read as part of the line ending, so no spelling keeps it.
 import { pushAll, pushReversed } from './arrays.ts'
 import { captionOf, childNodes, type CommentNode, type HeadingNode, type Node, type ParagraphNode, type TextNode } from './ast.ts'
-import { lose, type RepairWriter, type Writer } from './write-state.ts'
+import { edgeBreaks, hasAttributeLine, losesAttributeLine } from './write-blank-content.ts'
+import { isLostWhole, lose, type RepairWriter, type Writer } from './write-state.ts'
 import { countCrEnds } from './write-trim.ts'
 
 // C2-N-081, C2-X-023: these write their source instead of their children.
@@ -133,7 +134,7 @@ function readBlocks(nodes: readonly Node[]): readonly Node[] {
   return changed ? read : nodes
 }
 
-/** The blocks of the written `group` as they read back once `loseLineEndCrs` reports the CR of each line end. */
+/** The blocks of the written `group` as they read back once `loseLineEnds` reports the CR of each line end. */
 export function withoutLineEndCrs(w: Pick<Writer, 'lines'>, group: readonly Node[], crEnds = hasLineEndCrs(w)): readonly Node[] {
   return crEnds ? readBlocks(group) : group
 }
@@ -142,10 +143,72 @@ export function hasLineEndCrs(w: Pick<Writer, 'lines'>): boolean {
   return countCrEnds(w.lines) > 0
 }
 
-/** C2-W-117: reports each CR at a line end of the written `group`, whose losses start at `from`, whatever its block reads as. */
-export function loseLineEndCrs(w: RepairWriter & Pick<Writer, 'lines'>, group: readonly Node[], from: number): void {
+/**
+ * C2-W-117: reports what the line ends of the written `group` take, whose losses start at `from`: each CR, and beside any loss the
+ * attribute lines in front of an empty line and the breaks at the edges of a paragraph.
+ */
+export function loseLineEnds(w: RepairWriter & Pick<Writer, 'lines'>, group: readonly Node[], from: number): void {
+  loseLineEndCrs(w, group, from)
+  if (w.losses.entries.length > from) loseEdges(w, group)
+}
+
+/** Reports each CR at a line end of `group`, whatever its block reads as. */
+function loseLineEndCrs(w: RepairWriter & Pick<Writer, 'lines'>, group: readonly Node[], from: number): void {
   if (countCrEnds(w.lines) === 0) return
   const structures = w.losses.nodes.slice(from).filter((_, at) => w.losses.entries[from + at]?.code === 'structure-unspellable')
   if (structures.some((node) => node === null || node.type === 'document')) return
   for (const node of lineEndCrs(group, new Set(structures as Node[]))) lose(w, node, 'value')
+}
+
+/** The blocks written in the place of `node`, which is lost, or null where it is written itself. */
+function writtenInPlace(w: RepairWriter, node: Node): readonly Node[] | null {
+  if (node.type === 'section') return node.children
+  return node.type === 'block_extension' && isLostWhole(w, node) ? node.fallback : null
+}
+
+function loseAttributes(w: RepairWriter, node: ParagraphNode): void {
+  if (node.attrs !== undefined) lose(w, node, 'attrs')
+  if (node.lang !== undefined) lose(w, node, 'lang')
+}
+
+/** Whether the paragraph `node` of one text, so without a soft break, has its attributes reported. */
+function isReported(w: RepairWriter, node: ParagraphNode): boolean {
+  return node.children.length === 1 && node.children[0]!.type === 'text' && (node.attrs === undefined || w.lost.holds(node, 'attrs')) &&
+    (node.lang === undefined || w.lost.holds(node, 'lang'))
+}
+
+/** Reports the soft breaks in the blank lines that start and end the paragraph `node`. */
+function loseEdgeBreaks(w: RepairWriter, node: ParagraphNode): void {
+  if (isLostWhole(w, node)) return
+  for (const child of edgeBreaks(node.children)) lose(w, child, null)
+}
+
+function loseEdgesOf(w: RepairWriter, node: ParagraphNode, inLost: boolean): void {
+  if (isReported(w, node)) return
+  const inFront = hasAttributeLine(node) && losesAttributeLine(node, inLost)
+  if (inFront) loseAttributes(w, node)
+  if (inLost || inFront) loseEdgeBreaks(w, node)
+}
+
+/**
+ * Reports the attributes of each paragraph of `group` that starts with an empty line, in front of which its attribute line reads as
+ * text, with the breaks around it, and those breaks below a lost block. The comparison does not reach them there, nor the
+ * attributes beside one.
+ */
+function loseEdges(w: RepairWriter, group: readonly Node[]): void {
+  const pending = [...group]
+  // The nodes from here on stand below a lost block. They are read first, so the rest of `pending` is not below one.
+  let lostFrom = Infinity
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    const inLost = pending.length >= lostFrom
+    if (!inLost) lostFrom = Infinity
+    if (node.type === 'paragraph') {
+      loseEdgesOf(w, node, inLost)
+      continue
+    }
+    const inPlace = writtenInPlace(w, node)
+    if (node.type === 'table' || (inPlace === null && writesSource(node))) continue
+    if (!inLost && inPlace !== null) lostFrom = pending.length
+    pushAll(pending, inPlace ?? childNodes(node))
+  }
 }

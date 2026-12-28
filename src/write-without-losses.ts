@@ -73,7 +73,8 @@ function emptyLosses(w: Writer, parent: Node, block: Node): Node[] {
   if (!LEAVES.has(block.type) || !children.every(isEmptyText)) return []
   const lost = [block, ...children].filter((node) => isLostWhole(w, node))
   // No source holds such a paragraph. The loss of a field above it hides that, and that of the whole parent stands for it.
-  const isHidden = lost.length === 0 && !isLostWhole(w, parent) && block.type === 'paragraph' && block.attrs === undefined
+  const isHidden = lost.length === 0 && !isLostWhole(w, parent) && block.type === 'paragraph' && block.attrs === undefined &&
+    block.lang === undefined
   return isHidden ? [block] : lost
 }
 

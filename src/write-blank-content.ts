@@ -3,8 +3,9 @@
 // blank too: the line ending takes that CR (C2-W-016). It is off where the writer writes back the parse of a source.
 import {
   type Block, type DefinitionDescriptionNode, type DefinitionTermNode, type Inline, isQualifiedExtension, type ListItemNode, type Node,
-  type TextNode,
+  type ParagraphNode, type TextNode,
 } from './ast.ts'
+import { braceBlock } from './write-attributes.ts'
 import { omittedPair } from './write-pairs.ts'
 
 export type BodyHost = ListItemNode | DefinitionDescriptionNode | DefinitionTermNode
@@ -34,6 +35,7 @@ function readText(value: string, line: Line, crs: boolean): { line: Line, opened
 function lineBehind(node: Node, line: Line, crs: boolean): Line {
   if (node.type === 'text') return readText(node.value, line, crs).line
   if (node.type === 'soft_break') return 'blank'
+  if (node.type === 'ruby' && node.pairs.length === 0) return crs ? line : 'content'
   const held = inner(node)
   if (held !== null) return lineBehindAll(held.nodes, line, crs)
   return node.type !== 'inline_extension' && omittedPair(node) ? line : 'content'
@@ -52,18 +54,117 @@ function isBlank(nodes: readonly Node[], crs: boolean): boolean {
   return lineBehindAll(nodes, 'blank', crs) !== 'content'
 }
 
+/** Whether `node` is a text without a line break. */
+function isOneLine(node: Node | undefined): node is TextNode {
+  return node?.type === 'text' && !node.value.includes('\n')
+}
+
+/** The inline `nodes` in the order they are written, without the nodes that write only their content: `null` ends a line. */
+function* written(nodes: readonly Node[]): Generator<Node | string | null> {
+  for (const node of nodes) {
+    const held = inner(node)
+    if (held !== null) yield* written(held.nodes)
+    else if (node.type === 'soft_break') yield null
+    else if (node.type !== 'text') yield node
+    else {
+      for (const [at, line] of node.value.split('\n').entries()) {
+        if (at > 0) yield null
+        yield line
+      }
+    }
+  }
+}
+
+function behindPiece(piece: Node | string, line: Line): Line | 'comment' {
+  if (typeof piece === 'string') return readText(piece, line, true).line
+  return line === 'blank' && piece.type === 'comment' && piece.form === 'line' ? 'comment' : lineBehind(piece, line, true)
+}
+
+/**
+ * Whether the attribute line of the paragraph `node` stands in front of an empty line, where it reads as text. It belongs to what
+ * follows the comment lines behind it. The breaks that open a paragraph with content behind them count where `keepsBreaks`:
+ * elsewhere the writer may leave them out.
+ */
+export function losesAttributeLine({ children }: ParagraphNode, keepsBreaks: boolean): boolean {
+  const [only] = children
+  if (children.length === 1 && isOneLine(only)) return readText(only.value, 'blank', true).line !== 'content'
+  return opensEmpty(children, keepsBreaks)
+}
+
+/** Whether the first line of the inline `nodes` behind their comment lines is empty. */
+function opensEmpty(nodes: readonly Node[], keepsBreaks: boolean): boolean {
+  let line: Line | 'comment' = 'blank'
+  let isFirst = true
+  for (const piece of written(nodes)) {
+    if (piece === null) {
+      if (line !== 'comment') {
+        if (keepsBreaks || (isFirst && line === 'cr')) return true
+        isFirst = false
+      }
+      line = 'blank'
+    } else if (line !== 'comment') {
+      line = behindPiece(piece, line)
+      if (line === 'content') return false
+    }
+  }
+  return true
+}
+
+/** The soft breaks of the inline `nodes`, each with what the line in front of it holds, and what the last line holds. */
+function readLines(nodes: readonly Node[]): { breaks: Node[], lines: Line[] } {
+  const breaks: Node[] = []
+  const lines: Line[] = ['blank']
+  for (const node of nodes) {
+    const at = lines.length - 1
+    if (node.type === 'soft_break') {
+      breaks.push(node)
+      lines.push('blank')
+    } else if (lines[at] !== 'content') lines[at] = lineBehind(node, lines[at]!, true)
+  }
+  return { breaks, lines }
+}
+
+/** The soft breaks in the blank lines that open and end the inline `nodes`. The one break beside a lone CR goes with the CR. */
+export function edgeBreaks(nodes: readonly Node[]): Node[] {
+  const { breaks, lines } = readLines(nodes)
+  const first = lines.indexOf('content')
+  if (first < 0) return breaks
+  const last = lines.lastIndexOf('content')
+  const opening = first === 1 && lines[0] === 'cr' ? [] : breaks.slice(0, first)
+  const ending = last === lines.length - 2 && lines[last + 1] === 'cr' ? [] : breaks.slice(last)
+  return [...opening, ...ending]
+}
+
 /** Whether a line of one CR is blank in a plain paragraph, in one with an attribute line, and behind the marker of a heading. */
 interface CrLines {
   plain: boolean
   attributed: boolean
   heading: boolean
+  /** Whether an attribute line is content where only blank lines follow it, as it is written there. */
+  keepsAttributes: boolean
+}
+
+/** Whether the attribute line of the blank paragraph `node` is written. One of blanks alone is left out with it. */
+function writesLine({ children }: ParagraphNode): boolean {
+  return children.some((child) => child.type !== 'text' || child.value.includes('\n')) ||
+    (children.length > 0 && children.every((child) => child.type === 'text' && child.value === ''))
+}
+
+const PLAIN_ID = /^[A-Za-z][A-Za-z0-9]*$/
+
+/** Whether the paragraph `node` has attributes or a language that its attribute line can spell. */
+export function hasAttributeLine(node: ParagraphNode): boolean {
+  if (node.attrs === undefined && node.lang === undefined) return false
+  // A plain id always has a spelling, so the block need not be built.
+  return PLAIN_ID.test(node.attrs?.id ?? '') || braceBlock(node) !== ''
 }
 
 /** Whether the block `node` writes nothing. */
 function isBare(node: Block, crs: CrLines): boolean {
   if (node.type === 'paragraph') {
-    const isAttributed = node.attrs !== undefined || node.lang !== undefined
-    return node.caption === undefined && isBlank(node.children, isAttributed ? crs.attributed : crs.plain)
+    if (node.caption !== undefined || !isBlank(node.children, crs.plain)) return false
+    if (crs.keepsAttributes) return !(writesLine(node) && hasAttributeLine(node))
+    return crs.attributed === crs.plain || isBlank(node.children, crs.attributed) || !hasAttributeLine(node)
   }
   if (node.type === 'heading') return isBlank(node.children, crs.heading)
   if (node.type === 'list' || node.type === 'definition_list') return node.children.length === 0
@@ -72,12 +173,13 @@ function isBare(node: Block, crs: CrLines): boolean {
 
 /**
  * The lines of one CR in the blocks of `host`. No comment stands in for the content of a footnote (C2-W-057): there the marker of a
- * heading is written, and an attribute line where nothing else keeps the footnote.
+ * heading is written, and an attribute line where nothing else keeps the footnote, in front of a CR or else of a line break.
  */
 function crLinesIn(host: { type: Node['type'], children: readonly Block[] }, crs: boolean): CrLines {
-  const lines = { plain: crs, attributed: crs, heading: crs && host.type !== 'footnote' }
-  if (crs && host.type === 'footnote') lines.attributed = !host.children.every((block) => isBare(block, lines))
-  return lines
+  const lines = { plain: crs, attributed: crs, heading: crs && host.type !== 'footnote', keepsAttributes: false }
+  if (!crs || host.type !== 'footnote' || !host.children.every((block) => isBare(block, lines))) return lines
+  const inFront = { ...lines, attributed: false }
+  return host.children.every((block) => isBare(block, inFront)) ? { ...inFront, keepsAttributes: true } : inFront
 }
 
 function areBare(host: { type: Node['type'], children: readonly Block[] }, crs: boolean): boolean {
