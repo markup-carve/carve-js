@@ -59,7 +59,38 @@ describe('a soft break without a source', () => {
   })
 })
 
+describe('a soft break beside a blank text', () => {
+  it('is reported as beside an empty one', () => {
+    const heading: Block = { type: 'heading', level: 1, children: [text('a'), soft(), text(' ')] }
+    expect(write(section(heading))).toEqual(['= a\n', ['/0', '/0/0/1']])
+    expect(write(section(paragraph(text('a'), soft(), text(' \t'), soft(), text('b'))))).toEqual(['a\n\nb\n', ['/0', '/0/0/3']])
+  })
+})
+
+describe('a soft break that is not written', () => {
+  it('has no report of its own in the metadata', () => {
+    const abstract = [paragraph(text('a'), soft())]
+    const document: DocumentNode = { type: 'document', astVersion: '3.0', metadata: { abstract }, children: [paragraph(text('b'), soft())] }
+    expect(writeWithDiagnostics(document).diagnostics.map(({ path }) => path)).toEqual(['/metadata/abstract', '/children/0/children/1'])
+  })
+})
+
 describe('a soft break that the source holds', () => {
+  it('has no report in front of the caption of an image in a caption', () => {
+    const image: ParagraphNode = { type: 'paragraph', role: 'image', children: [{ type: 'image', src: 'a', alt: 'a' }, soft()],
+      caption: { type: 'caption', children: [paragraph(text('b'))] } }
+    const [source, reports] = write(table(image))
+    expect(source).toBe('| a |\n^ ![a](a)\n  b\n')
+    expect(reports).not.toContain('/0/caption/0/1')
+  })
+
+  it('has no report between two blocks of a quote in a caption', () => {
+    const blocks = quote(paragraph(text('a'), soft()), paragraph(text('b'))) as unknown as ParagraphNode
+    const [source, reports] = write(table(blocks))
+    expect(source).toBe('| a |\n^ a\n  b\n')
+    expect(reports).not.toContain('/0/caption/0/0/1')
+  })
+
   it('has no report where it stands between two texts', () => {
     expect(write(section(paragraph(text('a'), soft(), text('b'))))).toEqual(['a\nb\n', ['/0']])
   })
