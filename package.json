@@ -155,6 +155,6 @@
     "micromark-util-edit-map": "1.0.0",
     "micromark-util-normalize-identifier": "2.0.1",
     "micromark-util-sanitize-uri": "2.0.1",
-    "parse5": "^7.3.0"
+    "parse5": "^8.1.1"
   }
 }
