@@ -194,7 +194,11 @@ export function applyChanges(w: Writer, check: Check): boolean {
   addEscapes(w, check.escapes)
   for (const node of check.forms) setForm(w, node)
   if (check.escapes.length + check.forms.length + check.retracted.length > 0) return true
-  for (const [node] of check.losses) refuseLeafLines(w, node, 0)
+  for (const [node] of check.losses) {
+    // The document stands for the group it owns here (C2-W-124); walking all its blocks for each group is quadratic.
+    if (node.type === 'document' && check.group !== null) for (const block of check.group) refuseLeafLines(w, block, 1)
+    else refuseLeafLines(w, node, 0)
+  }
   for (const [node, field] of check.losses) loseUnread(w, node, field)
   return false
 }

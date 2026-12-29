@@ -679,7 +679,9 @@ function narrowStageBLosses(w: Pick<Writer, 'lost'>,
     }
   }
   const wrappers = new Set<Node>()
-  for (const node of [...losses.map(([item]) => item), ...w.lost]) {
+  // Only a node of the group has a parent here, so the losses of the other groups are not walked.
+  const lost = [...parents.keys()].filter((node) => w.lost.has(node))
+  for (const node of [...losses.map(([item]) => item), ...lost]) {
     for (let parent = parents.get(node); parent !== undefined; parent = parents.get(parent)) wrappers.add(parent)
   }
   return losses.filter(([node, field]) => field !== null || !wrappers.has(node))
