@@ -123,7 +123,7 @@ export class AltImages {
   private loose = -1
   private keptInFront = -1
   /** Where the read first met a caret pair whose brackets pair in a way that the notes still decide (C2-I-089). */
-  private caretFrom = Infinity
+  caretFrom = Infinity
   private text = ''
   /** The first `![` and the last `]` of the content, or null before they are asked for. */
   private bounds: readonly [number, number] | null = null

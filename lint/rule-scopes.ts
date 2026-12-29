@@ -91,6 +91,7 @@ export const RULE_SCOPES: Readonly<Record<RuleId, RuleScope>> = {
   "markdown-definition-paragraph": "block",
   "markdown-strikethrough-double-tilde": "block",
   "markdown-strong-double-star": "block",
+  "markdown-table-separator-row": "block",
   "non-descriptive-link-text": "block",
   "ordered-list-kind-split": "neighbor",
   "ordered-marker-right-aligned": "block",

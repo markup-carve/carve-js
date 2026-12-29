@@ -45,7 +45,7 @@ class BracketReading {
 
   /** The bracket at `at` was read while `open` were open. */
   write(at: number, step: number, open: number): void {
-    this.steps.fill(0, this.next, at)
+    if (at > this.next) this.steps.fill(0, this.next, at)
     const extension = this.extensions.at(-1)
     this.above[at] = extension === undefined ? NO_EXTENSION : open - extension - 1
     this.steps[at] = step
@@ -62,9 +62,16 @@ class BracketReading {
     this.delimiters = Math.max(this.delimiters, rest?.delimiters ?? 0)
     this.refused += rest?.refused ?? 0
     this.refusedExtension ||= rest?.refusedExtension ?? false
-    for (let at = end - 1; at >= this.from; at--) {
-      fall[at] = Math.max(fall[at + 1]!, below[at + 1]!)
-      below[at] = Math.max(0, below[at + 1]! - steps[at]!)
+    const { from } = this
+    let falls = fall[end]!
+    let depth = below[end]!
+    // This runs once per character, so it keeps to locals.
+    for (let at = end - 1; at >= from; at--) {
+      if (depth > falls) falls = depth
+      depth -= steps[at]!
+      if (depth < 0) depth = 0
+      fall[at] = falls
+      below[at] = depth
     }
   }
 

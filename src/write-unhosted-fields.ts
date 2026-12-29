@@ -22,7 +22,7 @@ const FIELDS = ['attrs', 'lang', 'dir', 'data', 'metadata'] as const
 type Unhosted = TextNode | NonBreakingSpaceNode
 
 /** The nodes that `isEmptyBody`, `isEmptyNote` and `blankLeads` look at. */
-const BODIES: ReadonlySet<Node['type']> = new Set(['list_item', 'definition_description', 'definition_term', 'footnote'])
+const BODIES: ReadonlySet<Node['type']> = new Set(['list_item', 'definition_description', 'definition_term', 'footnote', 'heading'])
 
 function isBlankBody(node: Node, crs: boolean): boolean {
   return isEmptyBody(node, crs) || isEmptyNote(node, crs) || blankLeads(node, crs).length > 0
@@ -40,7 +40,7 @@ export interface Unwritten {
   places: boolean
   /** The tree holds a line block and a line comment, which has no spelling in that block. */
   lineBlockComments: boolean
-  /** An item, a description or a term holds or starts with nothing that is written, or may once a source gives way. */
+  /** An item, a description, a term or a heading holds or starts with nothing that is written, or may once a source gives way. */
   blankBodies: boolean
 }
 

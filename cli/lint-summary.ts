@@ -1,5 +1,6 @@
 // C2-T-062: compact rule-oriented lint summary shared with carve-mcp.
 import catalog from '../data/lint-rules.json' with { type: 'json' }
+import ahead from '../data/lint-rules-ahead.json' with { type: 'json' }
 import guidance from '../data/lint-guidance.json' with { type: 'json' }
 
 export interface SummaryFinding {
@@ -9,7 +10,7 @@ export interface SummaryFinding {
   file?: string
 }
 
-const rules = new Map(catalog.rules.map((rule) => [rule.id, rule]))
+const rules = new Map([...catalog.rules, ...ahead.rules].map((rule) => [rule.id, rule]))
 const guidanceByRule: Record<string, string> = guidance
 
 function shortGuidance(message: string, rule: string): string {

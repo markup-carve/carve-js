@@ -35,6 +35,8 @@ export class OffsetSpans {
       let furthest = -1
       this.reach = this.starts.map((at) => (furthest = Math.max(furthest, this.spans.get(at)!)))
     }
+    // Most places stand behind every span.
+    if ((this.reach[this.reach.length - 1] ?? -1) <= pos) return false
     let low = 0
     let high = this.starts.length
     while (low < high) {

@@ -1,11 +1,12 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
-const catalog = JSON.parse(readFileSync(new URL('../data/lint-rules.json', import.meta.url), 'utf8'))
+const rules = ['lint-rules.json', 'lint-rules-ahead.json']
+  .flatMap((name) => JSON.parse(readFileSync(new URL(`../data/${name}`, import.meta.url), 'utf8')).rules)
 const extra = JSON.parse(readFileSync(new URL('../data/diagnostic-extra-codes.json', import.meta.url), 'utf8'))
-const codes = [...new Set([...catalog.rules.filter((row) => row.channel !== undefined).map((row) => row.id), ...extra.codes])].sort()
+const codes = [...new Set([...rules.filter((row) => row.channel !== undefined).map((row) => row.id), ...extra.codes])].sort()
 const output = [
-  '// Generated from data/lint-rules.json and data/diagnostic-extra-codes.json. Do not edit.',
+  '// Generated from data/lint-rules.json, data/lint-rules-ahead.json and data/diagnostic-extra-codes.json. Do not edit.',
   'export const DIAGNOSTIC_CODES = [',
   ...codes.map((code) => `  ${JSON.stringify(code)},`),
   '] as const',
