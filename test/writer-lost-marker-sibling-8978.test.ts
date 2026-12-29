@@ -49,4 +49,8 @@ describe('an item below a first marker that loses its only CR', () => {
   it('keeps a link below an item whose bracket could take its closer', () => {
     expect(fmt('- \r\r\n- *[*\n- [l](u)\n- `c`](u)\n')[0]).toBe('- \r\n- *\\[*\n- [l](u)\n- `c`\\](u)\n')
   })
+
+  it('keeps a code span below an item whose backtick could take its opener', () => {
+    expect(fmt('- \r\r\n- \\`a\\`\n- `c`\n')[0]).toBe('- \r\n- \\`a\\`\n- `c`\n')
+  })
 })

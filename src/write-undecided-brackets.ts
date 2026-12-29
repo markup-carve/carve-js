@@ -17,6 +17,7 @@ const holds = (node: Node, char: string): boolean =>
 // The writer gives every bracket in these its backslash (C2-W-094).
 const BRACKETED: ReadonlySet<string> = new Set(['link', 'image', 'span', 'inline_footnote', 'inline_extension'])
 const isBracketed = (node: Node): boolean => BRACKETED.has(node.type) || node.type === 'footnote_ref'
+const VERBATIM: ReadonlySet<string> = new Set(['code', 'math', 'raw_inline'])
 // C2-W-090: `!` and `^` in front of a node that starts with a bracket or a backtick can form a construct with it.
 const GLUES: ReadonlySet<string> = new Set(['link', 'span', 'code'])
 
@@ -84,13 +85,23 @@ function unpaired(text: string): [openers: number, closers: number] {
   return [openers, closers]
 }
 
+/** The number of backticks in the texts of `node`, where a verbatim node counts as `verbatim`. */
+function backticks(node: Node, verbatim: number): number {
+  if (node.type === 'text') return node.value.split('`').length - 1
+  return VERBATIM.has(node.type) ? verbatim : childNodes(node).reduce((sum, child) => sum + backticks(child, verbatim), 0)
+}
+
+/** Whether one of the `leaves` holds a pair of backticks in its text and another one a backtick that can take the second. */
+const ticksAcross = (leaves: readonly Node[]): boolean =>
+  leaves.some((leaf) => backticks(leaf, 0) > 1) && leaves.filter((leaf) => backticks(leaf, 1) > 0).length > 1
+
 /**
  * Whether a bracket waits for the read-back where the `leaves` read as lines of one paragraph: by its own leaf, or by an opener and
- * a closer, also that of a link, that can pair across two of them and take what stands between.
+ * a closer, also that of a link, that can pair across two of them and take what stands between. So can backticks.
  */
 export function pairsAcross(leaves: readonly Node[]): boolean {
   const flats = leaves.map(flatOf)
   const counts = flats.map(({ text }) => unpaired(text))
   const closes = counts.some(([, closers]) => closers > 0) || leaves.some((leaf) => childNodes(leaf).some(isBracketed))
-  return flats.some(({ isWaiting }) => isWaiting) || (closes && counts.some(([openers]) => openers > 0))
+  return flats.some(({ isWaiting }) => isWaiting) || ticksAcross(leaves) || (closes && counts.some(([openers]) => openers > 0))
 }
