@@ -1,11 +1,13 @@
 // C2-W-117: a soft break at an edge of a block or behind another line break has no source: it is the line end of the
 // block or a blank line. The comparison with the parse can stop in front of it, so it is reported by its place.
+// So is a node of a heading that loses a line end.
 import {
   captionOf, childNodes, type DocumentNode, forEachSlot, isBlockParent, isBreak, isInlineParent, type Node, nodeAt,
 } from './ast.ts'
 import type { Diagnostic } from './diagnostics.ts'
 import { writesSlotOf } from './write-code-runs.ts'
 import { isEmptyLeaf } from './write-leaf-end.ts'
+import { type LostLineEnd, lostLineEnds } from './write-lost-line-ends.ts'
 
 const LEAVES: ReadonlySet<Node['type']> = new Set(['paragraph', 'heading', 'definition_term'])
 const LISTS: ReadonlySet<Node['type']> = new Set(['document', 'list', 'definition_list'])
@@ -109,23 +111,26 @@ function writtenLeaves(document: DocumentNode, isLost: (node: Node) => boolean):
   return found
 }
 
-/** What was reported: the paths, and the nodes that are lost as a whole. */
+/** What was reported: the paths, those with the paths of the nodes that hold a reported field, and the nodes that are lost as a whole. */
 interface Reported {
+  readonly own: ReadonlySet<string>
   readonly paths: ReadonlySet<string>
   readonly lost: ReadonlySet<Node>
 }
 
 function reportedIn(document: DocumentNode, diagnostics: readonly Diagnostic[]): Reported {
+  const own = new Set<string>()
   const paths = new Set<string>()
   const lost = new Set<Node>()
   for (const { code, path } of diagnostics) {
     if (path === undefined) continue
+    own.add(path)
     paths.add(path).add(nodePath(path))
     if (code !== 'structure-unspellable') continue
     const node = path === '' ? document : nodeAt(document, path)
     if (node !== null) lost.add(node)
   }
-  return { paths, lost }
+  return { own, paths, lost }
 }
 
 /** The paths of the soft breaks of `leaf` that no source gives back and that have no report. */
@@ -147,9 +152,27 @@ function unreportedIn(leaf: Step, { paths, lost }: Reported): string[] {
     .filter((at) => !isNamed(at)).map((at) => `${path}/children/${at}`)
 }
 
-/** The paths of the soft breaks of `document` that no source gives back and that `diagnostics` does not name. */
-export function unreportedBreaks(document: DocumentNode, diagnostics: readonly Diagnostic[]): Map<string, null> {
+/** The nodes of the heading `leaf`, by their paths, that lose a line end and have no report. That of a lost heading stands for them. */
+function unreportedNodes({ node, ...place }: Step, { own, lost }: Reported): LostLineEnd[] {
+  if (node.type !== 'heading' || lost.has(node)) return []
+  const ends = lostLineEnds(node.children)
+  if (ends.length === 0) return []
+  const path = pathOf({ node, ...place })
+  return ends.map(([end, field]): LostLineEnd => [`${path}/children${end}`, field])
+    .filter(([end]) => !own.has(end) && !own.has(`${end}/value`))
+}
+
+/**
+ * What no source gives back of the line ends of `document` and `diagnostics` does not name: the paths of the soft breaks, and
+ * those of the nodes in headings, with the field.
+ */
+export function unreportedLineEnds(document: DocumentNode, diagnostics: readonly Diagnostic[]): Map<string, 'value' | null> {
   const reported = reportedIn(document, diagnostics)
   const leaves = writtenLeaves(document, (node) => reported.lost.has(node))
-  return new Map(leaves.flatMap((leaf) => unreportedIn(leaf, reported)).map((path) => [path, null]))
+  const found = new Map<string, 'value' | null>()
+  for (const leaf of leaves) {
+    for (const path of unreportedIn(leaf, reported)) found.set(path, null)
+    for (const [path, field] of unreportedNodes(leaf, reported)) found.set(path, field)
+  }
+  return found
 }

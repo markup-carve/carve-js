@@ -1,4 +1,4 @@
-// Generated from data/lint-rules.json and data/diagnostic-extra-codes.json. Do not edit.
+// Generated from data/lint-rules.json, data/lint-rules-ahead.json and data/diagnostic-extra-codes.json. Do not edit.
 export const DIAGNOSTIC_CODES = [
   "a11y/image-alt",
   "bare-html-tag",
@@ -167,6 +167,7 @@ export const DIAGNOSTIC_CODES = [
   "markdown-strong",
   "markdown-strong-double-star",
   "markdown-table",
+  "markdown-table-separator-row",
   "markdown-thematic-break",
   "markdown-toml",
   "markdown-yaml",

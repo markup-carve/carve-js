@@ -15,9 +15,16 @@ Releases up to 0.1.6 are in [CHANGELOG-0.1.md](CHANGELOG-0.1.md).
 - With `parse5` 8, the end tag of an SVG or MathML element no longer closes it while an HTML element inside it is open, as the HTML Standard says. For `<svg><title><b>x</title>y</svg>`, what follows stays inside the SVG (#7015).
 - The package now requires Node.js 20.19 or later. `entities`, a dependency of `parse5` 8, needs that version. On Node.js 20.0 to 20.18, npm warns at install, and installing fails with `engine-strict` (#7015).
 - The writer reports a lost full reference whose label reads back as a shortcut reference, also beside a lost image in it (#7019).
-- The writer and the importers no longer escape a `*` or `/` directly behind a mention, a tag or an abbreviation, where it cannot open emphasis: `\*x @u*{=m=}` stays as written (markup-carve/carve#8981).
-- Where a block holds more than one mention or tag that Carve source cannot spell, each of them is reported, not only the first one the comparison meets (markup-carve/carve#8981).
+- The writer and the importers no longer escape a `*` or `/` directly behind a mention, a tag or an abbreviation, where it cannot open emphasis: `\*x @u*{=m=}` stays as written ([carve#8981](https://github.com/markup-carve/carve/issues/8981)).
+- Where a block holds more than one mention or tag that Carve source cannot spell, each of them is reported, not only the first one the comparison meets ([carve#8981](https://github.com/markup-carve/carve/issues/8981)).
+- `deprecated-separator-row` no longer reports a row below a head, a colon between hyphens or a no-break space, and it reads a row with an attribute block, and a comment or continuation row above it. A wide row of hyphens with one other cell no longer takes exponential time ([carve#8881](https://github.com/markup-carve/carve/issues/8881)).
+- `comment-splits-table-row` also reports a comment below the first line of a table that starts a list item, a description or a footnote ([carve#8881](https://github.com/markup-carve/carve/issues/8881)).
 - `carve fix` leaves a line as written when another fix turns the text around it into code, such as `+ added` in a code block of a `+` list item (#7048).
+- The writer keeps a heading whose content starts with a line ending, also one split over several nodes, and leaves that line ending out. It reports each node of a heading that loses something at a line ending, also behind a blank line and in a section (#7055).
+
+### Improvements
+
+- The new lint rule `markdown-table-separator-row`, on by default, reports the separator row of a pasted Markdown table when every cell has three or more hyphens. `deprecated-separator-row` stays a migration notice for the shorter runs, and the two never report the same row ([carve#8881](https://github.com/markup-carve/carve/issues/8881)).
 
 ## [0.2.3] - 2026-12-18
 
