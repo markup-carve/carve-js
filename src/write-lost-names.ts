@@ -122,10 +122,13 @@ function keyOf(node: NameNode): string {
   return `${node.type} ${shownOf(node)}`
 }
 
-function isSame(tree: Spelled<TreeName>, back: Spelled<Name>): boolean {
-  return tree.letters === back.letters && tree.names.length === back.names.length && tree.names.every(({ node, at }, index) => {
-    const other = back.names[index]
-    return other?.at === at && keyOf(other.node) === keyOf(node)
+/** Whether `back` has the letters of `tree` and each of its names. What a copied source gives can stand beside them. */
+function holdsAll(tree: Spelled<TreeName>, back: Spelled<Name>): boolean {
+  if (tree.letters !== back.letters) return false
+  const found = new Map(back.names.map(({ node, at }) => [at, node]))
+  return tree.names.every(({ node, at }) => {
+    const other = found.get(at)
+    return other !== undefined && keyOf(other) === keyOf(node)
   })
 }
 
@@ -257,5 +260,5 @@ export function unreportedNames(document: DocumentNode, source: string, diagnost
   const tree = spelledBy(document, new Set([...leftOut, ...fallbacks]), (path) => reports.has(path))
   if (tree.names.length === 0) return new Map()
   const back = namesIn(source, read ?? buildSource(source, true).document)
-  return isSame(tree, back) ? new Map() : new LostNames(tree, back, reports).find()
+  return holdsAll(tree, back) ? new Map() : new LostNames(tree, back, reports).find()
 }

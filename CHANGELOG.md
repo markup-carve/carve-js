@@ -15,6 +15,7 @@ Releases up to 0.1.6 are in [CHANGELOG-0.1.md](CHANGELOG-0.1.md).
 - With `parse5` 8, the end tag of an SVG or MathML element no longer closes it while an HTML element inside it is open, as the HTML Standard says. For `<svg><title><b>x</title>y</svg>`, what follows stays inside the SVG (#7015).
 - `entities`, a dependency of `parse5` 8, declares Node.js 20.19 or later. On Node.js 20.0 to 20.18 the package still runs, but npm warns at install, and installers that enforce `engines` refuse it (#7015).
 - The writer reports a lost full reference whose label reads back as a shortcut reference, also beside a lost image in it (#7019).
+- `carve fix` leaves a line as written when another fix turns the text around it into code, such as `+ added` in a code block of a `+` list item (#7048).
 - The writer reports a mention or a tag that the source gives back as text beside another loss, also where a copied citation reads back as an equal one (markup-carve/carve#8974).
 
 ## [0.2.3] - 2026-12-18
