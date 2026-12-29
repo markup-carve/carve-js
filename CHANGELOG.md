@@ -19,6 +19,7 @@ Releases up to 0.1.6 are in [CHANGELOG-0.1.md](CHANGELOG-0.1.md).
 - `comment-splits-table-row` also reports a comment below the first line of a table that starts a list item, a description or a footnote ([carve#8881](https://github.com/markup-carve/carve/issues/8881)).
 - `carve fix` leaves a line as written when another fix turns the text around it into code, such as `+ added` in a code block of a `+` list item (#7048).
 - The writer reports a mention or a tag that the source gives back as text beside another loss, also where a copied citation reads back as an equal one (markup-carve/carve#8974).
+- `carve fmt` adds no backslash before a star or slash directly behind a mention, a tag, or an abbreviation, where it cannot open (#7053).
 - The writer keeps a heading whose content starts with a line ending, also one split over several nodes, and leaves that line ending out. It reports each node of a heading that loses something at a line ending, also behind a blank line and in a section (#7055).
 
 ### Improvements

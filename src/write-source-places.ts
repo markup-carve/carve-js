@@ -55,7 +55,7 @@ function endsInWord(text: string, before: boolean): boolean {
 }
 
 /** C2-I-090, C2-I-129: whether no source form starts behind `node`. `before` is the answer in front of it. */
-function closesPlace(node: Node, before: boolean): boolean {
+export function closesPlace(node: Node, before: boolean): boolean {
   if (node.type === 'text') return endsInWord(node.value, before)
   if (node.type === 'mention') return endsInWord(node.target, before)
   if (node.type === 'tag') return endsInWord(node.name, before)
