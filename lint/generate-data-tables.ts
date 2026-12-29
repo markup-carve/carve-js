@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { isMain } from '../scripts/is-main.mjs'
+import { insertById } from './ahead.ts'
 import { modelPattern, type RuleId } from './model-pattern.ts'
 import { hasLinearMatcher, isAttributeBlockPattern } from './linear-patterns.ts'
 type Expr = unknown
@@ -709,13 +710,18 @@ function fieldValues(name: string, args: Expr[], field: string, sets: Record<str
 
 /**
  * The pinned model with the rules of `data/lint-model-ahead.json` in place of its own rules of the same ids: rulings of
- * the specification newer than the pin. An id the pin already states that way is stale and has to leave the file.
+ * the specification newer than the pin. The rules of an id the pin lacks stand at their place by id. An id the pin already
+ * states that way is stale and has to leave the file.
  */
 function currentModel(json: string, ahead: string): Model {
   const model = JSON.parse(json) as Model
   const newer = (JSON.parse(ahead) as Pick<Model, 'rules'>).rules
   for (const id of new Set(newer.map((rule) => rule.id))) {
     const own = (rules: readonly DataRule[]): DataRule[] => rules.filter((rule) => rule.id === id)
+    if (own(model.rules).length === 0) {
+      insertById(model.rules, own(newer))
+      continue
+    }
     if (own(newer).length !== own(model.rules).length) throw new Error(`lint-model-ahead: the pin has other rules for ${id}`)
     if (JSON.stringify(own(newer)) === JSON.stringify(own(model.rules))) throw new Error(`lint-model-ahead: the pin already states ${id}`)
     const next = own(newer).values()

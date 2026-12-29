@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { isMain } from '../scripts/is-main.mjs'
+import { catalogRows } from './ahead.ts'
 
 interface RuleRow {
   id: string
@@ -20,11 +21,11 @@ function messageLines(value: string): string[] {
   ]
 }
 
-/** C2-W-106: generate the catalog from the sole copied specification table. */
-export function generateCatalog(json: string): string {
-  const rows = (JSON.parse(json) as { rules: RuleRow[] }).rules.filter((row) =>
+/** C2-W-106: generate the catalog from the copied specification table and its rows newer than the pin. */
+export function generateCatalog(json: string, ahead: string): string {
+  const rows = catalogRows<RuleRow>(json, ahead).filter((row) =>
     row.channel === 'lint' && row.messages !== undefined)
-  const lines = ['// C2-W-106: generated from data/lint-rules.json by lint/generate-catalog.ts. Do not edit.',
+  const lines = ['// C2-W-106: generated from data/lint-rules.json and data/lint-rules-ahead.json by lint/generate-catalog.ts. Do not edit.',
     'export const CATALOG = {']
   for (const row of rows) {
     lines.push(`  ${JSON.stringify(row.id)}: { ${row.status === 'void' ? 'status: "void", ' : ''}severity: ${JSON.stringify(row.severity)}, ` +
@@ -43,5 +44,5 @@ export function generateCatalog(json: string): string {
 if (isMain(import.meta.url)) {
   const root = join(import.meta.dirname, '..')
   const source = readFileSync(join(root, 'data/lint-rules.json'), 'utf8')
-  writeFileSync(join(import.meta.dirname, 'catalog.ts'), generateCatalog(source))
+  writeFileSync(join(import.meta.dirname, 'catalog.ts'), generateCatalog(source, readFileSync(join(root, 'data/lint-rules-ahead.json'), 'utf8')))
 }

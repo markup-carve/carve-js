@@ -15,6 +15,12 @@ Releases up to 0.1.6 are in [CHANGELOG-0.1.md](CHANGELOG-0.1.md).
 - With `parse5` 8, the end tag of an SVG or MathML element no longer closes it while an HTML element inside it is open, as the HTML Standard says. For `<svg><title><b>x</title>y</svg>`, what follows stays inside the SVG (#7015).
 - `entities`, a dependency of `parse5` 8, declares Node.js 20.19 or later. On Node.js 20.0 to 20.18 the package still runs, but npm warns at install, and installers that enforce `engines` refuse it (#7015).
 - The writer reports a lost full reference whose label reads back as a shortcut reference, also beside a lost image in it (#7019).
+- `deprecated-separator-row` no longer reports a row below a head, a colon between hyphens or a no-break space, and it reads a row with an attribute block, and a comment or continuation row above it ([carve#8881](https://github.com/markup-carve/carve/issues/8881)).
+- `comment-splits-table-row` also reports a comment below the first line of a table that starts a list item, a description or a footnote.
+
+### Improvements
+
+- The new lint rule `markdown-table-separator-row`, on by default, reports the separator row of a pasted Markdown table when every cell has three or more hyphens. `deprecated-separator-row` stays a migration notice for the shorter runs, and the two never report the same row ([carve#8881](https://github.com/markup-carve/carve/issues/8881)).
 
 ## [0.2.3] - 2026-12-18
 
