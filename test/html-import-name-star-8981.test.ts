@@ -93,3 +93,14 @@ it('reports a quote that reads back as another kind behind a name', () => {
     ['field-unspellable', '/children/0/children/3/kind'], ['structure-unspellable', '/children/0/children/5'],
   ])
 })
+
+// The value of the comment shows as text and looks like the name behind it, which the source still holds.
+it('reports the lost one of two equal names behind text that looks like them', () => {
+  const tag = { type: 'tag', name: 'u' } as const
+  const { source, diagnostics } = writeWithDiagnostics({ type: 'document', astVersion: '3.0', children: [
+    { type: 'paragraph', children: [{ type: 'comment', form: 'braced', value: '%}u' }] },
+    { type: 'paragraph', children: [{ ...tag }, { ...tag }] },
+  ] })
+  expect(source).toBe('{% %}u %}\n\n#u#u\n')
+  expect(diagnostics.map(({ path }) => path)).toEqual(['/children/0/children/0/value', '/children/1/children/1'])
+})
