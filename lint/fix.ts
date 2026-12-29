@@ -6,9 +6,10 @@ import { parse, type ParseOptions } from '../src/index.ts'
 import { plusForms, plusFormStart, plusFreeSlice } from '../src/plus-free.ts'
 import { type PlusRecord } from '../src/state.ts'
 import { planHeadingIds } from './fix-heading-ids.ts'
+import { RuleLimit } from './fix-limit.ts'
 import { type Edit, type EditMap, type Region } from './fix-map.ts'
 import { KeptLabels, lostUses, ProtectedText, readReferences, type References } from './fix-references.ts'
-import { apply, displaced, editMap, verified, type Batch, type Candidate, type Plan } from './fix-verify.ts'
+import { apply, displaced, editMap, verified, type Batch, type Candidate, type Plan, type SpanIndex, type Verified } from './fix-verify.ts'
 import { lint } from './lint.ts'
 import { CATALOG, type RuleId } from './catalog.ts'
 import { type LintOptions } from './types.ts'
@@ -478,30 +479,32 @@ function evaluated(bytes: Uint8Array, plans: readonly Candidate[], before: Map<s
 
 /** Keep the fix pass from introducing a lint finding at a meeting of independent edits. */
 function quiet(
-  bytes: Uint8Array, chosen: Candidate[], original: readonly Diagnostic[], settings: LintOptions,
-): { chosen: Candidate[], findings: Diagnostic[] } | null {
-  if (chosen.length === 0) return null
+  bytes: Uint8Array, checked: Verified | null, original: readonly Diagnostic[], settings: LintOptions,
+): Verified & { findings: Diagnostic[] } | null {
+  if (checked === null) return null
   const before = counts(original)
-  let current = chosen
+  let { chosen: current, index } = checked
   let result = evaluated(bytes, current, before, settings)
-  if (result.excess === 0) return { chosen: current, findings: result.findings }
+  if (result.excess === 0) return { chosen: current, index, findings: result.findings }
   // Bracing an inline delimiter can resolve a comment-shaped span, not a block or line finding.
-  if (!result.commentShaped) return { chosen: current, findings: result.findings }
+  if (!result.commentShaped) return { chosen: current, index, findings: result.findings }
   // Try the inner delimiter class first. One batch covers many repeated collisions without a lint and parse per span.
   for (const node of ['emphasis', 'strong'] as const) {
     const trial = current.map((candidate) => candidate.plan.node === node ? braced(candidate) ?? candidate : candidate)
-    if (trial.every((candidate, index) => candidate === current[index])) continue
-    if (verified(bytes, trial).length !== trial.length) continue
+    if (trial.every((candidate, at) => candidate === current[at])) continue
+    const braces = verified(bytes, trial)
+    if (braces?.chosen.length !== trial.length) continue
     const next = evaluated(bytes, trial, before, settings)
     if (next.excess < result.excess) {
       current = trial
+      index = braces.index
       result = next
     }
-    if (result.excess === 0) return { chosen: current, findings: result.findings }
+    if (result.excess === 0) return { chosen: current, index, findings: result.findings }
     if (!result.commentShaped) break
   }
   // A later pass can resolve a warning exposed by an earlier replacement.
-  return { chosen: current, findings: result.findings }
+  return { chosen: current, index, findings: result.findings }
 }
 
 /** C2-T-049: the options of the lint run that finds what to fix; each rule keeps its lint default (C2-T-031, C2-W-156). */
@@ -527,6 +530,8 @@ interface PassCounts { output: string, applied: Map<string, number> }
 
 interface RunResult extends PassCounts {
   batches: Batch[]
+  /** The nodes of the output, or null where no pass changed the source. */
+  index: SpanIndex | null
   findings: readonly Diagnostic[]
   /** The protected text of the output, or null where a pass rewrote a block around it: that ends the run. */
   kept: ProtectedText | null
@@ -540,7 +545,7 @@ function movedMarks(marks: Marks, map: EditMap): Marks {
 }
 
 /** What a run leaves alone: single findings, the labels of references that would be lost, and all rules but `only`. */
-interface Withheld { keys: Set<string>, marks: Marks, text: ProtectedText, only: string | undefined }
+interface Withheld { keys: Set<string>, rules: Set<string>, marks: Marks, text: ProtectedText, only: string | undefined }
 
 /** An id line above the heading changes no label. */
 function keepsLabels(rule: string): boolean {
@@ -552,14 +557,16 @@ function meets(text: ProtectedText, rule: string, { start, end }: Region): boole
   return text.touches(start, rule === 'djot-plus-bullet' ? start + 1 : end)
 }
 
-function allowed(candidate: Candidate, { keys, marks, only }: Withheld, text: ProtectedText): boolean {
-  return !keys.has(candidate.key) && !marks.has(candidate.range.start) && (only === undefined || candidate.rule === only) &&
+function allowed(candidate: Candidate, { keys, rules, marks, only }: Withheld, text: ProtectedText): boolean {
+  return !keys.has(candidate.key) && !rules.has(candidate.rule) && !marks.has(candidate.range.start) &&
+    (only === undefined || candidate.rule === only) &&
     (keepsLabels(candidate.rule) || !meets(text, candidate.rule, candidate.range))
 }
 
 function runPasses(source: string, settings: LintOptions, withheld: Withheld, original: readonly Diagnostic[]): RunResult {
   const applied = new Map<string, number>()
   const batches: Batch[] = []
+  let index: SpanIndex | null = null
   let marks = withheld.marks
   let kept: ProtectedText | null = withheld.text
   let bytes: Uint8Array = encoder.encode(source)
@@ -573,13 +580,14 @@ function runPasses(source: string, settings: LintOptions, withheld: Withheld, or
     if (batch === null) break
     const map = editMap(batch.chosen)
     batches.push({ bytes, chosen: batch.chosen, map })
+    index = batch.index
     bytes = apply(bytes, batch.chosen)
     findings = batch.findings
     marks = movedMarks(marks, map)
     kept = text.moved(map)
     for (const candidate of batch.chosen) applied.set(candidate.rule, (applied.get(candidate.rule) ?? 0) + 1)
   }
-  return { output: decoder.decode(bytes), applied, batches, findings, kept }
+  return { output: decoder.decode(bytes), applied, batches, index, findings, kept }
 }
 
 function chosenOf({ batches }: RunResult): Candidate[] {
@@ -637,9 +645,15 @@ function excludeCause(sites: readonly Site[], excluded: Set<string>, chosen: rea
   return excluded.size > before
 }
 
-interface ClosedPassResult extends PassCounts { settled: boolean, findings: readonly Diagnostic[], batches: readonly Batch[] }
+interface ClosedPassResult extends PassCounts {
+  settled: boolean
+  findings: readonly Diagnostic[]
+  batches: readonly Batch[]
+  index: SpanIndex | null
+}
 
-function excludeIncomplete(result: RunResult, excluded: Set<string>): boolean {
+/** Whether edits of an incomplete rule are now withheld. */
+function excludeIncomplete(result: RunResult, { keys: excluded, rules }: Withheld, limit: RuleLimit): boolean {
   const { kept } = result
   const remaining: ReadonlySet<string> = new Set(result.findings.filter(({ code, range }) => range === undefined || kept === null ||
     !meets(kept, code, { start: range.startOffset, end: range.endOffset })).map((finding) => finding.code))
@@ -651,7 +665,9 @@ function excludeIncomplete(result: RunResult, excluded: Set<string>): boolean {
     excluded.add(candidate.key)
     grew = true
   }
-  return grew
+  if (!grew) return false
+  for (const rule of limit.exhausted(result.batches[MAX_PASSES - 1]?.chosen, incomplete)) rules.add(rule)
+  return true
 }
 
 /** The runs that each may keep the labels of more references; after them every label is kept. */
@@ -668,6 +684,7 @@ class ClosedPass {
   #references: References | undefined
   #labels: KeptLabels | undefined
   readonly #withheld: Withheld
+  readonly #limit = new RuleLimit()
   #labelRounds = 0
   #exclusions = 0
 
@@ -678,7 +695,7 @@ class ClosedPass {
     this.#settings = settings
     this.#includes = includes
     this.#original = original
-    this.#withheld = { keys: new Set(), marks, text: new ProtectedText([]), only }
+    this.#withheld = { keys: new Set(), rules: new Set(), marks, text: new ProtectedText([]), only }
     this.#baseline = counts(original)
     this.#originalSites = sites(original, bytes)
   }
@@ -691,13 +708,13 @@ class ClosedPass {
       if (lost === null) continue
       // Do not report a rule as fixed when an unfixable occurrence of that rule remains.
       // Withhold all of its edits together; independent rules can still be applied.
-      if (excludeIncomplete(result, this.#withheld.keys)) continue
+      if (excludeIncomplete(result, this.#withheld, this.#limit)) continue
       const bad = [...lost, ...this.#addedSites(result)]
       if (bad.length === 0) return { ...result, settled: this.#settled(result) }
       const count = 2 ** Math.max(0, this.#exclusions++ - SINGLE_EXCLUSIONS)
       if (!excludeCause(bad, this.#withheld.keys, chosenOf(result), count)) break
     }
-    return { output: this.#source, applied: new Map(), settled: true, findings: this.#original, batches: [] }
+    return { output: this.#source, applied: new Map(), settled: true, findings: this.#original, batches: [], index: null }
   }
 
   #read(source: string, bytes: Uint8Array): References {
@@ -740,7 +757,7 @@ class ClosedPass {
     if (kept === null || (kept.regions.length > 0 && result.applied.has('plus-attach'))) return false
     const marks = result.batches.reduce((moved, { map }) => movedMarks(moved, map), this.#withheld.marks)
     return candidates(encoder.encode(result.output), result.findings, this.#settings)
-      .every((candidate) => !allowed(candidate, { keys: new Set(), marks, text: kept, only: undefined }, kept))
+      .every((candidate) => !allowed(candidate, { keys: new Set(), rules: new Set(), marks, text: kept, only: undefined }, kept))
   }
 }
 
@@ -762,8 +779,8 @@ function attempt(source: string, options: LintOptions, original: readonly Diagno
   /** Whether nothing is left to do. */
   const step = (only?: string): boolean => {
     const result = new ClosedPass(output, options, findings, marks, only).run()
-    if (result.batches.length === 0) return true
-    lost = displaced(encoder.encode(result.output), [...batches, ...result.batches])
+    if (result.index === null) return true
+    lost = displaced(encoder.encode(result.output), result.index, [...batches, ...result.batches])
     if (lost.length > 0) return true
     const settled = result.settled || result.output === output
     batches.push(...result.batches)
@@ -810,7 +827,7 @@ export function fixEditsFor(source: string, diagnostic: Diagnostic): SourceEdit[
   const bytes = encoder.encode(source)
   if (diagnostic.range === undefined || diagnostic.range.endOffset > bytes.length) return null
   const found = candidates(bytes, [diagnostic])
-  if (found.length === 0 || verified(bytes, found).length === 0) return null
+  if (found.length === 0 || verified(bytes, found) === null) return null
   // The one edit alone must keep each reference, as `[**N**]` whose definition keeps its label.
   const before = readReferences(parse(bytes, { positions: true }), bytes)
   if (before.uses.length > 0) {

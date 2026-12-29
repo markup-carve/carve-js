@@ -99,7 +99,7 @@ function spans(bytes: Uint8Array): Span[] {
   return result
 }
 
-type SpanIndex = ReadonlyMap<string, SpanGroup>
+export type SpanIndex = ReadonlyMap<string, SpanGroup>
 
 function spanGroup(found: Span[]): SpanGroup {
   const group: SpanGroup = { spans: found.sort((a, b) => a.start - b.start), maxEnds: [] }
@@ -134,17 +134,20 @@ function holds(candidate: Candidate, at: number, index: SpanIndex): boolean {
   return heldBySpan(candidate, at, group, low - 1, index.get('text'))
 }
 
-/** A fix holds only where its node stands in the fixed source; the others are left for the author. */
-export function verified(bytes: Uint8Array, chosen: readonly Candidate[]): Candidate[] {
+/** The fixes that hold, and the nodes of the source with them applied. */
+export interface Verified { chosen: Candidate[], index: SpanIndex }
+
+/** A fix holds only where its node stands in the fixed source; the others are left for the author. Null where none holds. */
+export function verified(bytes: Uint8Array, chosen: readonly Candidate[]): Verified | null {
   let kept = [...chosen]
   for (let round = 0; round < 4 && kept.length > 0; round++) {
     const index = spanIndex(apply(bytes, kept))
     const map = editMap(kept)
     const holding = kept.filter((candidate) => holds(candidate, map.before(candidate.plan.at), index))
-    if (holding.length === kept.length) return kept
+    if (holding.length === kept.length) return { chosen: kept, index }
     kept = holding
   }
-  return []
+  return null
 }
 
 /** The edits of one pass, the source they apply to, and where they moved the text. */
@@ -209,10 +212,9 @@ function finalPlaces(offset: number, batches: readonly Batch[]): readonly [numbe
 /**
  * C2-T-049: the edits whose replacement no longer stands in the output of all passes, as the offsets of their findings in
  * the source. A later pass can turn the text around an earlier edit into code, as the second mark of `+ +` before a fence
- * does.
+ * does. `index` holds the nodes of the output.
  */
-export function displaced(output: Uint8Array, batches: readonly Batch[]): number[] {
-  const index = spanIndex(output)
+export function displaced(output: Uint8Array, index: SpanIndex, batches: readonly Batch[]): number[] {
   const code = verbatim(output, index)
   const result: number[] = []
   for (const [pass, batch] of batches.entries()) {
@@ -227,7 +229,8 @@ export function displaced(output: Uint8Array, batches: readonly Batch[]): number
       const own = BLOCKS.has(plan.node) ? code.block : code.inline
       // A heading id also edits the references elsewhere, and a pair its closer.
       const editLives = ({ start }: Edit): boolean => {
-        const literal = start === plan.at || plan.node === 'code_block' ? own : code.inline
+        if (start === plan.at) return true // The check of `places` covers it.
+        const literal = plan.node === 'code_block' ? own : code.inline
         return finalPlaces(batch.map.before(start), later)?.some((at) => live(at, literal)) ?? true
       }
       if ((places?.some((at) => stands(candidate, at, index) && live(at, own)) ?? true) && plan.edits.every(editLives)) continue

@@ -105,3 +105,19 @@ describe('a line that is code once the marks around it are fixed (carve#8907)', 
     expect((user + system) / 1000).toBeLessThan(500)
   })
 })
+
+describe('a rule that ten passes cannot finish', () => {
+  const block = '+ + ```diff\n    + added\n    ```\n\n'
+
+  it.each([11, 25, 61])('keeps all bullets of %i blocks and still applies the other rules', (count) => {
+    const blocks = block.repeat(count)
+    expect(fix(`**a** x\n\n${blocks}y\n`, bullets))
+      .toMatchObject({ output: `*a* x\n\n${blocks}y\n`, applied: { 'markdown-strong-double-star': 1 } })
+  })
+
+  it('still applies a rule that is unfinished only because the bullets are', () => {
+    const blocks = (count: number): string => '+ + ```diff\n    + added\n    ```\n'.repeat(count)
+    const source = `${blocks(1)}_a **b_ c**\n::: |\n{a=} x\n:::\n${blocks(18)}[**N**][]\n\n${blocks(4)}[**N**]\n\n${blocks(7)}**b** and _e_\n`
+    expect(fix(source, bullets).applied).toEqual({ 'markdown-strong-double-star': 1 })
+  })
+})
