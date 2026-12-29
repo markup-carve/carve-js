@@ -15,7 +15,7 @@ export const HELD: ReadonlyMap<string, { fields: readonly string[], fix: string 
   ...['CC-8310', 'CC-8311'].map((id) =>
     [id, { fields: ['diagnosticsComplete'], fix: 'carve#8855: the next pin reports the emphasis around math' }] as const),
   ...['CC-717', 'CC-1819'].map((id) =>
-    [id, { fields: ['diagnostics:deprecated-separator-row'], fix: 'carve#8881: the next pin splits the separator row over two rules' }] as const),
+    [id, { fields: ['diagnostics:deprecated-separator-row'], fix: 'carve#8881: the next pin splits the row over two rules' }] as const),
   ['CC-1233', { fields: ['html'], fix: 'carve#8878: the next pin writes the attributes of a tab on its panel' }],
 ])
 
