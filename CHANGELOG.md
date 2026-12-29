@@ -11,7 +11,12 @@ Releases up to 0.1.6 are in [CHANGELOG-0.1.md](CHANGELOG-0.1.md).
 
 ### Fixes
 
-- The writer keeps a heading whose content starts with a line ending, also one split over several nodes, and leaves that line ending out. It reports each text of a heading that loses a line ending, also behind a blank line and in a section.
+- HTML import reads two unpaired low surrogates in a row instead of refusing the document, and reports exact ranges for text before an unfinished tag. The dependency `parse5` moves to 8.1.1, which fixes [GHSA-wp8c-jm64-5g84](https://github.com/advisories/GHSA-wp8c-jm64-5g84) (#7015).
+- With `parse5` 8, the end tag of an SVG or MathML element no longer closes it while an HTML element inside it is open, as the HTML Standard says. For `<svg><title><b>x</title>y</svg>`, what follows stays inside the SVG (#7015).
+- `entities`, a dependency of `parse5` 8, declares Node.js 20.19 or later. On Node.js 20.0 to 20.18 the package still runs, but npm warns at install, and installers that enforce `engines` refuse it (#7015).
+- The writer reports a lost full reference whose label reads back as a shortcut reference, also beside a lost image in it (#7019).
+- `carve fix` leaves a line as written when another fix turns the text around it into code, such as `+ added` in a code block of a `+` list item (#7048).
+- The writer keeps a heading whose content starts with a line ending, also one split over several nodes, and leaves that line ending out. It reports each node of a heading that loses something at a line ending, also behind a blank line and in a section (#7055).
 
 ## [0.2.3] - 2026-12-18
 
