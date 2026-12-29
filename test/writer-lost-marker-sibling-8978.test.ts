@@ -45,4 +45,8 @@ describe('an item below a first marker that loses its only CR', () => {
   it('escapes as usual where a bracket of another group waits for the read-back', () => {
     expect(fmt('- \r\r\n- }\n\n[b]{\n')).toEqual(['- \r\n- \\}\n\n[b]{\n', lost(0, 1)])
   })
+
+  it('keeps a link below an item whose bracket could take its closer', () => {
+    expect(fmt('- \r\r\n- *[*\n- [l](u)\n- `c`](u)\n')[0]).toBe('- \r\n- *\\[*\n- [l](u)\n- `c`\\](u)\n')
+  })
 })

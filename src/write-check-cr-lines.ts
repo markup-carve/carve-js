@@ -6,10 +6,10 @@ import { braceBlock } from './write-attributes.ts'
 import type { Check } from './write-check-state.ts'
 import { hasLineEndCrs, lineEndCrs } from './write-line-end-cr.ts'
 import type { Writer } from './write-state.ts'
-import { holdsUndecidedBracket } from './write-undecided-brackets.ts'
+import { holdsUndecidedBracket, pairsAcross } from './write-undecided-brackets.ts'
 
 const CR_LINE = /^[ \t]*\r$/u
-const VALUE_CR = /\r(?:\n|$)/u
+const VALUE_CR = /\r(?:[ \n]|$)/u
 const LF = 10
 const CR = 13
 const BEFORE_CR: ReadonlySet<number> = new Set([9, LF, 32, 62])
@@ -94,11 +94,14 @@ function blocksOf(roots: readonly Node[]): Node[] {
   return found
 }
 
+const endsInCr = (node: Node | undefined): boolean => node?.type === 'text' && node.value.endsWith('\r')
+
 /**
  * Whether a CR ends a line of `node` that is written from a field, such as code, a comment or an alt text. `lineEndCrs` finds
  * those of texts and of line comments in a leaf.
  */
 function endsFieldLineInCr(node: Node): boolean {
+  if (node.type === 'line') return endsInCr(node.children.at(-1))
   if (node.type === 'text') return false
   if (node.type === 'image' && node.alt?.includes('\r\n')) return true
   return 'value' in node && typeof node.value === 'string' && VALUE_CR.test(node.value)
@@ -108,7 +111,7 @@ const itemsStayApart = new WeakMap<Writer['topBlocks'], boolean>()
 
 /**
  * Whether the losses of the document leave its lists to their items: each CR that it loses at a line end stands alone behind the
- * marker of its block, and no bracket waits for the read-back of one group among several.
+ * marker of its block, no brackets can pair across the leaves, and none waits for the read-back of one group among several.
  */
 function keepsItemsApart(topBlocks: Writer['topBlocks'], isAlone: boolean): boolean {
   let isApart = itemsStayApart.get(topBlocks)
@@ -118,8 +121,9 @@ function keepsItemsApart(topBlocks: Writer['topBlocks'], isAlone: boolean): bool
     const owners = blocks.filter((node) => MARKER_OWNERS.has(node.type))
     const markers = new Set(owners.map((owner) => loneCr(childNodes(owner)[0])))
     const leaves = blocks.filter(isInlineParent)
-    isApart = lineEndCrs(roots, new Set()).every((node) => markers.has(node)) && !blocks.some(endsFieldLineInCr) &&
-      !leaves.some((leaf) => inlinesOf(leaf).some(endsFieldLineInCr)) && (isAlone || !leaves.some(holdsUndecidedBracket))
+    const losesOther = !lineEndCrs(roots, new Set()).every((node) => markers.has(node)) || blocks.some(endsFieldLineInCr) ||
+      leaves.some((leaf) => inlinesOf(leaf).some(endsFieldLineInCr))
+    isApart = !losesOther && !pairsAcross(leaves) && (isAlone || !leaves.some(holdsUndecidedBracket))
     itemsStayApart.set(topBlocks, isApart)
   }
   return isApart
