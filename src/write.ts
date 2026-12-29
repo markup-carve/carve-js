@@ -37,7 +37,7 @@ import { groupEnd } from './write-group-shape.ts'
 import { validateLayout } from './layout-validate.ts'
 import { readAbbreviations, readLayout, SourceTableRows } from './write-layout-sidecar.ts'
 import { clearGroupChoices, restoreEarlyState, saveEarlyState } from './write-plan-group.ts'
-import { readsBack, resetRewriteCache } from './write-plan-readback.ts'
+import { groupEqual, readsBack, resetRewriteCache } from './write-plan-readback.ts'
 import { restoreGroup, saveGroup } from './write-repair-group.ts'
 import { groupNodes, refused, repairBudget, resetLines, WORK_FACTOR, WORK_FLOOR, writeShieldedGroup } from './write-repair-state.ts'
 import { referenceHrefLosses, withSourceAlts } from './write-source-links.ts'
@@ -244,7 +244,7 @@ function writeGroupWithReports(w: Writer, run: WriterRun, document: DocumentNode
   const end = writeGroupBesideLosses(w, { steps, run, document, from, first })
   if (run.check && w.losses.entries.length > mark.entries && !refused(w)) {
     loseAttributeLines(w, document.children.slice(from, end), (node) => followingAttributes(w, node))
-    loseCaptions(w, { steps, run, document, from, end, mark })
+    loseCaptions(w, { steps, run, document, from, first, end, mark })
   }
   return end
 }
@@ -280,7 +280,7 @@ function writeRepeatedGroup(w: Writer, run: WriterRun, document: DocumentNode, f
 
 // Read when a group is written: the import cycle of these modules can still be loading here.
 const groupSteps = (): GroupSteps => ({
-  readCore: coreReadback, readsBack, refused, repairBudget, resetLines, restoreEarlyState, restoreGroup, saveEarlyState,
+  groupEqual, readCore: coreReadback, readsBack, refused, repairBudget, resetLines, restoreEarlyState, restoreGroup, saveEarlyState,
   saveGroup, writeBlocks, writeShieldedGroup,
 })
 
