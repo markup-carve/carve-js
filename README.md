@@ -14,7 +14,7 @@ carve-js is the Carve 0.2 reference engine for TypeScript and JavaScript applica
 npm install @markup-carve/carve
 ```
 
-Node.js 20 or later is required in Node environments.
+Node.js 20.19 or later is required in Node environments.
 
 ## Usage
 
