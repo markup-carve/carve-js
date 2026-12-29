@@ -95,6 +95,17 @@ describe('a caption behind a lost block', () => {
     expect(write(quote(paragraph(text('a\n\nb')), image))[1]).toEqual(['field /0/0/0/value', 'field /0/1/caption/0/attrs'])
   })
 
+  it('keeps the report of its block where the caption loses more in the group than alone', () => {
+    // Beside the split paragraph the text takes no escape, so it reads as the mark of a number.
+    expect(write(quote(paragraph(text('a\n\nb')), table(named(text('#')))))).toEqual(['> a\n>\n> b\n>\n> | a |\n> ^ #\n',
+      ['field /0/0/0/value', 'structure /0/1', 'field /0/1/caption/0/attrs']])
+  })
+
+  it('is reported where a node that it holds is lost in front of it too', () => {
+    const shared = ruby()
+    expect(write(quote(heading(shared), table(named(shared, text('b')))))[1]).toContain('field /0/1/caption/0/attrs')
+  })
+
   it('has no report where nothing in it is lost', () => {
     const code: Inline = { type: 'code', value: 'x' }
     expect(write(quote(heading(ruby()), table(paragraph(code)), table(paragraph(text('*k*')))))[1]).toEqual(['structure /0/0/0'])
