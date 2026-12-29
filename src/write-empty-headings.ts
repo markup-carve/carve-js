@@ -64,7 +64,7 @@ function withLost(document: DocumentNode, kept: readonly Diagnostic[], headings:
     const place = placeOf(frame, ordinal)
     // The loss of a node covers what stands in a slot that is never written.
     const isHeld = above?.mark === true &&
-      (above.node.type === 'citation_group' || isWritten(above.node, step.replace(/\/\d+$/u, '')))
+      (above.node.type === 'citation_group' ? !step.startsWith('metadata/') : isWritten(above.node, step.replace(/\/\d+$/u, '')))
     frame.mark = isHeld || headings.has(place.pointer)
     if (isHeld && node.type === 'text') pushAll(losses, unhostedLosses(node, place))
     if (!lost.has(place.pointer)) return
