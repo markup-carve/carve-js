@@ -82,6 +82,15 @@ describe('a heading without content', () => {
     expect(write(heading(inline), d())).toEqual(['d\n', lost('/0', '/0/0', '/0/0/fallback/0')])
   })
 
+  it('has a report for each field that a text in it cannot carry', () => {
+    const blank = (): Inline => ({ type: 'text', value: ' ', attrs: { id: 'k' }, dir: 'rtl' })
+    const fields = (path: string): string[] => [`field ${path}/attrs`, `field ${path}/dir`]
+    expect(write(heading(blank()), d())).toEqual(['d\n', [...lost('/0'), ...fields('/0/0')]])
+    expect(write(heading(ruby(), caps(blank())), d())).toEqual(['d\n', [...lost('/0'), ...fields('/0/1/0')]])
+    expect(write(heading(extension(ruby(), blank())), d()))
+      .toEqual(['d\n', [...lost('/0', '/0/0', '/0/0/fallback/0'), ...fields('/0/0/fallback/1')]])
+  })
+
   it('is not one with a ruby beside a text, a comment or a CR', () => {
     expect(write(heading(ruby(), text('a')), d())).toEqual(['= a\n\nd\n', lost('/0/0')])
     expect(write(heading(ruby(), { type: 'comment', form: 'braced', value: 'c' }), d())).toEqual(['= {% c %}\n\nd\n', lost('/0/0')])

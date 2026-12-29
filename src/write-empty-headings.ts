@@ -1,14 +1,16 @@
 // C2-W-057: a heading with no content is left out and reported. What it holds can write nothing in more ways than having no
 // child, so such a heading is emptied before the write. Its report stands for what it held, but an extension in it and what
-// the fallback of that holds have reports of their own (C2-W-117).
+// the fallback of that holds have reports of their own, as have the fields that no text can carry (C2-W-117).
 import { pushAll } from './arrays.ts'
 import { childNodes, type DocumentNode, forEachSlot, isInlineParent, isQualifiedExtension, type Node, nodeAt } from './ast.ts'
+import { type Diagnostic, inDocumentOrder, placeAt, placeOf, walkPlaces } from './diagnostics.ts'
 import { isWritten, refusedSources } from './write-empty-bodies.ts'
 import { type LeavingOut, MovedLists, owned, withRefused } from './write-moved-lists.ts'
 import { omittedPair, writesFallback } from './write-pairs.ts'
 import { copySlotTree } from './write-slot-copy.ts'
 import { withoutSources } from './write-source-places.ts'
-import { withLosses } from './write-split-text.ts'
+import { lossOf } from './write-state.ts'
+import { unhostedLosses } from './write-unhosted-fields.ts'
 import type { WriteOptions, WriteOutput } from './write.ts'
 
 const BLANK = /^[ \t\n]*$/u
@@ -53,6 +55,25 @@ function lostIn(nodes: readonly Node[], slot: string, inFallback: boolean): stri
   })
 }
 
+/** `kept` with a loss at each of the paths `lost`, and at each field of a text in `headings` that source has no place for. */
+function withLost(document: DocumentNode, kept: readonly Diagnostic[], headings: ReadonlySet<string>,
+  lost: ReadonlySet<string>): Diagnostic[] {
+  const losses: Diagnostic[] = []
+  walkPlaces(document, (frame, ordinal) => {
+    const { node, above } = frame
+    const place = placeOf(frame, ordinal)
+    const isHeld = above?.mark === true
+    frame.mark = isHeld || headings.has(place.pointer)
+    if (!isHeld) return
+    if (node.type === 'text') pushAll(losses, unhostedLosses(node, place))
+    if (!lost.has(place.pointer)) return
+    const entry = lossOf(node, null)
+    placeAt(entry, node, place, '')
+    losses.push(entry)
+  })
+  return inDocumentOrder(document, [...kept, ...losses])
+}
+
 type Written = LeavingOut & { output: WriteOutput }
 
 function writeEmptied<T extends Written>(document: DocumentNode, options: WriteOptions | undefined, headings: readonly string[],
@@ -71,7 +92,7 @@ function writeEmptied<T extends Written>(document: DocumentNode, options: WriteO
   const written = write(copy, lists.options(options))
   const { output } = written
   return withRefused({ ...written, output: { ...output,
-    diagnostics: withLosses(document, output.diagnostics, new Map(lost.map((path) => [path, null]))) } },
+    diagnostics: withLost(document, output.diagnostics, new Set(headings), new Set(lost)) } },
   lost.filter((path) => { const node = nodeAt(document, path); return node !== null && isQualifiedExtension(node) }))
 }
 

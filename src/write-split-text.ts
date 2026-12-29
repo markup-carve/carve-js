@@ -719,8 +719,7 @@ function holdsBlankText(root: DocumentNode): boolean {
   return false
 }
 
-/** `kept` with a loss at each of the paths of `added`, or at the field that it names there. */
-export function withLosses(document: DocumentNode, kept: Diagnostic[], added: ReadonlyMap<string, string | null>): Diagnostic[] {
+function withLosses(document: DocumentNode, kept: Diagnostic[], added: ReadonlyMap<string, string | null>): Diagnostic[] {
   if (added.size === 0) return kept
   const losses: Diagnostic[] = []
   walkPlaces(document, (frame, ordinal) => {
