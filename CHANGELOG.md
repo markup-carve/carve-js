@@ -9,6 +9,10 @@ Releases up to 0.1.6 are in [CHANGELOG-0.1.md](CHANGELOG-0.1.md).
 
 ## [Unreleased]
 
+### Fixes
+
+- The writer keeps a heading whose content starts with a line ending, also one split over several nodes, and leaves that line ending out. It reports each text of a heading that loses a line ending, also behind a blank line and in a section.
+
 ## [0.2.3] - 2026-12-18
 
 ### Fixes
