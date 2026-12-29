@@ -67,11 +67,13 @@ it.each([
 
 // C2-I-090: no name forms behind a word character, so the marks behind such a name keep what the repair gives them.
 it.each([
-  ['behind text', `<p>*x${MENTION}*<a href="u">l</a></p>`, '\\*x@u*[l](u)\n'],
-  ['behind another name, before a highlight', `<p>${MENTION}${MENTION}*<mark>{</mark></p>`, '@u@u\\*{=\\{=}\n'],
-  ['inside an emphasis', `<p><em>${MENTION}${TAG}/${TAG}</em></p>`, '/@u#u\\/#u/\n'],
-])('keeps the text beside a name that cannot be spelled: %s', (_name, html, expected) => {
+  ['behind text', `<p>*x${MENTION}*<a href="u">l</a></p>`, '\\*x@u*[l](u)\n', ['structure-unspellable']],
+  ['behind another name, before a highlight', `<p>${MENTION}${MENTION}*<mark>{</mark></p>`, '@u@u\\*{=\\{=}\n', ['structure-unspellable']],
+  ['behind a name with an attribute', `<p>*x <span class="mention" id="q"><strong>@u</strong></span>${MENTION}*<code>m</code></p>`,
+    '\\*x @u@u*`m`\n', ['field-unspellable']],
+  ['inside an emphasis', `<p><em>${MENTION}${TAG}/${TAG}</em></p>`, '/@u#u\\/#u/\n', ['structure-unspellable']],
+])('keeps the text beside a name that cannot be spelled: %s', (_name, html, expected, codes) => {
   const imported = importDocument(html, { from: 'html' })
   expect(imported.source).toBe(expected)
-  expect(imported.diagnostics.map(({ code }) => code)).toEqual(['structure-unspellable'])
+  expect(imported.diagnostics.map(({ code }) => code)).toEqual(codes)
 })

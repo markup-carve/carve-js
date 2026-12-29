@@ -14,14 +14,19 @@ import { childNodes, inlineTitleOf, isBreak, isInlineParent, type RubyNode, writ
 import { BRACED_MARKS } from './inline-tables.ts'
 import { isAsciiAlphanumeric, isWordCharacter } from './unicode.ts'
 import { usesHardBreakOpener } from './write-hard-break-div.ts'
+import { writesFallback } from './write-pairs.ts'
 import { BRACKETED, type Check, CLOSING_MARKS, contentClosers, escapeAt, isEscaped } from './write-check.ts'
 
 /** One leaf of the inline content of a block: a text node, a break, or the markup of another inline node. */
 type Leaf = { text: TextNode, lineStart: boolean }
-  | { text: null, kind: 'break' | 'markup' | 'space', dash?: boolean, mark?: string, backslash?: boolean, name?: BareName }
+  | ({ text: null, kind: 'break' | 'markup' | 'space', dash?: boolean, mark?: string, backslash?: boolean } & MarkupEnd)
 
-/** The last character of a name, and whether the name forms where it stands. */
-interface BareName { last: number, forms: boolean }
+interface MarkupEnd {
+  /** The last character the source holds here, where that is no closing mark. */
+  last?: number | undefined
+  /** `last` ends a name that forms where it stands. */
+  formed?: boolean
+}
 
 interface KindBlock {
   leaves: Leaf[]
@@ -105,14 +110,15 @@ function flatten(nodes: readonly Node[], out: Leaf[], bareBreaks: boolean): void
 }
 
 function flattenMarkup(node: Node, out: Leaf[], bareBreaks: boolean): void {
-  const name = bareName(node, out)
+  const before = lastWritten(out)
   // The source of a smart dash is hyphens that the written text joins (C2-W-099).
   const dash = node.type === 'smart_punctuation' && ONLY_HYPHENS.test(node.source)
   out.push({ text: null, kind: 'markup', dash })
   if (node.type === 'ruby') flattenPairs(node, out, bareBreaks)
   else flatten(childNodes(node), out, bareBreaks)
-  if (name !== undefined) {
-    out.push({ text: null, kind: 'markup', name })
+  const end = markupEnd(node, before, out)
+  if (end !== null) {
+    out.push({ text: null, kind: 'markup', dash, ...end })
     return
   }
   // The closer of a paired node starts with its mark in either form, so a text brace before it reads as `{` and that mark.
@@ -120,21 +126,34 @@ function flattenMarkup(node: Node, out: Leaf[], bareBreaks: boolean): void {
   out.push(mark === undefined ? { text: null, kind: 'markup', dash } : { text: null, kind: 'markup', dash, mark })
 }
 
-/** C2-I-047: the bare name that ends the source of `node`, whose last character stands before what follows, or ''. */
-function writtenName(node: Node): string {
-  if (node.type !== 'mention' && node.type !== 'tag' && node.type !== 'abbreviation') return ''
-  if (node.attrs !== undefined || node.lang !== undefined || node.dir !== undefined) return ''
-  if (node.type === 'mention') return node.target
-  return node.type === 'tag' ? node.name : node.key
+/** How the source of `node` ends where no closing mark ends it, `before` being the character before the node; else null. */
+function markupEnd(node: Node, before: number | undefined, out: readonly Leaf[]): MarkupEnd | null {
+  // C2-I-026: a braced comment counts as nothing for its neighbors.
+  if (node.type === 'comment' && node.form === 'braced') return { last: before }
+  if (node.type === 'small_caps' || (node.type === 'inline_extension' && writesFallback(node))) return { last: lastWritten(out) }
+  const last = lastCodePoint(writtenName(node))
+  if (last === undefined) return null
+  // C2-I-090: no name forms behind a word character.
+  const formed = node.attrs === undefined && node.lang === undefined && node.dir === undefined &&
+    (before === undefined || !isWordCharacter(before))
+  return { last, formed }
 }
 
-/** C2-I-090: the bare name of `node` behind the leaves `before`. No name forms behind a word character. */
-function bareName(node: Node, before: readonly Leaf[]): BareName | undefined {
-  const last = lastCodePoint(writtenName(node))
-  if (last === undefined) return undefined
-  const leaf = before[before.length - 1]
-  const previous = leaf === undefined ? undefined : leaf.text === null ? leaf.name?.last : lastCodePoint(leaf.text.value)
-  return { last, forms: previous === undefined || !isWordCharacter(previous) }
+/** The bare name that ends the source of `node`, or ''. */
+function writtenName(node: Node): string {
+  if (node.type === 'mention') return node.target
+  if (node.type === 'tag') return node.name
+  return node.type === 'abbreviation' ? node.key : ''
+}
+
+/** The last character the source of the leaves `out` holds, or undefined where a line start or a mark ends it. */
+function lastWritten(out: readonly Leaf[]): number | undefined {
+  for (let at = out.length - 1; at >= 0; at--) {
+    const leaf = out[at]
+    if (leaf === undefined || leaf.text === null) return leaf?.last
+    if (leaf.text.value !== '') return lastCodePoint(leaf.text.value)
+  }
+  return undefined
 }
 
 function lastCodePoint(value: string): number | undefined {
@@ -312,15 +331,14 @@ function edge(block: KindBlock, index: number, step: number): number {
   if (next === undefined) return -1
   if (next.text === null) return markupEdge(next, step)
   const value = next.text.value
-  if (value === '') return 0x21
-  return step < 0 ? lastCodePoint(value)! : value.codePointAt(0)!
+  return (step < 0 ? lastCodePoint(value) : value.codePointAt(0)) ?? 0x21
 }
 
 function markupEdge(leaf: Leaf & { text: null }, step: number): number {
   if (leaf.backslash === true && step > 0) return ESCAPE_CODE
   if (leaf.kind === 'space') return 0x20
   if (leaf.kind === 'break') return -1
-  return step < 0 && leaf.name?.forms === true ? leaf.name.last : 0x21
+  return step < 0 && leaf.formed === true ? leaf.last ?? 0x21 : 0x21
 }
 
 /**
