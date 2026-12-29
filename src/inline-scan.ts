@@ -148,11 +148,6 @@ function stopsShort(state: InlineState): boolean {
   return state.closedNotes === null && state.caretInNote && state.notesOpen > 0 && state.shortReadsLeft > 0
 }
 
-/** C2-H-172: what a scanner stepped over can still end up as text. */
-function findBidi(state: InlineState, from: number, to: number): void {
-  if (!state.bidi) state.bidi = holdsBidiControl(state.text, from, to)
-}
-
 /** Whether the pass may stop at the line start `pos`. */
 function stopsAtLine(state: InlineState, pos: number): boolean {
   return endsInImages(state, pos) || stopsShort(state)
@@ -171,7 +166,8 @@ function scanPass(state: InlineState, mark: ScanMark, goal: number): number {
       pos++
     } else if (STARTS_TOKEN[code] === 1) {
       const next = SCANNERS[code]!(state, pos)
-      if (next > pos + 1) findBidi(state, pos + 1, next)
+      // C2-H-172: what a scanner stepped over can still end up as text.
+      if (next > pos + 1 && !state.bidi) state.bidi = holdsBidiControl(text, pos + 1, next)
       pos = next
       if (code === LF && pos >= goal && stopsAtLine(state, pos)) break
     } else {
