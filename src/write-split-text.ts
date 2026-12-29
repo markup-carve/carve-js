@@ -4,20 +4,21 @@ import { buildSource } from './ast-blocks.ts'
 import { pushAll } from './arrays.ts'
 import { foldLabel } from './ast-attributes.ts'
 import {
-  childNodes, type CitationGroupNode, type CodeNode, type DocumentNode, forEachSlot, isBlockParent, isBreak, isInlineParent, type Node,
-  nodeAt, type TextNode,
+  childNodes, type CitationGroupNode, type CodeNode, type CommentNode, type DocumentNode, forEachSlot, isBlockParent, isBreak,
+  isInlineParent, type Node, nodeAt, type TextNode,
 } from './ast.ts'
 import { type Diagnostic, inDocumentOrder, placeAt, placeOf, walkPlaces } from './diagnostics.ts'
 import { ByteCursor } from './positions.ts'
 import { writesSlotOf } from './write-code-runs.ts'
 import { type NodeRange, NodeRanges } from './write-copied-ranges.ts'
 import { formKindOf, leftOutOf } from './write-live-copied.ts'
-import { attributeKeys, INLINE_TYPES } from './write-live-constructs.ts'
+import { attributeKeys, holdsCommentOpener, INLINE_TYPES } from './write-live-constructs.ts'
 import { hasInlineSource } from './write-source-places.ts'
 import { isUnmarked } from './write-split-lines.ts'
 import { withKeptLinks } from './write-lost-links.ts'
 import { unreportedBreaks } from './write-lost-breaks.ts'
 import { lossOf } from './write-state.ts'
+import { ESCAPE_MARK } from './write-tables.ts'
 
 const STRUCTURE = 'structure-unspellable'
 const BLANK_LINE = /\n[ \t\r]*\n/u
@@ -160,6 +161,43 @@ function splitLeaves(all: readonly Placed[], read: readonly Placed[]): SplitLeaf
   })
 }
 
+interface ReportedLeaf extends SplitLeaf {
+  /** Whether each node but the texts is reported. */
+  isNamed: boolean
+}
+
+/**
+ * The other leaves of the tree `all` with a text whose value is reported: it can stand in the source once its escapes do.
+ * Where a leaf holds another node without a report, the one of the text can stand for the loss of that node.
+ */
+function reportedLeaves(all: readonly Placed[], leaves: readonly SplitLeaf[], reported: ReadonlySet<string>): ReportedLeaf[] {
+  const settled = new Set(leaves.flatMap(({ nodes }) => nodes.map(({ path }) => `${path}/value`)))
+  if (![...reported].some((path) => path.endsWith('/value') && !settled.has(path))) return []
+  const split = new Set(leaves.map(({ node }) => node))
+  const found: ReportedLeaf[] = []
+  let first = 0
+  /** The leaf at the place, if no text splits it. */
+  let leaf: Placed | undefined
+  let hasText = false
+  all.forEach((placed, at) => {
+    const { node, path } = placed
+    if (!INLINE_TYPES.has(node.type)) {
+      first = at
+      leaf = split.has(node) ? undefined : placed
+      hasText = false
+      return
+    }
+    if (leaf === undefined) return
+    hasText ||= node.type === 'text' && reported.has(`${path}/value`)
+    const next = all[at + 1]
+    if (!hasText || (next !== undefined && INLINE_TYPES.has(next.node.type))) return
+    const nodes = all.slice(first + 1, at + 1)
+    const isNamed = nodes.every((other) => other.node.type === 'text' || reported.has(other.path))
+    found.push({ ...leaf, nodes, texts: new Set(), around: new Set(), isNamed })
+  })
+  return found
+}
+
 interface ReadNode {
   node: Node
   /** Made when it is first compared. */
@@ -222,6 +260,14 @@ class ReadNodes {
 /** The characters that a parse replaces. */
 const CHANGED = /[\0\p{Cs}]/u
 
+const LINE_END = /[\n\r]/u
+
+function withoutTrailingSpaces(value: string): string {
+  let end = value.length
+  while (end > 0 && (value[end - 1] === ' ' || value[end - 1] === '\t')) end--
+  return value.slice(0, end)
+}
+
 /** Where the texts of a parse stand in its source. */
 class ReadTexts {
   private readonly source: string
@@ -239,14 +285,29 @@ class ReadTexts {
     }
   }
 
-  /** Whether one text of the source holds `value` with its blanks at `range`. */
-  hold(value: string, range: NodeRange): boolean {
+  /**
+   * Whether one text of the source holds `value` with its blanks at `range`. The spaces and tabs that end a line or, where
+   * it `isLast`, the block are no loss (C2-W-022).
+   */
+  hold(value: string, range: NodeRange, isLast: boolean): boolean {
+    if (this.holdAll(value, range)) return true
+    const kept = withoutTrailingSpaces(value)
+    const endsLine = isLast || this.source.length === range.end || this.source[range.end] === '\n'
+    return endsLine && kept !== '' && kept !== value && this.holdAll(kept, range)
+  }
+
+  private holdAll(value: string, range: NodeRange): boolean {
     if (CHANGED.test(value)) return false
     const letters = value.trim()
     if (letters === '') return value !== '' && this.holdBlanks(value, range)
-    const start = range.start - value.indexOf(letters)
+    // A cell gives a line end in a text back as a space.
+    if (LINE_END.test(letters)) return false
+    const blanks = value.indexOf(letters)
+    // The backslash of the first letter stands between it and the blanks in front of it.
+    const first = blanks > 0 && this.source[range.start - 1] === ESCAPE_MARK ? range.start - 1 : range.start
+    const start = first - blanks
     const end = range.end + value.length - value.trimEnd().length
-    return range.isWhole && start >= range.before && end <= range.behind && this.source.slice(start, range.start) + letters +
+    return range.isWhole && start >= range.before && end <= range.behind && this.source.slice(start, first) + letters +
       this.source.slice(range.end, end) === value && this.holds(start, end)
   }
 
@@ -346,18 +407,27 @@ class SplitReports {
     // An empty text writes nothing behind the last node.
     const last = leaf.nodes.reduce((found, { node }, at) => node.type === 'text' && node.value === '' ? found : at, -1)
     const isLast = (placed: Placed, at: number): boolean => placed.above?.node === leaf.node && at === last
+    const hasLineComment = leaf.nodes.some(({ node }) => node.type === 'comment' && node.form === 'line')
     for (let at = leaf.nodes.length - 1; at >= 0; at--) {
       const placed = leaf.nodes[at]
       if (placed === undefined) continue
       const { node, path } = placed
-      if (node.type === 'text') this.settleText(node, leaf, at)
+      if (node.type === 'text') this.settleText(node, leaf, at, isLast(placed, at))
       else if (leaf.around.has(placed) || writesNothing(node, isLast(placed, at))) this.add(path)
       else if (isBreak(node)) this.settleBreak(placed, isLast(placed, at))
       else if (node.type === 'code') this.settleCode(node, path)
       else if (node.type === 'citation_group') this.settleCitations(node, path)
+      else if (node.type === 'comment') this.settleComment(node, path, hasLineComment)
       else if (!NAMED_ELSEWHERE.has(node.type)) this.settleNode(placed)
     }
     if (this.isStanding(leaf.node)) this.dropped.add(leaf.path)
+  }
+
+  /** Takes back the reports of the texts in `leaf`, which no text splits, that the source holds as they are. */
+  settleTexts(leaf: SplitLeaf): void {
+    leaf.nodes.forEach(({ node, above }, at) => {
+      if (node.type === 'text') this.settleText(node, leaf, at, above?.node === leaf.node && at === leaf.nodes.length - 1)
+    })
   }
 
   /** Whether the source still holds the start of `leaf`, as a heading. */
@@ -389,7 +459,7 @@ class SplitReports {
   }
 
   /** Names the value of a text over a blank line, and takes back the reports of another one that the source holds as it is. */
-  private settleText(node: TextNode, { nodes, texts }: SplitLeaf, at: number): void {
+  private settleText(node: TextNode, { nodes, texts }: SplitLeaf, at: number, isLast: boolean): void {
     const placed = nodes[at]
     if (placed === undefined) return
     const { path } = placed
@@ -402,7 +472,7 @@ class SplitReports {
     }
     if (!this.reported.has(path) && !this.reported.has(`${path}/value`)) return
     const range = this.ranges.of(node)
-    if (range === undefined || !this.texts.hold(node.value, range)) return
+    if (range === undefined || !this.texts.hold(node.value, range, isLast)) return
     // A blank beside a mark can be one of the node with that mark.
     if (node.value.trim() === '' && !(startsWithLetter(nodes, at, 1) && startsWithLetter(nodes, at, -1))) return
     this.dropped.add(path)
@@ -441,6 +511,19 @@ class SplitReports {
   /** The report of a citation group stands for the citations in it. */
   private settleCitations({ children }: CitationGroupNode, path: string): void {
     if (this.reported.has(path)) children.forEach((_, at) => { this.dropped.add(`${path}/children/${at}`) })
+  }
+
+  /**
+   * Takes back the report of a comment that the source holds. A line comment can take in the one behind it, and no letter
+   * tells which one of the comments without a value is left then.
+   */
+  private settleComment(node: CommentNode, path: string, hasLineComment: boolean): void {
+    if (node.value === '' && hasLineComment) return
+    const range = this.ranges.of(node)
+    const isSame = ({ node: read }: ReadNode): boolean => read.type === 'comment' && read.form === node.form && read.value === node.value
+    if (range === undefined || this.reads.take(range, isSame) === undefined) return
+    this.dropped.add(path)
+    this.dropped.add(`${path}/value`)
   }
 
   /** C2-W-112: the report of joined spans names those behind the first one. */
@@ -524,13 +607,14 @@ export function withLossReports(...args: Parameters<typeof withKeptLinks>): Writ
 
 function withSplitTextReports(document: DocumentNode, written: Written): Written {
   const { output, read } = written
-  if (output.diagnostics.length === 0 || !holdsBlankText(document)) return written
+  if (output.diagnostics.length === 0 || !(holdsBlankText(document) || reportsComment(document, output.diagnostics))) return written
   const all = placedBelow(document, { node: document, path: '' })
   const back = read ?? buildSource(output.source, true).document
   const readBelow = placedBelow(back, { node: back, path: '' })
   const leaves = splitLeaves(all, readBelow)
-  if (leaves.length === 0) return written
   const reported = new Set(output.diagnostics.flatMap(({ path }) => path === undefined ? [] : [path]))
+  const others = reportedLeaves(all, leaves, reported)
+  if (leaves.length === 0 && others.length === 0) return written
   const lost = new Set(all.flatMap(({ node, path }) => reported.has(path) ? [node] : []))
   const { leftOut } = written.stats
   const ranges = new NodeRanges(document, output.source, formKindOf(leftOutOf(document, leftOut), (node) => lost.has(node)))
@@ -538,9 +622,11 @@ function withSplitTextReports(document: DocumentNode, written: Written): Written
   const inline = readBelow.flatMap(({ node }) => INLINE_TYPES.has(node.type) ? [node] : [])
   const destinations = destinationsIn(back)
   const readsOf = (nodes: readonly Node[]): ReadNodes => new ReadNodes(output.source, nodes)
-  const reports = new SplitReports(reported, leftOut, ranges, readsOf(inline), readsOf(blocks),
-    new ReadTexts(output.source, inline), destinations)
+  const [reads, blockReads, texts] = [readsOf(inline), readsOf(blocks), new ReadTexts(output.source, inline)]
+  const newReports = (): SplitReports => new SplitReports(reported, leftOut, ranges, reads, blockReads, texts, destinations)
+  const reports = newReports()
   for (const leaf of leaves) reports.settle(leaf)
+  for (const leaf of heldLeaves(others, newReports)) reports.settleTexts(leaf)
   const around = reportedAround(leaves, reported)
   const containers = around.size === 0 ? undefined : new SplitContainers(ranges, output.source, back, readBelow, leaves)
   for (const path of around) {
@@ -550,6 +636,24 @@ function withSplitTextReports(document: DocumentNode, written: Written): Written
   const kept = output.diagnostics.filter(({ code, path }) => path === undefined || !reports.dropped.has(path) ||
     (code !== STRUCTURE && !path.endsWith('/value')))
   return { ...written, output: { ...output, diagnostics: withLosses(document, kept, reports.added) } }
+}
+
+/** The `leaves` whose nodes without a report are all in the source. Each leaf is settled alone to tell, by `newReports`. */
+function heldLeaves(leaves: readonly ReportedLeaf[], newReports: () => SplitReports): ReportedLeaf[] {
+  return leaves.filter((leaf) => {
+    if (leaf.isNamed) return true
+    const reports = newReports()
+    reports.settle(leaf)
+    return reports.added.size === 0
+  })
+}
+
+/** Whether a report names a text that spells a comment. The write named it before the comment took its backslash. */
+function reportsComment(document: DocumentNode, diagnostics: readonly Diagnostic[]): boolean {
+  return diagnostics.some(({ path }) => {
+    const node = path?.endsWith('/value') === true ? nodeAt(document, path.slice(0, -'/value'.length)) : null
+    return node?.type === 'text' && holdsCommentOpener(node.value)
+  })
 }
 
 /** Whether a text of `root` ends its block or its line. */
