@@ -1,17 +1,22 @@
 // What a write reports as lost, as the repair of its live text reads it.
 import { type DocumentNode, type Node, nodeAt } from './ast.ts'
 import type { Diagnostic } from './diagnostics.ts'
-import { Reported } from './write-live-constructs.ts'
+import { holdsCommentOpener, Reported } from './write-live-constructs.ts'
 
 /** `value` without the backslashes and blanks that its spelling can add. */
 export function unescaped(value: string): string {
   return value.replaceAll(/[\\\s]+/gu, '')
 }
 
-/** The key of `node`, or its value, where a report names the node or that field. A text that lost a line feed keeps its escapes. */
+/** Whether the report of the text `value` can go once its escapes stand: it lost a line feed or spells a comment. */
+function keepsEscapes(value: string): boolean {
+  return value.includes('\n') || holdsCommentOpener(value)
+}
+
+/** The key of `node`, or its value, where a report names the node or that field. */
 export function lostText(node: Node, field: 'value' | null): string[] {
   if (field === null) return 'key' in node && node.key !== undefined ? [unescaped(node.key)] : []
-  if (!('value' in node) || (node.type === 'text' && node.value.includes('\n'))) return []
+  if (!('value' in node) || (node.type === 'text' && keepsEscapes(node.value))) return []
   return [unescaped(String(node.value))]
 }
 

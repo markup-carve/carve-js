@@ -1,25 +1,26 @@
 // C2-W-088, C2-W-112: where the writer joins, drops or moves a node, the text behind it can read back as a construct
 // that the tree does not hold. Such a construct takes a backslash. Only a write with a loss is read here.
-import { type Attributes, attributeSink, emptyAttributes } from './ast-attributes.ts'
 import { buildSource } from './ast-blocks.ts'
 import {
   type BlockExtensionNode, type DocumentNode, forEachSlot, type InlineExtensionNode, type Node, SOURCE_ORDER, SPEC_ORDER,
 } from './ast.ts'
-import { emptyMemo, readAttributeBlock } from './attributes.ts'
 import { pushAll } from './arrays.ts'
 import type { Diagnostic } from './diagnostics.ts'
 import { ByteCursor } from './positions.ts'
-import { isAsciiPunctuation } from './unicode.ts'
 import {
-  attributeKeys, type Construct, constructsOf, CONTEXT, INLINE_TYPES, isReferenceTarget, lettersOf, type Place,
-  pointerCounts, pointerOf, referenceKey, Reported, shownOf, verbatimKey,
+  attributeKeys, type Construct, constructsOf, CONTEXT, holdsCommentOpener, INLINE_TYPES, isFiller, isReferenceTarget,
+  lettersOf, type Place, pointerCounts, pointerOf, referenceKey, Reported, shownOf, verbatimKey,
 } from './write-live-constructs.ts'
 import { type Losses, lossesOf, unescaped } from './write-live-losses.ts'
-import { openRanges, textMarks } from './write-live-marks.ts'
+import { TreeNodes } from './write-live-nodes.ts'
+import { textMarks } from './write-live-marks.ts'
 import { Order, OrderPair } from './write-live-order.ts'
+import { attributePlaces, openerPlaces, type Places, placesByKey, type Spelled, spelledKeys } from './write-live-places.ts'
 import { TakenLines } from './write-live-taken.ts'
-import { type BlockSpelling, CopiedSources, Copies, constructsIn, leftOutOf, lettersOfSource, type SourceRun } from './write-live-copied.ts'
-import { BRACKET_CLOSE, BRACKET_OPEN, CODE_MARK, ESCAPE_MARK, OPEN_BRACE } from './write-tables.ts'
+import {
+  type BlockSpelling, CopiedSources, Copies, constructsIn, leftOutOf, lettersOfSource, type SourceRun,
+} from './write-live-copied.ts'
+import { BRACKET_CLOSE, BRACKET_OPEN, CODE_MARK, ESCAPE_MARK } from './write-tables.ts'
 
 const DIV_FENCE = ':::'
 const CODE_FENCE = CODE_MARK.repeat(3)
@@ -81,6 +82,11 @@ const NO_SLOT = ''
 /** `raw html` of the key `raw html <b>`, of which a text only spells the format. */
 function spellingOf({ key, part }: Construct): string {
   return part === 'raw' ? key.split(' ', 2).join(' ') : key
+}
+
+/** Whether the source holds the node at `place` itself, of which `only` one slot can be written. */
+function isSpelled({ isInSource }: Place, only: string | undefined): boolean {
+  return !isInSource && (only === undefined || only === NO_SLOT)
 }
 
 function isSpellable({ part }: Construct): boolean {
@@ -224,14 +230,10 @@ function isApart({ node: { type }, isInline }: Place, name: string): boolean {
   return name !== 'children' && !isInline && type !== 'ruby' && type !== 'ruby_pair' && !type.endsWith('_extension')
 }
 
-/** What the nodes in the node at `place` have in common. */
-function sharedBelow(place: Place, isCopied: boolean): Omit<Place, 'node' | 'run' | 'isBlank'> {
-  const { node: { type }, range, isReported, inCell, isInline } = place
-  const isCell = type === 'table_cell'
-  return {
-    range, above: place, isReported, isCopied, isSplit: false,
-    inCell: inCell || isCell, isInline: isInline || isCell || type === 'caption',
-  }
+/** Whether the letters below the node at `place` stand in its own source, as in a citation. */
+function holdsSource({ node, isInSource }: Place, isWritten: boolean): boolean {
+  if (isInSource || !isWritten) return isInSource
+  return node.type === 'citation_group' || (node.type === 'inline_extension' && node.source !== undefined)
 }
 
 function enterPlace(place: Place, reported: Reported | undefined): void {
@@ -241,16 +243,48 @@ function enterPlace(place: Place, reported: Reported | undefined): void {
   if (inCell && (node.type === 'hard_break' || node.type === 'soft_break')) markSplit(place)
 }
 
+/** What a walk over the constructs of a tree shares. */
+interface Walk {
+  root: DocumentNode
+  order: Order<Construct>
+  watch: Watch | undefined
+  reported: Reported | undefined
+}
+
+/** The places of the nodes in the node at `place`, of which `only` one slot can be written. */
+function placesBelow(place: Place, { root, order, watch, reported }: Walk, only: string | undefined,
+  isCopied: boolean, isInSource: boolean): Place[] {
+  const { node, range, isReported } = place
+  const inCell = place.inCell || node.type === 'table_cell'
+  const isInline = place.isInline || node.type === 'table_cell' || node.type === 'caption'
+  const below: Place[] = []
+  forEachSlot(node, (children, name) => {
+    if (children.length === 0 || (only !== undefined && name !== only)) return
+    watch?.list(children)
+    const runs = runsOf(children)
+    const slot = isApart(place, name) ? order.startSlot(isReported || reported?.hasField(node, name) === true) : undefined
+    for (const [at, child] of children.entries()) {
+      below.push({
+        node: child, range, above: place, isCopied, inCell, isSplit: false, run: runs[at] ?? '', slot, isReported, isInline,
+        isBlank: isBlankSpan(children, at), isInSource,
+      })
+    }
+  }, place.isInline ? SOURCE_ORDER : SPEC_ORDER, root.extensions)
+  return below
+}
+
 /** The constructs below `root` in document order, and the order of its letters. The source of a tree reads as `read`. */
 function constructs(root: DocumentNode, watch?: Watch, reported?: Reported, read?: DocumentNode):
-  { all: Construct[], order: Order<Construct> } {
+  { all: Construct[], order: Order<Construct>, nodes: TreeNodes } {
   const all: Construct[] = []
   const starts: number[] = []
   const letters = new Letters()
   const lines = new TakenLines(read)
+  const nodes = new TreeNodes()
+  const walk: Walk = { root, order: letters.order, watch, reported }
   const pending: Place[] = [{
-    node: root, range: undefined, above: undefined, isCopied: false, inCell: false, isSplit: false,
-    isReported: reported?.hasMore === true, run: '', isInline: false, isBlank: false,
+    node: root, range: undefined, above: undefined, isCopied: false, inCell: false, isSplit: false, run: '', slot: undefined,
+    isReported: reported?.hasMore === true, isInline: false, isBlank: false, isInSource: false,
   }]
   for (let place = pending.pop(); place !== undefined; place = pending.pop()) {
     const { node, isCopied } = place
@@ -264,27 +298,18 @@ function constructs(root: DocumentNode, watch?: Watch, reported?: Reported, read
       all.push(construct)
       starts.push(start)
     }
-    const below: Place[] = []
-    const shared = sharedBelow(place, isCopied || hasSource)
     const only = onlySlot(node, reported, watch?.copies)
-    forEachSlot(node, (children, name) => {
-      if (children.length === 0 || (only !== undefined && name !== only)) return
-      watch?.list(children)
-      const runs = runsOf(children)
-      const isLosable = place.isReported || reported?.hasField(node, name) === true
-      const slot = isApart(place, name) ? letters.order.startSlot(isLosable) : undefined
-      children.forEach((child, at) => {
-        below.push({ node: child, ...shared, run: runs[at] ?? '', slot, isBlank: isBlankSpan(children, at) })
-      })
-    }, place.isInline ? SOURCE_ORDER : SPEC_ORDER, root.extensions)
-    for (const child of below.reverse()) pending.push(child)
+    const isWritten = isSpelled(place, only)
+    const isBelowCopied = isCopied || hasSource
+    if (reported !== undefined) nodes.add(place, only === undefined && !isBelowCopied ? found : [], isWritten)
+    for (const child of placesBelow(place, walk, only, isBelowCopied, holdsSource(place, isWritten)).reverse()) pending.push(child)
   }
   letters.leave(undefined)
   all.forEach((construct, index) => {
     const start = starts[index] ?? 0
     construct.context = letters.order.letters.slice(start, start + CONTEXT)
   })
-  return { all, order: letters.order }
+  return { all, order: letters.order, nodes }
 }
 
 /** The losses with the extensions whose fallback is written for their source. */
@@ -306,6 +331,8 @@ class Expected {
   /** Whether a text holds a code fence, and whether a value of several lines does, as a math span or a data cell. */
   private readonly codeFence = { text: false, value: false }
   private noted = false
+  /** Whether a text holds the opener of a comment. */
+  private commented = false
   private hasFootnote = false
   /** How many code blocks the first source reads as. */
   private codeBlocks: number | undefined
@@ -321,6 +348,7 @@ class Expected {
   private pointerNodes: Map<string, number> | undefined
 
   private readonly copies: Copies
+  private readonly nodes: TreeNodes
 
   constructor(document: DocumentNode, { texts, reported, leftOut = new Set() }: CopyLosses, spelling: BlockSpelling,
     source: string, read: DocumentNode) {
@@ -328,8 +356,9 @@ class Expected {
     this.document = document
     this.spelling = spelling
     this.copies = new Copies(document, reported, leftOut, source, read)
-    const { sources, order } = this.add(document, reported, read)
+    const { sources, order, nodes } = this.add(document, reported, read)
     this.order = order
+    this.nodes = nodes
     for (const { source, isFound } of sources) {
       this.add(buildSource(source, false).document, undefined, undefined, isFound)
       if (source.endsWith(BRACKET_CLOSE)) this.copiedTails.add(source.slice(source.lastIndexOf(BRACKET_OPEN)))
@@ -343,10 +372,10 @@ class Expected {
 
   /** Adds what `root` holds, and gives its order and the sources that the writer copies for its nodes. */
   private add(root: DocumentNode, reported?: Reported, read?: DocumentNode, isApart = false):
-  { sources: readonly SourceRun[], order: Order<Construct> } {
+  { sources: readonly SourceRun[], order: Order<Construct>, nodes: TreeNodes } {
     const sources = new CopiedSources(this.spelling)
     const watch = { list: (nodes: readonly Node[]) => { this.quote(nodes) }, sources, copies: this.copies }
-    const { all, order } = constructs(root, watch, reported, read)
+    const { all, order, nodes } = constructs(root, watch, reported, read)
     for (const construct of all) {
       const { key, part, node, place, context, trail } = construct
       const pointer = pointerOf(construct)
@@ -359,7 +388,7 @@ class Expected {
       if (!isApart) this.contexts.add(`${context} ${key}`).add(`${context.slice(0, NEAR)} ${key}`)
       if (place.isSplit) this.split.add(key)
     }
-    return { sources: sources.all, order }
+    return { sources: sources.all, order, nodes }
   }
 
   /** Notes what stands between two backtick runs of one length in the texts of `nodes`, and which marks they hold. */
@@ -368,6 +397,7 @@ class Expected {
     const values = nodes.map((node) => node.type !== 'text' && 'value' in node ? String(node.value) : '')
     this.fenced ||= [text, ...values].some((value) => value.includes(DIV_FENCE))
     this.noted ||= text.includes(NOTE_MARK)
+    this.commented ||= holdsCommentOpener(text)
     this.codeFence.text ||= text.includes(CODE_FENCE)
     this.codeFence.value ||= values.some((value) => value.includes(CODE_FENCE))
     if (!text.includes(CODE_MARK)) return
@@ -386,9 +416,11 @@ class Expected {
    * the writer joined; with another value it is mostly joined too. A div can stand at a fence of the writer, a term where
    * the writer splits a list, and a reference where a footnote lost its body.
    */
-  comesFromText({ key, part, node, place, trail }: Construct): boolean {
+  comesFromText(construct: Construct): boolean {
+    const { key, part, node, place, trail } = construct
     if (place.inCell && this.split.has(key)) return false
     if (part === 'code') return this.quoted.has(key) && !this.codeEnds.has(trail)
+    if (part === 'comment') return this.commented && !isFiller(construct)
     if (node.type === 'definition_term') return part !== 'node' || this.count(key) === 0
     if (node.type === 'div') return part !== 'node' || this.fenced
     return node.type !== 'footnote_ref' || part !== 'node' || this.noted || !this.hasFootnote
@@ -406,7 +438,6 @@ class Expected {
   /** The constructs of `root`, the parse of `source`, that the tree does not hold, and how many of the tree it lacks. */
   compare(source: string, root: DocumentNode): { live: Construct[], missing: number } {
     const { all: read, order } = constructs(root)
-    const copied = constructsIn(read, this.copies.rangesIn(source, root), source)
     const byKey = new Map<string, Construct[]>()
     for (const construct of read) {
       if (isReferenceTarget(construct)) continue
@@ -416,6 +447,7 @@ class Expected {
       if (same === undefined) byKey.set(construct.key, [construct])
       else same.push(construct)
     }
+    const { copied, near } = this.placedIn(source, root, read, byKey)
     this.codeBlocks ??= byKey.get('code_block')?.length ?? 0
     let missing = 0
     for (const [key, wanted] of this.counts) missing += Math.max(0, wanted - (byKey.get(key)?.length ?? 0))
@@ -423,9 +455,22 @@ class Expected {
     const isTarget = ([, [first]]: [string, Construct[]]): boolean => first?.part === 'target'
     const targets = [...byKey].filter(isTarget)
     const live = targets.flatMap(([key, found]) => this.surplus(key, found, copied, orders))
-    const isHeld = this.heldNodes(read, new Set(live), copied)
+    const isHeld = this.heldNodes(read, new Set(live), near)
     for (const entry of byKey) if (!isTarget(entry)) pushAll(live, this.surplus(...entry, copied, orders, isHeld))
     return { live, missing }
+  }
+
+  /**
+   * The constructs of `read`, the parse `root` of `source`, that stand at the place of a copy or of a node of the tree. A
+   * reference can take its key from the brackets behind it, so its place only tells those with one key apart: `near` has it too.
+   */
+  private placedIn(source: string, root: DocumentNode, read: readonly Construct[], byKey: ReadonlyMap<string, readonly Construct[]>):
+  { copied: ReadonlySet<Construct>, near: ReadonlySet<Construct> } {
+    const copied = new Set(constructsIn(read, this.copies.rangesIn(source, root), source))
+    const held = this.nodes.heldIn(read, byKey, source, (key) => this.count(key))
+    if (held.length === 0) return { copied, near: copied }
+    for (const construct of held) if (referenceKey(construct) === undefined) copied.add(construct)
+    return { copied, near: new Set([...copied, ...held]) }
   }
 
   /** Whether fewer nodes of `read` than of the tree point at something, as a link or a footnote reference. */
@@ -502,40 +547,6 @@ class Expected {
   }
 }
 
-function sinkKeys({ id, classes, keyValues, lang }: Attributes): string[] {
-  return attributeKeys({ attrs: { classes, keyValues, ...(id === null ? {} : { id }) }, ...(lang === null ? {} : { lang }) })
-}
-
-/** The attributes, raw formats and targets that `text` can read as, in the order of the text. */
-function spelledKeys(text: string): Spelled[] {
-  const found = attributeBlocks(text, 0, text.length)
-  const add = (kinds: readonly string[], { index: at, 0: { length }, 1: value = '' }: RegExpExecArray): void => {
-    found.push({ keys: kinds.map((kind) => `${kind} ${value}`), at, end: at + length })
-  }
-  for (const match of text.matchAll(/[`{]=([^}\s]+)/gu)) add(['raw'], match)
-  for (const match of text.matchAll(/(?:\]\(|<)([^)>\s]*)/gu)) add(['target', 'image'], match)
-  return found.sort((a, b) => a.at - b.at)
-}
-
-/** Source or text from `at` up to `end` that gives the constructs `keys`. */
-interface Spelled {
-  at: number
-  end: number
-  keys: string[]
-}
-
-function attributeBlocks(source: string, from: number, to: number): Spelled[] {
-  const memo = emptyMemo()
-  const blocks: Spelled[] = []
-  for (let at = source.indexOf(OPEN_BRACE, from); at >= 0 && at < to;) {
-    const attributes = emptyAttributes()
-    const end = readAttributeBlock(source, at, to, memo, attributeSink(attributes))
-    if (end > 0) blocks.push({ at, end, keys: sinkKeys(attributes) })
-    at = source.indexOf(OPEN_BRACE, end > 0 ? end : at + 1)
-  }
-  return blocks
-}
-
 /** A construct of the parse with its place in the source, as string offsets. */
 interface Placed {
   construct: Construct
@@ -545,32 +556,6 @@ interface Placed {
 
 function inside(at: number, { start, end }: Placed): number[] {
   return at >= start && at < end ? [at] : []
-}
-
-type Places = Map<string, readonly number[]>
-
-function addPlace(places: Map<string, number[]>, key: string, at: number): void {
-  const known = places.get(key)
-  if (known === undefined) places.set(key, [at])
-  else known.push(at)
-}
-
-/** Where each attribute of a host stands: in the blocks at its end, else in the first block that holds it (an attribute line). */
-function attributePlaces(source: string, start: number, end: number): Places {
-  const places = new Map<string, number[]>()
-  const blocks = attributeBlocks(source, start, end)
-  let from = end
-  for (const block of [...blocks].reverse()) {
-    if (block.end !== from) break
-    for (const key of block.keys) addPlace(places, key, block.at)
-    from = block.at
-  }
-  for (const { at, keys } of blocks) {
-    if (at >= from) break
-    // What starts a block is its own; the block at its end belongs to its last inline node.
-    for (const key of keys) if (at === start || !places.has(key)) places.set(key, [at])
-  }
-  return places
 }
 
 /**
@@ -589,36 +574,13 @@ function linkPlaces(source: string, placed: Placed, mark: LinkMark, expected: Ex
   return at < 0 ? [] : inside(placed.start + at, placed)
 }
 
-/** The first character of the construct; an ordered marker takes the backslash at its delimiter. */
-function openerPlaces(source: string, { start, end }: Placed): number[] {
-  if (isAsciiPunctuation(source.charCodeAt(start))) return [start]
-  const marker = /^[0-9A-Za-z]+(?=[.)])/u.exec(source.slice(start, Math.min(end, start + 32)))
-  return marker === null ? [] : [start + marker[0].length]
-}
-
 /** Where `placed`, which has a range of its own, takes a backslash. */
 function placesOf(source: string, placed: Placed, mark: LinkMark, expected: Expected): number[] {
   const { part, node } = placed.construct
+  // The range of a line comment can start with the blanks in front of it.
+  if (part === 'comment') return inside(placed.start + Math.max(0, source.slice(placed.start, placed.end).search(/\S/u)), placed)
   if (part === 'raw') return inside(source.lastIndexOf('{=', placed.end - 1), placed)
   return node.type === 'link' || node.type === 'image' ? linkPlaces(source, placed, mark, expected) : openerPlaces(source, placed)
-}
-
-function addTarget(places: Map<string, number[]>, target: string, at: number): void {
-  addPlace(places, `target ${target}`, at)
-  addPlace(places, `image ${target}`, at)
-}
-
-/** Where the constructs of a range take a backslash, by their keys. A node of a joined row has no range of its own (C2-A-158). */
-function placesByKey(source: string, start: number, end: number): Places {
-  const places = new Map<string, number[]>()
-  for (const { from, to, code } of openRanges(source, start, end)) {
-    const open = source.slice(from, to)
-    const format = code === null ? null : /^\{=([^}\s]+)\}/u.exec(open)
-    if (code !== null && format !== null) addPlace(places, verbatimKey(`raw ${format[1] ?? ''}`, code), from)
-    for (const { at, keys } of attributeBlocks(source, from, to)) for (const key of keys) addPlace(places, key, at)
-    for (const link of open.matchAll(/\]\(([^)\s]*)/gu)) addTarget(places, link[1] ?? '', from + link.index)
-  }
-  return places
 }
 
 function withBackslashes(source: string, places: readonly number[]): string {

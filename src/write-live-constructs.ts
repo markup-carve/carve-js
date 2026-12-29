@@ -2,8 +2,9 @@
 import { NODE_TABLE } from './ast-validate.ts'
 import { pushAll } from './arrays.ts'
 import { foldLabel } from './ast-attributes.ts'
-import { type DocumentNode, forEachSlot, type Node, SOURCE_ORDER } from './ast.ts'
+import { childNodes, type DocumentNode, forEachSlot, type Node, SOURCE_ORDER } from './ast.ts'
 import type { SlotRange } from './write-live-order.ts'
+import { COMMENT_OPEN, LINE_COMMENT } from './write-tables.ts'
 
 export const INLINE_TYPES: ReadonlySet<string> = new Set(NODE_TABLE.INLINES)
 
@@ -23,7 +24,7 @@ const ACTIVE: ReadonlySet<string> = new Set([
 /** The fields that name an active node. The first one it has counts, whatever the order of its fields. */
 const NAMES = ['name', 'path', 'kind', 'key', 'href']
 
-export type Part = 'attribute' | 'raw' | 'code' | 'target' | 'node'
+export type Part = 'attribute' | 'raw' | 'code' | 'target' | 'comment' | 'node'
 
 /** One thing the parse gave a meaning: an attribute, a raw value, a target, or a node of a type. */
 export interface Construct {
@@ -59,6 +60,8 @@ export interface Place {
   isInline: boolean
   /** Whether the node is an empty code or math span that no other one joins. What stands behind it is text. */
   isBlank: boolean
+  /** Whether the node stands in the source of a citation or an extension, which holds its letters. */
+  isInSource: boolean
 }
 
 /** Where a write names losses: whole nodes, and fields of a node by their path in it. */
@@ -111,10 +114,34 @@ export function verbatimKey(kind: string, value: string): string {
 }
 
 /** The key of a target. A reference that is not resolved has none, an image without a source an empty one. */
-function targetKey(node: Node): string | undefined {
+export function targetKey(node: Node): string | undefined {
   if (node.type === 'image') return node.src === undefined && node.key !== undefined ? undefined : verbatimKey('image', node.src ?? '')
   if (node.type !== 'link' && node.type !== 'autolink' && node.type !== 'link_reference_definition') return undefined
   return node.href === undefined ? undefined : verbatimKey('target', node.href)
+}
+
+export const COMMENT_CLOSE = '%}'
+
+/** The key of a comment, whose value ends at the first closer. */
+export function commentKey(value: string): string {
+  return verbatimKey('comment', value.split(COMMENT_CLOSE, 1).join(''))
+}
+
+/** The key of a line comment without a value. */
+const BARE_LINE_COMMENT = 'line comment'
+
+/** Whether `construct` can be the line comment that the writer adds to an empty body. It stands alone there. */
+export function isFiller({ key, place: { above } }: Construct): boolean {
+  return key === BARE_LINE_COMMENT && above !== undefined && above.node.type !== 'document' && childNodes(above.node).length === 1
+}
+
+/** Whether `text` holds what opens a comment. */
+export function holdsCommentOpener(text: string): boolean {
+  return text.includes(COMMENT_OPEN) || text.includes(LINE_COMMENT)
+}
+
+export function isCommentPart({ part }: Construct): boolean {
+  return part === 'comment'
 }
 
 /** What tells an active node from another one of its type. */
@@ -137,7 +164,11 @@ export function constructsOf(place: Place): Construct[] {
   if (node.type === 'raw_inline' || node.type === 'raw_block') {
     found.push({ key: verbatimKey(`raw ${node.format}`, node.value), part: 'raw', active: true, ...base })
   }
-  if (node.type === 'code') found.push({ key: verbatimKey('code', node.value), part: 'code', active: false, ...base })
+  if (node.type === 'comment') {
+    // It takes its letters off the page.
+    const key = node.form === 'line' && node.value === '' ? BARE_LINE_COMMENT : commentKey(node.value)
+    found.push({ key, part: 'comment', active: true, ...base })
+  } else if (node.type === 'code') found.push({ key: verbatimKey('code', node.value), part: 'code', active: false, ...base })
   else if (node.type !== 'raw_inline' && !PLAIN.has(node.type)) {
     const active = ACTIVE.has(node.type) || node.type.endsWith('_extension')
     found.push({ ...base, key: active ? verbatimKey(node.type, nameOf(node)) : node.type, part: 'node', active })

@@ -156,8 +156,11 @@ class Groups {
   }
 }
 
+/** How many letters are compared at once. */
+const CHUNK = 64
+
 /** The letters that two texts share in one order. The cost is linear: each step passes what it looked at. */
-class SharedLetters {
+export class SharedLetters {
   /** How many shared letters stand before each letter and before the end. */
   readonly left: Int32Array
   readonly right: Int32Array
@@ -191,6 +194,13 @@ class SharedLetters {
   /** Shares the letters that both texts of `gap` start with, and gives what is left. */
   private shareStart(gap: Gap): Gap {
     let { from, start } = gap
+    // Most of two texts is the same, so whole chunks are looked at first.
+    while (from + CHUNK <= gap.to && start + CHUNK <= gap.end && this.one.startsWith(this.other.slice(start, start + CHUNK), from)) {
+      this.left.fill(1, from, from + CHUNK)
+      this.right.fill(1, start, start + CHUNK)
+      from += CHUNK
+      start += CHUNK
+    }
     while (from < gap.to && start < gap.end && this.one[from] === this.other[start]) this.share(from++, start++)
     return { ...gap, from, start }
   }
