@@ -8,7 +8,7 @@ import { type PlusRecord } from '../src/state.ts'
 import { planHeadingIds } from './fix-heading-ids.ts'
 import { type Edit, type EditMap, type Region } from './fix-map.ts'
 import { KeptLabels, lostUses, ProtectedText, readReferences, type References } from './fix-references.ts'
-import { apply, editMap, verified, type Candidate, type Plan } from './fix-verify.ts'
+import { apply, displaced, editMap, verified, type Batch, type Candidate, type Plan } from './fix-verify.ts'
 import { lint } from './lint.ts'
 import { CATALOG, type RuleId } from './catalog.ts'
 import { type LintOptions } from './types.ts'
@@ -526,15 +526,21 @@ function sites(entries: readonly Diagnostic[], bytes: Uint8Array): Map<string, n
 interface PassCounts { output: string, applied: Map<string, number> }
 
 interface RunResult extends PassCounts {
-  chosen: Candidate[]
+  batches: Batch[]
   findings: readonly Diagnostic[]
-  maps: EditMap[]
   /** The protected text of the output, or null where a pass rewrote a block around it: that ends the run. */
   kept: ProtectedText | null
 }
 
+/** The offsets of findings that stay as written, since the finished fix would not hold their replacement. */
+type Marks = ReadonlySet<number>
+
+function movedMarks(marks: Marks, map: EditMap): Marks {
+  return new Set([...marks].flatMap((at) => [map.before(at), map.after(at)]))
+}
+
 /** What a run leaves alone: single findings, the labels of references that would be lost, and all rules but `only`. */
-interface Withheld { keys: Set<string>, text: ProtectedText, only: string | undefined }
+interface Withheld { keys: Set<string>, marks: Marks, text: ProtectedText, only: string | undefined }
 
 /** An id line above the heading changes no label. */
 function keepsLabels(rule: string): boolean {
@@ -546,33 +552,38 @@ function meets(text: ProtectedText, rule: string, { start, end }: Region): boole
   return text.touches(start, rule === 'djot-plus-bullet' ? start + 1 : end)
 }
 
-function allowed(candidate: Candidate, { keys, only }: Withheld, text: ProtectedText): boolean {
-  return !keys.has(candidate.key) && (only === undefined || candidate.rule === only) &&
+function allowed(candidate: Candidate, { keys, marks, only }: Withheld, text: ProtectedText): boolean {
+  return !keys.has(candidate.key) && !marks.has(candidate.range.start) && (only === undefined || candidate.rule === only) &&
     (keepsLabels(candidate.rule) || !meets(text, candidate.rule, candidate.range))
 }
 
 function runPasses(source: string, settings: LintOptions, withheld: Withheld, original: readonly Diagnostic[]): RunResult {
   const applied = new Map<string, number>()
-  const selected: Candidate[] = []
-  const maps: EditMap[] = []
+  const batches: Batch[] = []
+  let marks = withheld.marks
   let kept: ProtectedText | null = withheld.text
   let bytes: Uint8Array = encoder.encode(source)
   let findings: readonly Diagnostic[] = original
   for (let pass = 0; pass < MAX_PASSES && kept !== null; pass++) {
     const text: ProtectedText = kept
-    const found = candidates(bytes, findings, settings).filter((candidate) => allowed(candidate, withheld, text))
+    const current: Marks = marks
+    const found = candidates(bytes, findings, settings).filter((candidate) => allowed(candidate, { ...withheld, marks: current }, text))
     if (found.length === 0) break
     const batch = quiet(bytes, verified(bytes, select(found)), findings, settings)
     if (batch === null) break
+    const map = editMap(batch.chosen)
+    batches.push({ bytes, chosen: batch.chosen, map })
     bytes = apply(bytes, batch.chosen)
     findings = batch.findings
-    const map = editMap(batch.chosen)
-    maps.push(map)
+    marks = movedMarks(marks, map)
     kept = text.moved(map)
-    selected.push(...batch.chosen)
     for (const candidate of batch.chosen) applied.set(candidate.rule, (applied.get(candidate.rule) ?? 0) + 1)
   }
-  return { output: decoder.decode(bytes), applied, chosen: selected, findings, maps, kept }
+  return { output: decoder.decode(bytes), applied, batches, findings, kept }
+}
+
+function chosenOf({ batches }: RunResult): Candidate[] {
+  return batches.flatMap((batch) => batch.chosen)
 }
 
 interface Site { line: number, column: number }
@@ -626,7 +637,7 @@ function excludeCause(sites: readonly Site[], excluded: Set<string>, chosen: rea
   return excluded.size > before
 }
 
-interface ClosedPassResult extends PassCounts { settled: boolean, findings: readonly Diagnostic[] }
+interface ClosedPassResult extends PassCounts { settled: boolean, findings: readonly Diagnostic[], batches: readonly Batch[] }
 
 function excludeIncomplete(result: RunResult, excluded: Set<string>): boolean {
   const { kept } = result
@@ -635,7 +646,7 @@ function excludeIncomplete(result: RunResult, excluded: Set<string>): boolean {
   const incomplete = new Set([...result.applied.keys()].filter((rule) => rule !== 'snippet-in-heading-id'
     && rule !== 'deprecated-semantic-name-form' && rule !== 'fence-title-syntax' && remaining.has(rule)))
   let grew = false
-  for (const candidate of result.chosen) {
+  for (const candidate of chosenOf(result)) {
     if (!incomplete.has(candidate.rule) || excluded.has(candidate.key)) continue
     excluded.add(candidate.key)
     grew = true
@@ -660,14 +671,14 @@ class ClosedPass {
   #labelRounds = 0
   #exclusions = 0
 
-  constructor(source: string, options: LintOptions, original: readonly Diagnostic[], only?: string) {
+  constructor(source: string, options: LintOptions, original: readonly Diagnostic[], marks: Marks, only?: string) {
     const { includes, ...settings } = options
     const bytes = encoder.encode(source)
     this.#source = source
     this.#settings = settings
     this.#includes = includes
     this.#original = original
-    this.#withheld = { keys: new Set(), text: new ProtectedText([]), only }
+    this.#withheld = { keys: new Set(), marks, text: new ProtectedText([]), only }
     this.#baseline = counts(original)
     this.#originalSites = sites(original, bytes)
   }
@@ -684,9 +695,9 @@ class ClosedPass {
       const bad = [...lost, ...this.#addedSites(result)]
       if (bad.length === 0) return { ...result, settled: this.#settled(result) }
       const count = 2 ** Math.max(0, this.#exclusions++ - SINGLE_EXCLUSIONS)
-      if (!excludeCause(bad, this.#withheld.keys, result.chosen, count)) break
+      if (!excludeCause(bad, this.#withheld.keys, chosenOf(result), count)) break
     }
-    return { output: this.#source, applied: new Map(), settled: true, findings: this.#original }
+    return { output: this.#source, applied: new Map(), settled: true, findings: this.#original, batches: [] }
   }
 
   #read(source: string, bytes: Uint8Array): References {
@@ -703,7 +714,7 @@ class ClosedPass {
     const references = this.#references ??= this.#read(this.#source, encoder.encode(this.#source))
     if (references.uses.length === 0) return []
     const bytes = encoder.encode(result.output)
-    const lost = lostUses(references, this.#read(result.output, bytes), result.maps)
+    const lost = lostUses(references, this.#read(result.output, bytes), result.batches.map((batch) => batch.map))
     if (lost.length === 0) return []
     const labels = this.#labels ??= new KeptLabels(references)
     if (this.#labelRounds++ < LABEL_ROUNDS ? labels.add(lost) : labels.addAll()) {
@@ -719,7 +730,7 @@ class ClosedPass {
 
   #addedSites(result: RunResult): Site[] {
     const allowPlusRefused = result.findings.some((finding) => finding.code === 'plus-refused')
-      && equivalentPlusRewrite(this.#source, result.output, result.chosen)
+      && equivalentPlusRewrite(this.#source, result.output, chosenOf(result))
     return addedSites(result.findings, result.output, this.#baseline, this.#originalSites, allowPlusRefused)
   }
 
@@ -727,21 +738,36 @@ class ClosedPass {
   #settled(result: RunResult): boolean {
     const { kept } = result
     if (kept === null || (kept.regions.length > 0 && result.applied.has('plus-attach'))) return false
+    const marks = result.batches.reduce((moved, { map }) => movedMarks(moved, map), this.#withheld.marks)
     return candidates(encoder.encode(result.output), result.findings, this.#settings)
-      .every((candidate) => !allowed(candidate, { keys: new Set(), text: kept, only: undefined }, kept))
+      .every((candidate) => !allowed(candidate, { keys: new Set(), marks, text: kept, only: undefined }, kept))
   }
 }
 
-/** The source with every fix applied that verifies, pass after pass until a pass changes nothing. */
-export function fixSource(source: string, options: LintOptions): FixResult {
-  const settings: LintOptions = { ...fixOptions(options) }
-  delete settings.includes
+/** The attempts that each leave out the edits the attempt before displaced; after them the last sound output stands. */
+const DISPLACED_ROUNDS = 10
+
+interface Attempt extends PassCounts {
+  /** The findings of the source whose edits a later one displaced; the output is then the one before that later edit. */
+  displaced: number[]
+}
+
+function attempt(source: string, options: LintOptions, original: readonly Diagnostic[], left: Marks): Attempt {
   const applied = new Map<string, number>()
+  const batches: Batch[] = []
+  let marks = left
   let output = source
-  let findings: readonly Diagnostic[] = lint(source, settings)
+  let findings = original
+  let lost: number[] = []
+  /** Whether nothing is left to do. */
   const step = (only?: string): boolean => {
-    const result = new ClosedPass(output, options, findings, only).run()
+    const result = new ClosedPass(output, options, findings, marks, only).run()
+    if (result.batches.length === 0) return true
+    lost = displaced(encoder.encode(result.output), [...batches, ...result.batches])
+    if (lost.length > 0) return true
     const settled = result.settled || result.output === output
+    batches.push(...result.batches)
+    for (const { map } of result.batches) marks = movedMarks(marks, map)
     output = result.output
     findings = result.findings
     for (const [rule, count] of result.applied) applied.set(rule, (applied.get(rule) ?? 0) + count)
@@ -749,9 +775,26 @@ export function fixSource(source: string, options: LintOptions): FixResult {
   }
   // A plus fix rewrites a whole block, so it runs before the fixes that must keep the labels in it.
   if (findings.some((finding) => finding.code === 'plus-attach')) step('plus-attach')
-  for (let pass = 0; pass < MAX_PASSES; pass++) if (step()) break
+  for (let pass = 0; pass < MAX_PASSES && lost.length === 0; pass++) if (step()) break
+  return { output, applied, displaced: lost }
+}
+
+/** The source with every fix applied that verifies, pass after pass until a pass changes nothing. */
+export function fixSource(source: string, options: LintOptions): FixResult {
+  const settings: LintOptions = { ...fixOptions(options) }
+  delete settings.includes
+  const findings: readonly Diagnostic[] = lint(source, settings)
+  const marks = new Set<number>()
+  let result = attempt(source, options, findings, marks)
+  for (let round = 1; round < DISPLACED_ROUNDS && result.displaced.length > 0; round++) {
+    const before = marks.size
+    for (const at of result.displaced) marks.add(at)
+    if (marks.size === before) break
+    result = attempt(source, options, findings, marks)
+  }
+  const { applied } = result
   // C2-B-165: a second U+FEFF is content, and without the first one it would be the mark.
-  if (applied.size > 0) output = output.replace(/^\uFEFF(?!\uFEFF)/, '')
+  const output = applied.size > 0 ? result.output.replace(/^\uFEFF(?!\uFEFF)/, '') : result.output
   return { output, applied: Object.freeze(Object.fromEntries(applied)) }
 }
 

@@ -59,12 +59,21 @@ export class EditMap {
     return { start: this.before(region.start), end: this.before(region.end) }
   }
 
-  #count(holds: (edit: Edit) => boolean): number {
+  /** The offset before the edits that stands at `offset` after them; a place in a replacement stands for its edit. */
+  source(offset: number): number {
+    const last = this.#count((edit, index) => edit.start + (this.#shifts[index - 1] ?? 0) <= offset) - 1
+    const edit = this.#edits[last]
+    if (edit === undefined) return offset
+    const start = edit.start + (this.#shifts[last - 1] ?? 0)
+    return offset < start + byteLength(edit.text) ? edit.start : offset - (this.#shifts[last] ?? 0)
+  }
+
+  #count(holds: (edit: Edit, index: number) => boolean): number {
     let low = 0
     let high = this.#edits.length
     while (low < high) {
       const middle = (low + high) >>> 1
-      if (holds(this.#edits[middle]!)) low = middle + 1
+      if (holds(this.#edits[middle]!, middle)) low = middle + 1
       else high = middle
     }
     return low

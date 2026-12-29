@@ -94,44 +94,115 @@ function spans(bytes: Uint8Array): Span[] {
   return result
 }
 
+type SpanIndex = ReadonlyMap<string, SpanGroup>
+
+function spanGroup(found: Span[]): SpanGroup {
+  const group: SpanGroup = { spans: found.sort((a, b) => a.start - b.start), maxEnds: [] }
+  let maxEnd = -1
+  for (const span of group.spans) {
+    maxEnd = Math.max(maxEnd, span.end)
+    group.maxEnds.push(maxEnd)
+  }
+  return group
+}
+
+function spanIndex(bytes: Uint8Array): SpanIndex {
+  const byType = new Map<string, Span[]>()
+  for (const span of spans(bytes)) {
+    const same = byType.get(span.type)
+    if (same === undefined) byType.set(span.type, [span])
+    else same.push(span)
+  }
+  return new Map([...byType].map(([type, found]) => [type, spanGroup(found)]))
+}
+
+function holds(candidate: Candidate, at: number, index: SpanIndex): boolean {
+  const group = index.get(candidate.plan.node)
+  if (group === undefined && candidate.rule !== 'markdown-strong-double-star') return false
+  let low = 0
+  let high = group?.spans.length ?? 0
+  while (low < high) {
+    const middle = (low + high) >>> 1
+    if (group!.spans[middle]!.start <= at) low = middle + 1
+    else high = middle
+  }
+  return heldBySpan(candidate, at, group, low - 1, index.get('text'))
+}
+
 /** A fix holds only where its node stands in the fixed source; the others are left for the author. */
 export function verified(bytes: Uint8Array, chosen: readonly Candidate[]): Candidate[] {
   let kept = [...chosen]
   for (let round = 0; round < 4 && kept.length > 0; round++) {
-    const found = spans(apply(bytes, kept))
-    const byType = new Map<string, { spans: Span[], maxEnds: number[] }>()
-    for (const span of found) {
-      let group = byType.get(span.type)
-      if (group === undefined) {
-        group = { spans: [], maxEnds: [] }
-        byType.set(span.type, group)
-      }
-      group.spans.push(span)
-    }
-    for (const group of byType.values()) {
-      group.spans.sort((a, b) => a.start - b.start)
-      let maxEnd = -1
-      for (const span of group.spans) {
-        maxEnd = Math.max(maxEnd, span.end)
-        group.maxEnds.push(maxEnd)
-      }
-    }
+    const index = spanIndex(apply(bytes, kept))
     const map = editMap(kept)
-    const holding = kept.filter((candidate) => {
-      const at = map.before(candidate.plan.at)
-      const group = byType.get(candidate.plan.node)
-      if (group === undefined && candidate.rule !== 'markdown-strong-double-star') return false
-      let low = 0
-      let high = group?.spans.length ?? 0
-      while (low < high) {
-        const middle = (low + high) >>> 1
-        if (group!.spans[middle]!.start <= at) low = middle + 1
-        else high = middle
-      }
-      return heldBySpan(candidate, at, group, low - 1, byType.get('text'))
-    })
+    const holding = kept.filter((candidate) => holds(candidate, map.before(candidate.plan.at), index))
     if (holding.length === kept.length) return kept
     kept = holding
   }
   return []
+}
+
+/** The edits of one pass, the source they apply to, and where they moved the text. */
+export interface Batch { bytes: Uint8Array, chosen: readonly Candidate[], map: EditMap }
+
+const FENCE = /^[ \t>]*(?:`{3,}|~{3,})/u
+
+/** The lines of a code block below its opener, which can stand below attribute lines. */
+function codeBody(bytes: Uint8Array, { type, start, end }: Span): Span {
+  const decoder = new TextDecoder()
+  for (let at = start; at < end;) {
+    const feed = bytes.indexOf(0x0a, at)
+    const next = feed < 0 || feed >= end ? end : feed + 1
+    if (FENCE.test(decoder.decode(bytes.subarray(at, next)))) return { type, start: next, end }
+    at = next
+  }
+  return { type, start, end }
+}
+
+function codeBodies(bytes: Uint8Array, index: SpanIndex): SpanGroup {
+  return spanGroup(['code_block', 'raw_block'].flatMap((type) => index.get(type)?.spans ?? []).map((span) => codeBody(bytes, span)))
+}
+
+/** The plus fixes of a pass that themselves stand in code: the text below a fence without a closer belongs to it. */
+function plusInCode({ bytes, chosen }: Batch): ReadonlySet<Candidate> {
+  const plus = chosen.filter((candidate) => candidate.rule === 'plus-attach')
+  const output = apply(bytes, plus)
+  const map = editMap(plus)
+  const code = codeBodies(output, spanIndex(output))
+  return new Set(plus.filter((candidate) => containsSpan(code, map.before(candidate.plan.at))))
+}
+
+/** Where an offset stands after some passes, or null where one of them replaced the text around it. */
+function finalPlaces(offset: number, batches: readonly Batch[]): [number, number] | null {
+  let before = offset
+  let after = offset
+  for (const { map } of batches) {
+    if (map.replaces(before) || map.replaces(after)) return null
+    before = map.before(before)
+    after = map.after(after)
+  }
+  return [before, after]
+}
+
+/**
+ * C2-T-049: the edits whose replacement no longer stands in the output of all passes, as the offsets of their findings in
+ * the source. A later pass can turn the text around an earlier edit into code, as the second mark of `+ +` before a fence
+ * does.
+ */
+export function displaced(output: Uint8Array, batches: readonly Batch[]): number[] {
+  const index = spanIndex(output)
+  const code = codeBodies(output, index)
+  const result: number[] = []
+  for (const [pass, batch] of batches.entries()) {
+    const later = batches.slice(pass + 1)
+    let own: ReadonlySet<Candidate> | undefined
+    const inOwnCode = (candidate: Candidate): boolean =>
+      candidate.rule === 'plus-attach' && (own ??= plusInCode(batch)).has(candidate)
+    for (const candidate of batch.chosen) {
+      const places = finalPlaces(batch.map.before(candidate.plan.at), later)
+      if (places === null || places.some((at) => holds(candidate, at, index) && (!containsSpan(code, at) || inOwnCode(candidate)))) continue
+      result.push(batches.slice(0, pass).reduceRight((at, { map }) => map.source(at), candidate.range.start))
+    }
+  }
+  return result
 }
