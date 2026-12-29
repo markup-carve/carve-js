@@ -357,6 +357,10 @@
       "scope": "block"
     },
     {
+      "id": "markdown-table-separator-row",
+      "scope": "block"
+    },
+    {
       "id": "non-descriptive-link-text",
       "scope": "block"
     },

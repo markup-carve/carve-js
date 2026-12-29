@@ -249,6 +249,8 @@ const CASES = [
 
 const CORPUS_CASES = JSON.parse(fs.readFileSync(new URL('./corpus-cases.json', import.meta.url), 'utf8'))
 const LINT_PAIRS = JSON.parse(fs.readFileSync(new URL('../data/conformance/lint-pairs.json', import.meta.url), 'utf8')).pairs
+// The pairs of rules newer than the pin.
+const AHEAD_PAIRS = JSON.parse(fs.readFileSync(new URL('../data/lint-cases-ahead.json', import.meta.url), 'utf8')).pairs
 
 function clauseOptions(entry) {
   const options = { ...entry.options }
@@ -312,12 +314,12 @@ describe('C2-W-106 catalog rules', () => {
 
   it('has a trigger and a near miss for every catalog row', () => {
     const coreRules = Object.keys(CATALOG).filter((id) => !('status' in CATALOG[id] && CATALOG[id].status === 'void'))
-    expect(LINT_PAIRS.map(({ rule }) => rule).sort()).toEqual(coreRules.sort())
+    expect([...new Set([...LINT_PAIRS, ...AHEAD_PAIRS].map(({ rule }) => rule))].sort()).toEqual(coreRules.sort())
   })
 
   // The pairs come from the spec (conformance/lint-pairs.json, C2-W-106); both sides run with the pair's options.
-  for (const { rule: id, options, trigger, nearMiss } of LINT_PAIRS) {
-    it(`${id} has a candidate 13 trigger, near miss, message variant, and byte range`, () => expectHeld(id, HELD_RULES, () => {
+  for (const [pairs, holds, from] of [[LINT_PAIRS, HELD_RULES, ''], [AHEAD_PAIRS, new Map(), ' (ahead of the pin)']]) for (const { rule: id, options, trigger, nearMiss } of pairs) {
+    it(`${id} has a candidate 13 trigger, near miss, message variant, and byte range${from}`, () => expectHeld(id, holds, () => {
       const expected = trigger.findings[0]
       // A finding in an included file is counted in that file.
       const source = expected.file === undefined ? trigger.input : trigger.files[expected.file].text
