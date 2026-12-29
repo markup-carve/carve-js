@@ -24,6 +24,7 @@ describe('an item below a first marker that loses its only CR', () => {
     ['a list marker', '- \r\r\n- \\- x\n', '- \r\n- \\- x\n'],
     ['a heading marker', '- \r\r\n- \\# h\n', '- \r\n- \\# h\n'],
     ['a dash run', '- \r\r\n- \\---\n', '- \r\n- \\---\n'],
+    ['a quote mark beside an unpaired bracket', '- \r\r\n- \\[^a\n- b\\"\n[x]: /u\n', '- \r\n- \\[^a\n- b\\"\n  [x]: /u\n'],
   ])('keeps the backslash that the item needs on its own: %s', (_, input, source) => {
     expect(fmt(input)).toEqual([source, lost(0)])
   })

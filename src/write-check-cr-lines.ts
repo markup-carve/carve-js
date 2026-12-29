@@ -1,8 +1,11 @@
 // C2-W-016: a line of one CR reads back as a blank line, which starts no paragraph and holds no text. So does a soft break
 // that is alone in its paragraph.
+import { pushAll } from './arrays.ts'
 import { childNodes, isInlineParent, type Node, type TextNode } from './ast.ts'
 import { braceBlock } from './write-attributes.ts'
 import type { Check } from './write-check-state.ts'
+import { hasLineEndCrs, lineEndCrs } from './write-line-end-cr.ts'
+import type { Writer } from './write-state.ts'
 
 const CR_LINE = /^[ \t]*\r$/u
 const LF = 10
@@ -57,6 +60,44 @@ export function afterBlankCrLines(c: Check, written: readonly Node[], read: read
 export function isBlankCrParagraph(node: Node): boolean {
   return node.type === 'paragraph' && node.attrs === undefined && node.children.length > 0 &&
     blankCrEnd(node.children) === node.children.length
+}
+
+/** The text of the paragraph `block` where it is one CR alone. */
+function loneCr(block: Node | undefined): Node | undefined {
+  if (block === undefined || !isBlankCrParagraph(block)) return undefined
+  const [text, ...behind] = childNodes(block)
+  return behind.length === 0 ? text : undefined
+}
+
+/** Adds the lone CRs behind the markers of `list` to `markers`, and the other first paragraphs below a first one to `joined`. */
+function noteItems(list: Node, markers: Set<Node>, joined: Set<Node>): void {
+  const firsts = childNodes(list).map((item) => childNodes(item)[0])
+  const isJoined = loneCr(firsts[0]) !== undefined
+  for (const first of firsts) {
+    const text = loneCr(first)
+    if (text !== undefined) markers.add(text)
+    else if (isJoined && first?.type === 'paragraph') joined.add(first)
+  }
+}
+
+const NONE: ReadonlySet<Node> = new Set()
+
+/**
+ * C2-W-016, C2-W-124: the first paragraphs of the items in each list of `group` whose first marker stands in front of a CR alone.
+ * The line ending takes the CR, and a marker without content opens no list, so the markers below read as text of its paragraph.
+ * None where the group loses a CR elsewhere: the lines of that text are compared as usual.
+ */
+export function belowLostMarkers(w: Pick<Writer, 'lines'>, group: readonly Node[]): ReadonlySet<Node> {
+  if (!hasLineEndCrs(w)) return NONE
+  const found = new Set<Node>()
+  const markers = new Set<Node>()
+  const pending = [...group]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (isInlineParent(node)) continue
+    if (node.type === 'list') noteItems(node, markers, found)
+    pushAll(pending, childNodes(node))
+  }
+  return found.size > 0 && lineEndCrs(group, new Set()).every((text) => markers.has(text)) ? found : NONE
 }
 
 export function loseBlankCrLines(c: Check, node: Node): void {
