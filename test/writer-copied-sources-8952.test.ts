@@ -148,7 +148,7 @@ describe('C2-W-117: the reports beside a text over a blank line (carve#8952)', (
       ['/0/0/value', '/0/2/target']],
     ['a mention that a letter takes in front of the text', [heading(bob, { ...bob }, split)], '== @bob@boba\n\n   b\n',
       ['/0/1', '/0/2/value']],
-    ['a heading that a blank line starts', [heading(text('\n\nb'))], '==\n\n   b\n', ['/0', '/0/0/value']],
+    ['a heading that a blank line starts', [heading(text('\n\nb'))], '== b\n', ['/0/0/value']],
     ['a heading that keeps its start', [heading(split)], '== a\n\n   b\n', ['/0/0/value']],
   ])('names only the losses of %s', (_, blocks, source, losses) => {
     expect(write(...blocks)).toEqual([source, losses])
