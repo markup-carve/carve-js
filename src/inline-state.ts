@@ -70,6 +70,8 @@ export interface InlineState extends AttributeMemo {
   cell: boolean
   /** C2-I-015: backtick runs indexed by length, once a run found no closer. */
   codeRuns: Map<number, number[]> | null
+  /** Where the runs of `codeRuns` start. */
+  codeRunsFrom: number
   /** End of the last backtick run tried inside a cell (C2-I-015). */
   codeRunEnd: number
   /** C2-H-172: whether the text the scan has read so far holds a bidirectional control. */
@@ -197,6 +199,7 @@ function createState(): InlineState {
     lineComments: true,
     cell: false,
     codeRuns: null,
+    codeRunsFrom: 0,
     codeRunEnd: 0,
     bidi: false,
     definitions: null,

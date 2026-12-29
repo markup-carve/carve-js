@@ -124,27 +124,32 @@ function closingRun(text: string, pos: number, end: number, length: number): num
   return NONE
 }
 
-/** C2-I-015, C2-I-017: after a run found no closer, the runs of the content are indexed, so no later opener scans to the end again. */
-function indexedClosingRun(state: InlineState, pos: number, length: number): number {
-  if (state.codeRuns === null) {
-    const runs = new Map<number, number[]>()
-    for (let at = 0; at < state.end;) {
-      if (state.text.charCodeAt(at) !== BACKTICK) {
-        at++
-        continue
-      }
-      const after = backtickRunEnd(state.text, at, state.end)
-      const size = after - at
-      const found = runs.get(size)
-      if (found === undefined) runs.set(size, [at])
-      else found.push(at)
-      at = after
+/** The backtick runs of the content from `from` on, by their length. */
+function indexRuns({ text, end }: InlineState, from: number): Map<number, number[]> {
+  const runs = new Map<number, number[]>()
+  for (let at = from; at < end;) {
+    if (text.charCodeAt(at) !== BACKTICK) {
+      at++
+      continue
     }
-    state.codeRuns = runs
+    const after = backtickRunEnd(text, at, end)
+    const found = runs.get(after - at)
+    if (found === undefined) runs.set(after - at, [at])
+    else found.push(at)
+    at = after
+  }
+  return runs
+}
+
+/** C2-I-015, C2-I-017: after a run found no closer, the runs behind it are indexed, so no later opener scans to the end again. */
+function indexedClosingRun(state: InlineState, pos: number, length: number): number {
+  if (state.codeRuns === null || pos < state.codeRunsFrom) {
+    // A pass that starts over may ask for an earlier place. Then all runs are indexed, so that happens once.
+    state.codeRunsFrom = state.codeRuns === null ? pos : 0
+    state.codeRuns = indexRuns(state, state.codeRunsFrom)
   }
   const matches = state.codeRuns.get(length)
   if (matches === undefined) return NONE
-  // A pass that starts over asks for earlier places again.
   let low = 0
   let high = matches.length
   while (low < high) {
