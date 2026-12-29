@@ -42,4 +42,14 @@ describe('a delimiter directly behind a bare name', () => {
     const comment: Inline = { type: 'comment', form: 'braced', value: 'c' }
     expect(write(text('*a'), comment, mention('b'), text('*} c'))).toEqual(['\\*a{% c %}@b*} c\n', ['/children/0/children/2']])
   })
+
+  it('keeps the report of a tag behind a ruby that holds names', () => {
+    const tag = (name: string): Inline => ({ type: 'tag', name })
+    const strong: Inline = { type: 'strong', children: [mention('b'), text('*'), text('/')] }
+    const ruby: Inline = {
+      type: 'ruby', pairs: [{ type: 'ruby_pair', base: [tag('t'), text('/'), text('*)'), text('*'), text('/')], annotation: [strong] }],
+    }
+    expect(write(ruby, text(' '), tag('é'))).toEqual(
+      ['#t/\\*)*\\/(*@b*/*) #é\n', ['/children/0/children/0', '/children/0/children/2']])
+  })
 })

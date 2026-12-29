@@ -133,14 +133,19 @@ function nameEnd(node: Node): number | undefined {
   return node.type === 'abbreviation' && node.key !== '' && braceBlock(node) === '' ? codePointBefore(node.key, node.key.length) : undefined
 }
 
-/** The parentheses around an annotation are written, so no run crosses them (C2-A-175). */
+/**
+ * The parentheses around an annotation are written, so no run crosses them (C2-A-175). A ruby has no source form, so a
+ * name in it counts as other markup: it stands in a form that already reports a loss.
+ */
 function flattenPairs({ pairs }: RubyNode, out: Leaf[], bareBreaks: boolean): void {
+  const start = out.length
   for (const { base, annotation } of pairs) {
     for (const list of [base, annotation]) {
       flatten(list, out, bareBreaks)
       out.push({ text: null, kind: 'markup' })
     }
   }
+  for (const leaf of out.slice(start)) if (leaf.text === null) delete leaf.last
 }
 
 /** C2-I-047: the backslash of a written hard break is no whitespace, so a delimiter before it can open. */
