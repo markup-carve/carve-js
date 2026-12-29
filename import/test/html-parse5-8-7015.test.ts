@@ -58,6 +58,14 @@ describe('open elements that leave the middle of the stack', () => {
       expect(ids.size).toBe(count + 1)
     }
   })
+
+  it('opens at most three equal formatting elements again after equal ones outside the cell were dropped', () => {
+    const bold = '<b id=x>'
+    const outer = `<div><i><u><s>${bold}${'<div>'.repeat(600)}<table><tr><td><div>`
+    const cell = `${bold.repeat(4)}${'<div>'.repeat(60)}${bold.repeat(4)}${'</div>'.repeat(61)}${'<p>z</p>'.repeat(5)}`
+    // The nine in the source, and three in each of the five paragraphs.
+    expect(rawHtmlElements(outer + cell)).toHaveLength(24)
+  })
 })
 
 it('ends the range of a text where an unfinished tag starts', () => {

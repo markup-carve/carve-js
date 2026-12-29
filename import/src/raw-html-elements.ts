@@ -79,7 +79,12 @@ class ElementReader extends Parser<DefaultTreeAdapterMap> {
   private close(element: Html.Element, slot: number): void {
     const formatting = this.activeFormattingElements
     const entry = formatting.getElementEntry(element)
-    if (entry) formatting.removeEntry(entry)
+    if (entry) {
+      // `removeEntry` takes an emptied group out of the index of the last marker, but this entry can stand before that.
+      entry.ark?.entries.splice(entry.ark.entries.indexOf(entry), 1)
+      entry.ark = null
+      formatting.removeEntry(entry)
+    }
     this.openElements.removeAt(slot)
   }
 
