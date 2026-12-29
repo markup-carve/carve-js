@@ -49,9 +49,9 @@ describe('a table caption below a section', () => {
     const content = (): ParagraphNode => paragraph(soft(), ruby(), soft(), text('b'), soft())
     const outside = write(table(content()))
     expect(outside[0]).toBe('| a |\n^\n  b\n')
-    expect(inCaption(outside[1], '/0')).toEqual(lost('/caption', '/caption/0/0', '/caption/0/1'))
+    expect(inCaption(outside[1], '/0')).toEqual(lost('/caption', '/caption/0/0', '/caption/0/1', '/caption/0/4'))
     expect(write(section(table(content())))).toEqual(['| a |\n^\n  b\n',
-      lost('/0', '/0/0/caption', '/0/0/caption/0/0', '/0/0/caption/0/1')])
+      lost('/0', '/0/0/caption', '/0/0/caption/0/0', '/0/0/caption/0/1', '/0/0/caption/0/4')])
   })
 
   it('leaves the reports of the blocks behind it', () => {

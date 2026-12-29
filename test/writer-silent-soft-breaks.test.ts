@@ -47,9 +47,10 @@ describe('a soft break without a source', () => {
     expect(write(paragraph(text('a'), hard(), text(''), soft(), text('b')))).toEqual(['a\\\n\nb\n', ['/0/2', '/0/3']])
   })
 
-  it('is reported for each break in front of the content', () => {
-    expect(write(paragraph(soft(), soft(), text('b')))).toEqual(['\n\nb\n', ['/0/0', '/0/1']])
-    expect(write(paragraph(text(''), soft(), text('b')))[1]).toEqual(['/0/0', '/0/1'])
+  it('is reported in front of the content where nothing there has a report', () => {
+    expect(write(quote(paragraph(soft()), paragraph(soft()), paragraph(text(''), soft(), text('b'))))[1])
+      .toEqual(['/0/0/0', '/0/1/0', '/0/2/1'])
+    expect(write(paragraph(text(''), soft(), text('b')))[1]).toEqual(['/0/0'])
   })
 
   it('is reported at the end of a leaf of a section or a document that is lost', () => {
