@@ -338,9 +338,9 @@ function lostOf(document: DocumentNode, tree: SpelledTree, back: Spelled<Name>, 
 }
 
 /** The `lost` names without one for each of the `kept` names that has the same key, where it can pair. */
-function withoutPairs(lost: readonly Lost[], kept: readonly TreeName[], keyFor: (name: TreeName) => unknown,
+function withoutPairs<Key>(lost: readonly Lost[], kept: readonly TreeName[], keyFor: (name: TreeName) => Key,
   canPair: (name: TreeName) => boolean = () => true): Lost[] {
-  const counts = new Map<unknown, number>()
+  const counts = new Map<Key, number>()
   for (const name of kept) counts.set(keyFor(name), (counts.get(keyFor(name)) ?? 0) + 1)
   return lost.filter(({ name }) => {
     const count = canPair(name) ? counts.get(keyFor(name)) ?? 0 : 0
