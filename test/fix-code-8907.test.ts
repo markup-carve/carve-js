@@ -49,6 +49,11 @@ describe('a line that is code once the marks around it are fixed (carve#8907)', 
     expect(fix('+ + +\n+ + a\n', bulletsAndPlus)).toMatchObject({ output: '- - - - a\n', applied: { 'djot-plus-bullet': 4 } })
   })
 
+  it('keeps the bullets before a plus that the plus fix escapes', () => {
+    expect(fix('+ apples\n\n# h\n\n+ + +\n+ + +\n```\nx\n```\n', bulletsAndPlus).output)
+      .toBe('- apples\n\n# h\n\n- - - - \\+\n```\nx\n```\n')
+  })
+
   it('keeps the fix of a definition label', () => {
     const source = '+ + + **b** x\n      ::: x\n+ [**N**]\n- + c\na\n\n[**N**]: /u\n'
     expect(fix(source, bullets).output).toBe('- - - *b* x\n      ::: x\n- [*N*]\n- - c\na\n\n[*N*]: /u\n')
