@@ -1,5 +1,5 @@
 // carve-js#7015: parse5 8 indexes its stack of open elements from 64 elements on, and a slot in it can be empty.
-import { defaultTreeAdapter, html, serialize, type DefaultTreeAdapterMap } from 'parse5'
+import { defaultTreeAdapter, html, serialize, type DefaultTreeAdapterTypes } from 'parse5'
 import { describe, expect, it } from 'vitest'
 import { importDocument } from '../src/index.ts'
 import { htmlFragmentParser } from '../src/html-parser.ts'
@@ -10,7 +10,7 @@ const read = (input: string): ReturnType<typeof importDocument> => importDocumen
 function parsed(input: string): string {
   const parser = htmlFragmentParser(defaultTreeAdapter.createElement('body', html.NS.HTML, []), false)
   parser.tokenizer.write(input, true)
-  return serialize<DefaultTreeAdapterMap>(parser.document.childNodes[0]!)
+  return serialize(parser.document.childNodes[0] as DefaultTreeAdapterTypes.Element)
 }
 
 describe('unpaired surrogates', () => {
