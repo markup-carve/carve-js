@@ -167,7 +167,7 @@ function scanPass(state: InlineState, mark: ScanMark, goal: number): number {
     } else if (STARTS_TOKEN[code] === 1) {
       const next = SCANNERS[code]!(state, pos)
       // C2-H-172: what a scanner stepped over can still end up as text.
-      if (next > pos + 1 && !state.bidi) state.bidi = holdsBidiControl(text, pos + 1, next)
+      if (next > pos + 1) state.bidi ||= holdsBidiControl(text, pos + 1, next)
       pos = next
       if (code === LF && pos >= goal && stopsAtLine(state, pos)) break
     } else {
