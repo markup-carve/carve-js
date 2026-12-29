@@ -161,10 +161,14 @@ function codeBody(bytes: Uint8Array, { type, start, end }: Span): Span {
 
 const VERBATIM = ['comment', 'frontmatter', 'code', 'math', 'raw_inline']
 
-/** The text that is read as it stands. */
-function verbatim(bytes: Uint8Array, index: SpanIndex): SpanGroup {
+/** The text that is read as it stands. The opener of a code block takes block fixes, but no inline ones: its title is literal. */
+interface Verbatim { block: SpanGroup, inline: SpanGroup }
+
+function verbatim(bytes: Uint8Array, index: SpanIndex): Verbatim {
   const of = (types: readonly string[]): Span[] => types.flatMap((type) => index.get(type)?.spans ?? [])
-  return spanGroup([...of(['code_block', 'raw_block']).map((span) => codeBody(bytes, span)), ...of(VERBATIM)])
+  const fenced = of(['code_block', 'raw_block'])
+  const other = of(VERBATIM)
+  return { block: spanGroup([...fenced.map((span) => codeBody(bytes, span)), ...other]), inline: spanGroup([...fenced, ...other]) }
 }
 
 const BLOCKS: ReadonlySet<Node['type']> = new Set(['list_item', 'block_quote', 'heading', 'thematic_break', 'code_block'])
@@ -180,7 +184,7 @@ function plusInCode({ bytes, chosen }: Batch): ReadonlySet<Candidate> {
   const output = apply(bytes, plus)
   const map = editMap(plus)
   const code = verbatim(output, spanIndex(output))
-  return new Set(plus.filter((candidate) => containsSpan(code, map.before(candidate.plan.at))))
+  return new Set(plus.filter((candidate) => containsSpan(code.block, map.before(candidate.plan.at))))
 }
 
 /** Where an offset stands after some passes, or null where one of them replaced the text around it. */
@@ -212,9 +216,12 @@ export function displaced(output: Uint8Array, batches: readonly Batch[]): number
     const inOwnCode = (candidate: Candidate): boolean =>
       candidate.rule === 'plus-attach' && (own ??= plusInCode(batch)).has(candidate)
     for (const candidate of batch.chosen) {
+      const literal = BLOCKS.has(candidate.plan.node) ? code.block : code.inline
+      const live = (at: number): boolean => !containsSpan(literal, at) || inOwnCode(candidate)
       const places = finalPlaces(batch.map.before(candidate.plan.at), later)
-      const kept = (at: number): boolean => stands(candidate, at, index) && (!containsSpan(code, at) || inOwnCode(candidate))
-      if (places === null || places.some(kept)) continue
+      // A heading id also edits the references elsewhere, and a pair its closer.
+      const editLives = ({ start }: Edit): boolean => finalPlaces(batch.map.before(start), later)?.some(live) ?? true
+      if ((places?.some((at) => stands(candidate, at, index) && live(at)) ?? true) && candidate.plan.edits.every(editLives)) continue
       result.push(batches.slice(0, pass).reduceRight((at, { map }) => map.source(at), candidate.range.start))
     }
   }

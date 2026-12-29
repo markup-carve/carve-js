@@ -120,7 +120,8 @@ export class EditMap {
     const edit = this.#edits[last]
     if (edit === undefined) return offset
     const start = edit.start + (this.#shifts[last - 1] ?? 0)
-    if (offset >= start + byteLength(edit.text)) return offset - (this.#shifts[last] ?? 0)
+    const shift = this.#shifts[last] ?? 0
+    if (offset >= edit.end + shift) return offset - shift
     const lines = offset > start ? this.#linesOf(edit) : undefined
     return edit.start + (lines === undefined ? 0 : alignedOffset(lines.new, lines.old, offset - start))
   }

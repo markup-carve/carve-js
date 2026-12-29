@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { EditMap } from '../lint/fix-map.ts'
 import { fix } from '../public/index.ts'
 
 type FixOptions = Parameters<typeof fix>[1]
@@ -28,6 +29,19 @@ describe('a line that is code once the marks around it are fixed (carve#8907)', 
     ['the options of an inner fence', '``` py {1}\n    x\n    ```'],
   ])('keeps %s', (_name, line) => {
     const source = `+ + \`\`\`\`\n    \n    ${line}\n    \`\`\`\`\n`
+    expect(fix(source, bullets)).toMatchObject({ output: source.replace('+ +', '- -'), applied: { 'djot-plus-bullet': 2 } })
+  })
+
+  it.each([
+    ['title', '```js "~~foo~~"'],
+    ['label', '``` y [**N**]'],
+  ])('keeps the %s of an inner fence', (_name, opener) => {
+    const source = `+ + ${opener}\n    + added\n    \`\`\`\n`
+    expect(fix(source, bullets)).toMatchObject({ output: source.replace('+ +', '- -'), applied: { 'djot-plus-bullet': 2 } })
+  })
+
+  it('keeps a heading id whose reference turns into code', () => {
+    const source = '{$v}: 2.4\n\n= H {{ $v }}\n\n+ + ```\n    </#H-2-4>\n    ```\n'
     expect(fix(source, bullets)).toMatchObject({ output: source.replace('+ +', '- -'), applied: { 'djot-plus-bullet': 2 } })
   })
 
@@ -71,5 +85,14 @@ describe('a line that is code once the marks around it are fixed (carve#8907)', 
   it('fixes several such items', () => {
     const source = '+ + ```\n    + x\n    ```\n'.repeat(5)
     expect(fix(source, bullets).output).toBe(source.replaceAll('+ +', '- -'))
+  })
+
+  it('maps offsets back past a large replacement without reading it again', () => {
+    const text = 'é '.repeat(100_000)
+    const map = new EditMap([{ start: 5, end: 9, text }])
+    const started = process.cpuUsage()
+    for (let i = 0; i < 5000; i++) if (map.source(5 + 300_000 + i) !== 9 + i) throw new Error(`offset ${i}`)
+    const { user, system } = process.cpuUsage(started)
+    expect((user + system) / 1000).toBeLessThan(500)
   })
 })
