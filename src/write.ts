@@ -62,6 +62,7 @@ import { writableTree } from './write-writable.ts'
 import { loseAttributeLines } from './write-line-end-cr.ts'
 import { loseCaptions } from './write-lost-captions.ts'
 import { withFilledBodies } from './write-empty-bodies.ts'
+import { withEmptyHeadings } from './write-empty-headings.ts'
 import { withoutLostTitles } from './write-lost-titles.ts'
 import { type GroupSteps, writeGroupBesideLosses } from './write-without-losses.ts'
 import { withLossReports } from './write-split-text.ts'
@@ -557,7 +558,11 @@ type WriteArguments = [document: DocumentNode, options: WriteOptions | undefined
   abbreviations?: ReadonlyMap<string, string>, authoredSource?: AuthoredSource, repairCode?: boolean, repairTables?: boolean]
 
 /** Writes a tree that is known to be valid. A field of a text that source has no place for never reaches the writer. */
-export function writeTreeWithStats(...args: WriteArguments): Written {
+export function writeTreeWithStats(...[document, options, ...rest]: WriteArguments): Written {
+  return withEmptyHeadings(document, options, (tree, settings) => writeWithHeadings(tree, settings, ...rest))
+}
+
+function writeWithHeadings(...args: WriteArguments): Written {
   const [document, options, path, check = options?.check !== false, ...rest] = args
   const repairTables = args[11] !== false
   const write = (tree: DocumentNode, settings: WriteOptions | undefined) =>

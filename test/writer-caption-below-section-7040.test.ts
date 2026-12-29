@@ -59,7 +59,7 @@ describe('a table caption below a section', () => {
     const heading = (...children: Inline[]): Block => ({ type: 'heading', level: 1, children })
     // The line feed in the text reads back as one more soft break, which does not stand for the lost one of the last heading.
     expect(write(section(code), heading(text('c\nd')), heading(ruby(), soft()))[1])
-      .toEqual([...lost('/0', '/0/0/caption/0/1'), 'field /1/0/value', ...lost('/2/0', '/2/1')])
+      .toEqual([...lost('/0', '/0/0/caption/0/1'), 'field /1/0/value', ...lost('/2')])
   })
 
   it('has the same reports as outside of it, also in other blocks', () => {
