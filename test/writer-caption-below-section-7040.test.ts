@@ -65,7 +65,7 @@ describe('a table caption below a section', () => {
   it('has the same reports as outside of it, also in other blocks', () => {
     const contents: (() => ParagraphNode[])[] = [
       () => [named(text('b'))], () => [paragraph(comment(), soft())], () => [paragraph(ruby())], () => [paragraph(ruby(), text('\r'))],
-      () => [paragraph(text('b\n\nc'), text('\r'))], () => [named(text('b\r'), soft())], () => [paragraph(caps(soft()), text('*k*'))],
+      () => [named(text('b\r'), soft())], () => [paragraph(caps(soft()), text('*k*'))],
       () => [named(text('\n'), text('b\r'), soft())], () => [paragraph(text('# h'), { type: 'emphasis', children: [text('x'), soft()] })],
       () => [paragraph(text('a')), named(comment(), text('b'))], () => [named(text('b'), text('{#z}'))],
     ]
@@ -120,6 +120,31 @@ describe('a table caption below a section', () => {
     // A soft break gives the div its other form.
     const mixed = [text('a'), soft(), ...content]
     expect(inCaption(write(div(section(code(...mixed))))[1], '/0/0/0')).toEqual(inCaption(write(div(code(...mixed)))[1], '/0/0'))
+  })
+
+  it('keeps the reports of a caption that splits, where the write alone names the document', () => {
+    const code = (...children: Inline[]): Block => ({ type: 'code_block', value: 'x\n', caption: caption(paragraph(...children)) })
+    expect(write(section(code(text('a\n\nb'), soft(), comment(), text('w'))))).toEqual(['```\nx\n```\n^ a\n\n  b\n%% qw\n',
+      ['structure /0', 'field /0/0/caption/0/0/value', 'structure /0/0/caption/0/2', 'field /0/0/caption/0/3/value']])
+    const emphasis: Inline = { type: 'emphasis', children: [text('a\n\nb'), soft(), comment()] }
+    const [, reports] = write(section(code(emphasis, text('w'))))
+    expect(reports).toContain('field /0/0/caption/0/0/2/value')
+    expect(reports).toContain('field /0/0/caption/0/1/value')
+  })
+
+  it('names a lost CR behind a split text, which outside of the section only the report of the document covers', () => {
+    const content = (): ParagraphNode => paragraph(text('b\n\nc'), text('\r'))
+    expect(write(table(content()))[1]).toEqual(['structure ', 'field /0/caption/0/0/value'])
+    expect(write(section(table(content())))[1]).toEqual(['structure /0', 'field /0/0/caption/0/0/value', 'field /0/0/caption/0/1/value'])
+  })
+
+  it('names a node once that two captions share', () => {
+    const code = (shared: CaptionNode): Block => ({ type: 'code_block', value: 'x\n', caption: shared })
+    const whole = caption(named(text('a')))
+    expect(write(section(code(whole), code(whole)))[1]).toEqual(['structure /0', 'field /0/0/caption/0/attrs'])
+    const shared = text('b\r')
+    expect(write(section(code(caption(paragraph(shared))), code(caption(paragraph(shared)))))[1])
+      .toEqual(['structure /0', 'field /0/0/caption/0/0/value'])
   })
 
   it('names a text once that is written as one with the space behind it', () => {

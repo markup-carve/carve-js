@@ -11,7 +11,7 @@ import { isHardBreakDiv, usesHardBreakOpener } from './write-hard-break-div.ts'
 import { contentOfLine, writtenInPlace, writesSource } from './write-line-end-cr.ts'
 import { writtenNodes } from './write-own-escapes.ts'
 import { resetRewriteCache } from './write-rewrites.ts'
-import { isJoinedCaption, logLoss, type LoggedLoss, type LossMark, markLosses, type Writer } from './write-state.ts'
+import { isJoinedCaption, isLostWhole, logLoss, type LoggedLoss, type LossMark, markLosses, type Writer } from './write-state.ts'
 import { type GroupSteps, hasRoom, writeGroupBesideLosses } from './write-without-losses.ts'
 import { loseChangedTexts } from './write-text-losses.ts'
 import type { WriterRun } from './write.ts'
@@ -121,6 +121,12 @@ interface Reports {
   readonly log: readonly LoggedLoss[]
 }
 
+/** The reports of a caption that was written alone. */
+interface CaptionReports extends Reports {
+  /** The nodes whose reports of the group these ones stand for. */
+  readonly replaced: ReadonlySet<Node | null>
+}
+
 function reportsBehind(w: Writer, mark: LossMark): Reports {
   return {
     entries: w.losses.entries.slice(mark.entries).map((entry, at): Report => [entry, w.losses.nodes[mark.entries + at] ?? null]),
@@ -128,9 +134,12 @@ function reportsBehind(w: Writer, mark: LossMark): Reports {
   }
 }
 
+/** Reports `entries`, except what a caption that shares nodes with this one has reported. */
 function report(w: Writer, { entries, log }: Reports): void {
-  for (const [entry, node] of entries) addFinding(w.losses, node, entry)
-  for (const loss of log) logLoss(w, loss)
+  const isReported = (entry: Diagnostic, node: Node | null): boolean =>
+    node !== null && w.lost.holds(node, w.losses.steps?.get(entry)?.slice(1) ?? null)
+  for (const [entry, node] of entries.filter(([entry, node]) => !isReported(entry, node))) addFinding(w.losses, node, entry)
+  for (const loss of log) if (loss[1] !== 'place' || !w.lost.holds(loss[0], loss[2])) logLoss(w, loss)
 }
 
 /** The reports for which `holds` is true. */
@@ -149,6 +158,14 @@ interface LossyGroup {
   readonly mark: LossMark
 }
 
+/** The nodes that `reports` name, with the texts of their lost paragraphs that `write-diagnostics.ts` names for a line feed. */
+function namedBy({ entries }: Reports): Set<Node | null> {
+  const named = entries.map(([, node]) => node === null ? null : standIn(node))
+  const texts = entries.flatMap(([{ code }, node]) => node?.type !== 'paragraph' || code !== 'structure-unspellable' ? []
+    : writtenNodes([standIn(node)]).filter((each) => each.type === 'text' && each.value.includes('\n')))
+  return new Set([...named, ...texts.map(standIn)])
+}
+
 /** Runs `action` with the losses behind `mark` alone, as it reads all of them and would else read those of the whole document. */
 function besideOwnLosses(w: Writer, mark: LossMark, action: () => void): void {
   const { entries, nodes } = w.losses
@@ -162,7 +179,7 @@ function besideOwnLosses(w: Writer, mark: LossMark, action: () => void): void {
 
 /** Writes `caption` alone and returns its reports. Null where its lines are not among those of the group. */
 function reportsAlone(w: Writer, { steps, run, document, mark }: LossyGroup, lost: LostCaption,
-  lines: ReadonlySet<string>): Reports | null {
+  lines: ReadonlySet<string>): CaptionReports | null {
   const alone = documentOf(w, document, lost)
   const stats = { ...run.stats, differences: [], work: [] }
   const compared = new Set<Node>()
@@ -173,7 +190,11 @@ function reportsAlone(w: Writer, { steps, run, document, mark }: LossyGroup, los
     besideOwnLosses(w, mark, () => { loseChangedTexts(w, alone, `${w.lines.join('\n')}\n`, compared) })
   }
   const own = new Set<Node | null>(writtenNodes([lost.caption]).map(standIn))
-  return reportsOf(reportsBehind(w, mark), (node) => own.has(node))
+  const reports = reportsBehind(w, mark)
+  const found = reportsOf(reports, (node) => own.has(node))
+  // A report on what is around the caption stands for losses in it that have none of their own. That of the caption covers them.
+  const isWhole = found.entries.length === reports.entries.length || isLostWhole(w, lost.caption)
+  return { ...found, replaced: isWhole ? own : namedBy(found) }
 }
 
 /** Adds the nodes that `reports` name and `before` does not to those that only their caption names. */
@@ -205,7 +226,7 @@ export function loseCaptions(w: Writer, group: LossyGroup): void {
     const reports = reportsAlone(w, group, lost, lines)
     if (reports === null) continue
     alone.push(reports)
-    for (const node of writtenNodes([lost.caption])) replaced.add(standIn(node))
+    for (const node of reports.replaced) replaced.add(node)
   }
   steps.restoreEarlyState(w, early)
   resetRewriteCache()
