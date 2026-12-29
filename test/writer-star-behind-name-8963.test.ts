@@ -38,5 +38,8 @@ describe('a delimiter directly behind a bare name', () => {
   it('keeps the spelling and the report of a mention that does not form', () => {
     expect(write(text('*a'), mention('b'), text('*} c'))).toEqual(['\\*a@b*} c\n', ['/children/0/children/1']])
     expect(write(text('*}'), mention('é'), text('*`\u0301b'))[1]).toEqual(['/children/0/children/1'])
+    expect(write(text('*/%% /'), mention('1'), text('/ x'))[1]).toEqual(['/children/0/children/1'])
+    const comment: Inline = { type: 'comment', form: 'braced', value: 'c' }
+    expect(write(text('*a'), comment, mention('b'), text('*} c'))).toEqual(['\\*a{% c %}@b*} c\n', ['/children/0/children/2']])
   })
 })

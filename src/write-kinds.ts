@@ -12,17 +12,16 @@ export type { TextStarts } from './write-text-locations.ts'
 import type { Node, TextNode } from './ast-nodes.ts'
 import { childNodes, inlineTitleOf, isBreak, isInlineParent, type RubyNode, writtenCaption } from './ast.ts'
 import { BRACED_MARKS } from './inline-tables.ts'
-import { codePointBefore, isAsciiAlphanumeric, isWordCharacter } from './unicode.ts'
+import { codePointBefore, isAsciiAlphanumeric } from './unicode.ts'
 import { braceBlock } from './write-attributes.ts'
+import { closesPlace } from './write-source-places.ts'
 import { usesHardBreakOpener } from './write-hard-break-div.ts'
 import { BRACKETED, type Check, CLOSING_MARKS, contentClosers, escapeAt, isEscaped } from './write-check.ts'
 
 /** One leaf of the inline content of a block: a text node, a break, or the markup of another inline node. */
+// `last` is the character that a bare name shows toward the text behind it.
 type Leaf = { text: TextNode, lineStart: boolean }
-  | { text: null, kind: 'break' | 'markup' | 'space', dash?: boolean, mark?: string, backslash?: boolean, name?: NameEnd }
-
-/** The last character of a bare name, and whether the name reads back as its node at its place. */
-interface NameEnd { last: number, forms: boolean }
+  | { text: null, kind: 'break' | 'markup' | 'space', dash?: boolean, mark?: string, backslash?: boolean, last?: number }
 
 interface KindBlock {
   leaves: Leaf[]
@@ -95,47 +94,43 @@ function groupKindBlocks(check: Check, group: readonly Node[]): Map<TextNode, Ki
 }
 
 function flatten(nodes: readonly Node[], out: Leaf[], bareBreaks: boolean): void {
+  // C2-I-090: whether the character in front of the next node is a word character, which lets no sigil start a name.
+  let word = false
   for (const node of nodes) {
+    const behindWord = word
+    word = node.type !== 'symbol' && closesPlace(node, word)
     if (node.type === 'text') {
       const before = out[out.length - 1]
       out.push({ text: node, lineStart: before === undefined || (before.text === null && before.kind === 'break') })
     } else if (isBreak(node)) out.push(breakLeaf(node, bareBreaks))
     else if (node.type === 'non_breaking_space') out.push({ text: null, kind: 'space' })
-    else flattenMarkup(node, out, bareBreaks)
+    else flattenMarkup(node, out, bareBreaks, behindWord)
   }
 }
 
-function flattenMarkup(node: Node, out: Leaf[], bareBreaks: boolean): void {
+function flattenMarkup(node: Node, out: Leaf[], bareBreaks: boolean, behindWord: boolean): void {
   // The source of a smart dash is hyphens that the written text joins (C2-W-099).
   const dash = node.type === 'smart_punctuation' && ONLY_HYPHENS.test(node.source)
-  const name = nameEnd(node, out[out.length - 1])
   out.push({ text: null, kind: 'markup', dash })
   if (node.type === 'ruby') flattenPairs(node, out, bareBreaks)
   else flatten(childNodes(node), out, bareBreaks)
   // The closer of a paired node starts with its mark in either form, so a text brace before it reads as `{` and that mark.
   const mark = BRACKETED.has(node.type) ? undefined : CLOSING_MARKS.get(node.type)
-  out.push({ text: null, kind: 'markup', dash, ...(mark === undefined ? {} : { mark }), ...(name === undefined ? {} : { name }) })
+  const last = behindWord ? undefined : nameEnd(node)
+  out.push({ text: null, kind: 'markup', dash, ...(mark === undefined ? {} : { mark }), ...(last === undefined ? {} : { last }) })
 }
 
-/** C2-I-090: the names that a sigil reads. */
-const SIGIL_NAME = /^[\w-]+(?:\.[\w-]+)*$/
+/** C2-I-092: a letter somewhere, runs joined by single dots, and no hyphen at the end. */
+const SIGIL_NAME = /^(?=[\d._-]*[A-Za-z])[\w-]+(?:\.[\w-]+)*(?<!-)$/
 
 /**
- * C2-I-047: a bare name has no closer, so its last character stands before the text behind it. A name behind a word
- * character does not form. An abbreviation can carry an attribute block, which ends with a brace.
+ * C2-I-047: a bare name has no closer, so its last character stands before the text behind it. An abbreviation can carry
+ * an attribute block, which ends with a brace.
  */
-function nameEnd(node: Node, before: Leaf | undefined): NameEnd | undefined {
+function nameEnd(node: Node): number | undefined {
   const sigil = node.type === 'mention' ? node.target : node.type === 'tag' ? node.name : undefined
-  const name = sigil ?? (node.type === 'abbreviation' && braceBlock(node) === '' ? node.key : '')
-  if (name === '') return undefined
-  const forms = (sigil === undefined || SIGIL_NAME.test(sigil)) && !endsInWord(before)
-  return { last: codePointBefore(name, name.length), forms }
-}
-
-function endsInWord(leaf: Leaf | undefined): boolean {
-  if (leaf === undefined) return false
-  if (leaf.text === null) return leaf.name !== undefined && isWordCharacter(leaf.name.last)
-  return leaf.text.value !== '' && isWordCharacter(codePointBefore(leaf.text.value, leaf.text.value.length))
+  if (sigil !== undefined) return SIGIL_NAME.test(sigil) ? sigil.charCodeAt(sigil.length - 1) : undefined
+  return node.type === 'abbreviation' && node.key !== '' && braceBlock(node) === '' ? codePointBefore(node.key, node.key.length) : undefined
 }
 
 /** The parentheses around an annotation are written, so no run crosses them (C2-A-175). */
@@ -308,7 +303,7 @@ function markupEdge(leaf: Exclude<Leaf, { text: TextNode }>, step: number): numb
   if (leaf.backslash === true && step > 0) return ESCAPE_CODE
   if (leaf.kind === 'space') return 0x20
   if (leaf.kind === 'break') return -1
-  return step < 0 && leaf.name?.forms === true ? leaf.name.last : 0x21
+  return step < 0 && leaf.last !== undefined ? leaf.last : 0x21
 }
 
 /** The character next to a leaf, or -1 at a line edge. */
