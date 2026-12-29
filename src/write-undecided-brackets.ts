@@ -91,9 +91,11 @@ function backticks(node: Node, verbatim: number): number {
   return VERBATIM.has(node.type) ? verbatim : childNodes(node).reduce((sum, child) => sum + backticks(child, verbatim), 0)
 }
 
-/** Whether one of the `leaves` holds a pair of backticks in its text and another one a backtick that can take the second. */
-const ticksAcross = (leaves: readonly Node[]): boolean =>
-  leaves.some((leaf) => backticks(leaf, 0) > 1) && leaves.filter((leaf) => backticks(leaf, 1) > 0).length > 1
+/** Whether a backtick in the text of one of the `leaves` can take one of a pair, so that a code span opens across two of them. */
+function ticksAcross(leaves: readonly Node[]): boolean {
+  const counts = leaves.map((leaf) => backticks(leaf, 2)).filter((count) => count > 0)
+  return counts.length > 1 && counts.reduce((sum, count) => sum + count, 0) > 2 && leaves.some((leaf) => backticks(leaf, 0) > 0)
+}
 
 /**
  * Whether a bracket waits for the read-back where the `leaves` read as lines of one paragraph: by its own leaf, or by an opener and
