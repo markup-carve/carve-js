@@ -1,5 +1,5 @@
-// carve#8840: the HTML import stops parsing once its tree is certain to exceed the depth limit, since parse5 walks its
-// open elements for each block start tag. An input the import accepts is still parsed to its end.
+// carve#8840: the HTML import stops parsing once its tree is certain to exceed the depth limit. An input the import
+// accepts is still parsed to its end.
 import { describe, expect, it } from 'vitest'
 import { importDocument, ImportLimitError } from '../import/src/index.ts'
 

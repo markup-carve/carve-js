@@ -1,5 +1,4 @@
-// carve#8849: parse5 compares each attribute name with all names of its tag, and walks its open elements for each block
-// start tag and each formatting element. The HTML import does neither again and again.
+// carve#8849: the HTML import reads many attributes, blocks and formatting elements in linear time.
 import { describe, expect, it } from 'vitest'
 import { importDocument } from '../import/src/index.ts'
 import { rawHtmlElements } from '../import/src/raw-html-elements.ts'
