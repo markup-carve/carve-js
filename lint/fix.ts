@@ -599,12 +599,16 @@ interface Site { line: number, column: number }
 /** A migration notice on the fixed source reports how a 0.1 or Djot reader reads it, so it does not withhold a fix (CC-1354). */
 const NOTICES: ReadonlySet<string> = new Set(Object.entries(CATALOG).filter(([, row]) => row.default === 'upgrade').map(([id]) => id))
 
+const SEPARATOR_ROW = 'markdown-table-separator-row'
+
+/** `bulletFixed`: a separator row that a `+` bullet shows was already wrong in the source, so it does not withhold the bullet. */
 function addedSites(
   after: readonly Diagnostic[], output: string, baseline: Map<string, number>, originalSites: Map<string, number>,
-  allowPlusRefused: boolean,
+  allowPlusRefused: boolean, bulletFixed: boolean,
 ): Site[] {
   const badCodes = new Set([...counts(after)].filter(([code, count]) =>
-    !(allowPlusRefused && code === 'plus-refused') && !NOTICES.has(code) && count > (baseline.get(code) ?? 0))
+    !(allowPlusRefused && code === 'plus-refused') && !NOTICES.has(code) &&
+    !(bulletFixed && code === SEPARATOR_ROW) && count > (baseline.get(code) ?? 0))
     .map(([code]) => code))
   if (badCodes.size === 0) return []
   const bytes = encoder.encode(output)
@@ -687,6 +691,8 @@ class ClosedPass {
   readonly #limit = new RuleLimit()
   #labelRounds = 0
   #exclusions = 0
+  /** `strict`: every new finding withholds its cause, also a separator row that a bullet shows. */
+  #guard: 'bullets' | 'without breaks' | 'strict' = 'bullets'
 
   constructor(source: string, options: LintOptions, original: readonly Diagnostic[], marks: Marks, only?: string) {
     const { includes, ...settings } = options
@@ -703,12 +709,15 @@ class ClosedPass {
   run(): ClosedPassResult {
     for (;;) {
       const result = runPasses(this.#source, this.#settings, this.#withheld, this.#original)
-      if (result.applied.size === 0) break
+      if (result.applied.size === 0) {
+        if (this.#retriesStrictly()) continue
+        break
+      }
       const lost = this.#lostSites(result)
       if (lost === null) continue
       // Do not report a rule as fixed when an unfixable occurrence of that rule remains.
       // Withhold all of its edits together; independent rules can still be applied.
-      if (excludeIncomplete(result, this.#withheld, this.#limit)) continue
+      if (excludeIncomplete(result, this.#withheld, this.#limit) || this.#leavesBreaks(result)) continue
       const bad = [...lost, ...this.#addedSites(result)]
       if (bad.length === 0) return { ...result, settled: this.#settled(result) }
       const count = 2 ** Math.max(0, this.#exclusions++ - SINGLE_EXCLUSIONS)
@@ -745,10 +754,29 @@ class ClosedPass {
     })
   }
 
+  /** Without the breaks nothing was left to fix, as where only the break makes the line below it a bullet. */
+  #retriesStrictly(): boolean {
+    if (this.#guard !== 'without breaks') return false
+    this.#withheld.rules.clear()
+    this.#withheld.keys.clear()
+    this.#guard = 'strict'
+    return true
+  }
+
+  /** A break can show a separator row too. The next run tries it on the rewritten bullets, where each new row counts. */
+  #leavesBreaks({ applied, findings }: RunResult): boolean {
+    if (this.#guard === 'strict' || !applied.has('djot-plus-bullet') || !applied.has('thematic-break-spelling')) return false
+    if ((counts(findings).get(SEPARATOR_ROW) ?? 0) <= (this.#baseline.get(SEPARATOR_ROW) ?? 0)) return false
+    this.#withheld.rules.add('thematic-break-spelling')
+    this.#guard = 'without breaks'
+    return true
+  }
+
   #addedSites(result: RunResult): Site[] {
     const allowPlusRefused = result.findings.some((finding) => finding.code === 'plus-refused')
       && equivalentPlusRewrite(this.#source, result.output, chosenOf(result))
-    return addedSites(result.findings, result.output, this.#baseline, this.#originalSites, allowPlusRefused)
+    return addedSites(result.findings, result.output, this.#baseline, this.#originalSites, allowPlusRefused,
+      this.#guard !== 'strict' && result.applied.has('djot-plus-bullet'))
   }
 
   /** Another attempt from the output would find nothing: a label it keeps is kept again. */
