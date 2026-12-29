@@ -20,7 +20,7 @@ const BLANKS = /^[ \t]*(?:\r[ \t]*)?$/u
 const PLAIN_FIELDS: ReadonlySet<string> = new Set(['type', 'children', 'pos', 'id'])
 
 /** Whether the slot `step` of `node` is written in its place. A cell holds text, and a source stands for its fallback. */
-function isWritten(node: Node, step: string): boolean {
+export function isWritten(node: Node, step: string): boolean {
   if (node.type === 'table') return false
   if (isQualifiedExtension(node)) return node.source === undefined && step === 'fallback'
   return isWrittenSlot(node, step)
@@ -228,16 +228,21 @@ class FilledBodies {
   }
 }
 
+/** The paths of the extensions of `document` whose source gave way to the fallback (C2-X-023), as `diagnostics` report them. */
+export function refusedSources(document: DocumentNode, diagnostics: readonly Diagnostic[]): string[] {
+  return diagnostics.flatMap((entry) => {
+    const node = holdsFallback(entry) && entry.path !== undefined ? nodeAt(document, entry.path) : null
+    return node !== null && isQualifiedExtension(node) && node.source !== undefined ? [entry.path!] : []
+  })
+}
+
 /**
  * `document` without the sources that gave way to their fallback (C2-X-023), where that leaves a body empty or with a blank
  * start, or brings in such a body. `known` holds the blank places of `document`.
  */
 function withoutRefused(document: DocumentNode, diagnostics: readonly Diagnostic[], known: ReadonlySet<string>,
   crs: boolean): { spelled: DocumentNode, refused: string[] } | null {
-  const refused = diagnostics.flatMap((entry) => {
-    const node = holdsFallback(entry) && entry.path !== undefined ? nodeAt(document, entry.path) : null
-    return node !== null && isQualifiedExtension(node) && node.source !== undefined ? [entry.path!] : []
-  })
+  const refused = refusedSources(document, diagnostics)
   if (refused.length === 0) return null
   const spelled = withoutSources(document, refused)
   const places = blankPlaces(spelled, crs)

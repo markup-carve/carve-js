@@ -44,7 +44,7 @@ export interface Unwritten {
   blankBodies: boolean
 }
 
-function isUnhosted(node: Node): node is Unhosted {
+export function isUnhosted(node: Node): node is Unhosted {
   return node.type === 'text' || node.type === 'non_breaking_space'
 }
 

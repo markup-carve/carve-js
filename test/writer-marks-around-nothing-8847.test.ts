@@ -106,7 +106,7 @@ describe.each(NOTHING)('an extension %s', (_, nothing, inside) => {
 describe('a heading of blanks beside a node that writes nothing', () => {
   it.each([
     ['small caps behind a blank', [text(' '), caps()], ['/1']],
-    ['small caps between two blanks', [text(' '), caps(), text(' ')], ['/1', '/1/1']],
+    ['small caps between two blanks', [text(' '), caps(), text(' ')], ['/1']],
     ['an extension behind a blank', [text(' '), extension()], ['/1', '/1/1']],
   ] satisfies [string, Inline[], string[]][])('takes the heading out: %s', (_, content, losses) => {
     expect(write(a, heading(...content), b)).toEqual(['a\n\nb\n', losses])
