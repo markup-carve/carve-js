@@ -81,57 +81,158 @@ function heldBySpan(candidate: Candidate, at: number, group: SpanGroup | undefin
   return candidate.rule === 'markdown-strong-double-star' && containsSpan(text, at)
 }
 
+interface Positioned { type?: string, pos?: { startOffset: number, endOffset: number }, caption?: Positioned }
+
 function spans(bytes: Uint8Array): Span[] {
   const result: Span[] = []
   const pending: unknown[] = [parse(bytes, { positions: true })]
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     if (typeof node !== 'object' || node === null) continue
-    const record = node as Record<string, unknown>
-    const pos = record['pos'] as { startOffset: number, endOffset: number } | undefined
-    if (typeof record['type'] === 'string' && pos !== undefined) result.push({ type: record['type'], start: pos.startOffset, end: pos.endOffset })
-    for (const value of Object.values(record)) if (Array.isArray(value)) pending.push(...(value as unknown[]))
+    const { type, pos, caption } = node as Positioned
+    if (type !== undefined && pos !== undefined) {
+      // The caption of a code block is not code.
+      const end = type === 'code_block' ? caption?.pos?.startOffset : undefined
+      result.push({ type, start: pos.startOffset, end: end ?? pos.endOffset })
+    }
+    for (const value of Object.values(node)) if (Array.isArray(value)) pending.push(...(value as unknown[]))
   }
   return result
+}
+
+type SpanIndex = ReadonlyMap<string, SpanGroup>
+
+function spanGroup(found: Span[]): SpanGroup {
+  const group: SpanGroup = { spans: found.sort((a, b) => a.start - b.start), maxEnds: [] }
+  let maxEnd = -1
+  for (const span of group.spans) {
+    maxEnd = Math.max(maxEnd, span.end)
+    group.maxEnds.push(maxEnd)
+  }
+  return group
+}
+
+function spanIndex(bytes: Uint8Array): SpanIndex {
+  const byType = new Map<string, Span[]>()
+  for (const span of spans(bytes)) {
+    const same = byType.get(span.type)
+    if (same === undefined) byType.set(span.type, [span])
+    else same.push(span)
+  }
+  return new Map([...byType].map(([type, found]) => [type, spanGroup(found)]))
+}
+
+function holds(candidate: Candidate, at: number, index: SpanIndex): boolean {
+  const group = index.get(candidate.plan.node)
+  if (group === undefined && candidate.rule !== 'markdown-strong-double-star') return false
+  let low = 0
+  let high = group?.spans.length ?? 0
+  while (low < high) {
+    const middle = (low + high) >>> 1
+    if (group!.spans[middle]!.start <= at) low = middle + 1
+    else high = middle
+  }
+  return heldBySpan(candidate, at, group, low - 1, index.get('text'))
 }
 
 /** A fix holds only where its node stands in the fixed source; the others are left for the author. */
 export function verified(bytes: Uint8Array, chosen: readonly Candidate[]): Candidate[] {
   let kept = [...chosen]
   for (let round = 0; round < 4 && kept.length > 0; round++) {
-    const found = spans(apply(bytes, kept))
-    const byType = new Map<string, { spans: Span[], maxEnds: number[] }>()
-    for (const span of found) {
-      let group = byType.get(span.type)
-      if (group === undefined) {
-        group = { spans: [], maxEnds: [] }
-        byType.set(span.type, group)
-      }
-      group.spans.push(span)
-    }
-    for (const group of byType.values()) {
-      group.spans.sort((a, b) => a.start - b.start)
-      let maxEnd = -1
-      for (const span of group.spans) {
-        maxEnd = Math.max(maxEnd, span.end)
-        group.maxEnds.push(maxEnd)
-      }
-    }
+    const index = spanIndex(apply(bytes, kept))
     const map = editMap(kept)
-    const holding = kept.filter((candidate) => {
-      const at = map.before(candidate.plan.at)
-      const group = byType.get(candidate.plan.node)
-      if (group === undefined && candidate.rule !== 'markdown-strong-double-star') return false
-      let low = 0
-      let high = group?.spans.length ?? 0
-      while (low < high) {
-        const middle = (low + high) >>> 1
-        if (group!.spans[middle]!.start <= at) low = middle + 1
-        else high = middle
-      }
-      return heldBySpan(candidate, at, group, low - 1, byType.get('text'))
-    })
+    const holding = kept.filter((candidate) => holds(candidate, map.before(candidate.plan.at), index))
     if (holding.length === kept.length) return kept
     kept = holding
   }
   return []
+}
+
+/** The edits of one pass, the source they apply to, and where they moved the text. */
+export interface Batch { bytes: Uint8Array, chosen: readonly Candidate[], map: EditMap }
+
+const FENCE = /^[ \t>]*(?:`{3,}|~{3,})/u
+
+/** The lines of a code block below its opener, which can stand below attribute lines. */
+function codeBody(bytes: Uint8Array, { type, start, end }: Span): Span {
+  const decoder = new TextDecoder()
+  for (let at = start; at < end;) {
+    const feed = bytes.indexOf(0x0a, at)
+    const next = feed < 0 || feed >= end ? end : feed + 1
+    if (FENCE.test(decoder.decode(bytes.subarray(at, next)))) return { type, start: next, end }
+    at = next
+  }
+  return { type, start, end }
+}
+
+const VERBATIM = ['comment', 'frontmatter', 'code', 'math', 'raw_inline']
+
+/** The text that is read as it stands. The opener of a code block takes block fixes, but no inline ones: its title is literal. */
+interface Verbatim { block: SpanGroup, inline: SpanGroup }
+
+function verbatim(bytes: Uint8Array, index: SpanIndex): Verbatim {
+  const of = (types: readonly string[]): Span[] => types.flatMap((type) => index.get(type)?.spans ?? [])
+  const fenced = of(['code_block', 'raw_block'])
+  const other = of(VERBATIM)
+  return { block: spanGroup([...fenced.map((span) => codeBody(bytes, span)), ...other]), inline: spanGroup([...fenced, ...other]) }
+}
+
+const BLOCKS: ReadonlySet<Node['type']> = new Set(['list_item', 'block_quote', 'heading', 'thematic_break', 'code_block'])
+
+/** The label of a definition has no inline nodes, so only a block is looked for again after later passes. */
+function stands(candidate: Candidate, at: number, index: SpanIndex): boolean {
+  return !BLOCKS.has(candidate.plan.node) || holds(candidate, at, index)
+}
+
+/** The plus fixes of a pass that themselves stand in code: the text below a fence without a closer belongs to it. */
+function plusInCode({ bytes, chosen }: Batch): ReadonlySet<Candidate> {
+  const plus = chosen.filter((candidate) => candidate.rule === 'plus-attach')
+  const output = apply(bytes, plus)
+  const map = editMap(plus)
+  const code = verbatim(output, spanIndex(output))
+  return new Set(plus.filter((candidate) => containsSpan(code.block, map.before(candidate.plan.at))))
+}
+
+/** Where an offset stands after some passes, or null where one of them replaced the text around it. */
+function finalPlaces(offset: number, batches: readonly Batch[]): readonly [number, number] | null {
+  let before = offset
+  let after = offset
+  for (const { map } of batches) {
+    const first = map.places(before)
+    const last = map.places(after)
+    if (first === null || last === null) return null
+    before = first[0]
+    after = last[1]
+  }
+  return [before, after]
+}
+
+/**
+ * C2-T-049: the edits whose replacement no longer stands in the output of all passes, as the offsets of their findings in
+ * the source. A later pass can turn the text around an earlier edit into code, as the second mark of `+ +` before a fence
+ * does.
+ */
+export function displaced(output: Uint8Array, batches: readonly Batch[]): number[] {
+  const index = spanIndex(output)
+  const code = verbatim(output, index)
+  const result: number[] = []
+  for (const [pass, batch] of batches.entries()) {
+    const later = batches.slice(pass + 1)
+    let plus: ReadonlySet<Candidate> | undefined
+    const inOwnCode = (candidate: Candidate): boolean =>
+      candidate.rule === 'plus-attach' && (plus ??= plusInCode(batch)).has(candidate)
+    for (const candidate of batch.chosen) {
+      const { plan } = candidate
+      const live = (at: number, literal: SpanGroup): boolean => !containsSpan(literal, at) || inOwnCode(candidate)
+      const places = finalPlaces(batch.map.before(plan.at), later)
+      const own = BLOCKS.has(plan.node) ? code.block : code.inline
+      // A heading id also edits the references elsewhere, and a pair its closer.
+      const editLives = ({ start }: Edit): boolean => {
+        const literal = start === plan.at || plan.node === 'code_block' ? own : code.inline
+        return finalPlaces(batch.map.before(start), later)?.some((at) => live(at, literal)) ?? true
+      }
+      if ((places?.some((at) => stands(candidate, at, index) && live(at, own)) ?? true) && plan.edits.every(editLives)) continue
+      result.push(batches.slice(0, pass).reduceRight((at, { map }) => map.source(at), candidate.range.start))
+    }
+  }
+  return result
 }
