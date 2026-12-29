@@ -89,6 +89,9 @@ describe('a heading without content', () => {
     expect(write(heading(ruby(), caps(blank())), d())).toEqual(['d\n', [...lost('/0'), ...fields('/0/1/0')]])
     expect(write(heading(extension(ruby(), blank())), d()))
       .toEqual(['d\n', [...lost('/0', '/0/0', '/0/0/fallback/0'), ...fields('/0/0/fallback/1')]])
+    // Nothing is written of the children beside a fallback, so the loss of the extension covers them.
+    expect(write(heading({ ...extension(ruby()), children: [blank()] } as Inline), d()))
+      .toEqual(['d\n', lost('/0', '/0/0', '/0/0/fallback/0')])
   })
 
   it('is not one with a ruby beside a text, a comment or a CR', () => {

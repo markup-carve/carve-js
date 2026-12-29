@@ -60,12 +60,13 @@ function withLost(document: DocumentNode, kept: readonly Diagnostic[], headings:
   lost: ReadonlySet<string>): Diagnostic[] {
   const losses: Diagnostic[] = []
   walkPlaces(document, (frame, ordinal) => {
-    const { node, above } = frame
+    const { node, above, step } = frame
     const place = placeOf(frame, ordinal)
-    const isHeld = above?.mark === true
+    // The loss of a node covers what stands in a slot that is never written.
+    const isHeld = above?.mark === true &&
+      (above.node.type === 'citation_group' || isWritten(above.node, step.replace(/\/\d+$/u, '')))
     frame.mark = isHeld || headings.has(place.pointer)
-    if (!isHeld) return
-    if (node.type === 'text') pushAll(losses, unhostedLosses(node, place))
+    if (isHeld && node.type === 'text') pushAll(losses, unhostedLosses(node, place))
     if (!lost.has(place.pointer)) return
     const entry = lossOf(node, null)
     placeAt(entry, node, place, '')
