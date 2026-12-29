@@ -65,14 +65,13 @@ it.each([
   expect(formatWithDiagnostics(source).source).toBe(source)
 })
 
-// C2-W-125, case six: a mark makes no name longer, so it takes no backslash behind a name that cannot be spelled either.
+// C2-I-090: no name forms behind a word character, so the marks behind such a name keep what the repair gives them.
 it.each([
-  ['a lone star', `<p>x${MENTION}*</p>`, 'x@u*\n'],
-  ['a pair of text stars', `<p>*x${MENTION}*<a href="u">l</a></p>`, '\\*x@u*[l](u)\n'],
-  // The slash would close the emphasis around it.
-  ['a slash in an emphasis', `<p><em>${MENTION}${TAG}/${TAG}</em></p>`, '/@u#u\\/#u/\n'],
-])('spells the mark behind an unspellable name: %s', (_name, html, expected) => {
+  ['behind text', `<p>*x${MENTION}*<a href="u">l</a></p>`, '\\*x@u*[l](u)\n'],
+  ['behind another name, before a highlight', `<p>${MENTION}${MENTION}*<mark>{</mark></p>`, '@u@u\\*{=\\{=}\n'],
+  ['inside an emphasis', `<p><em>${MENTION}${TAG}/${TAG}</em></p>`, '/@u#u\\/#u/\n'],
+])('keeps the text beside a name that cannot be spelled: %s', (_name, html, expected) => {
   const imported = importDocument(html, { from: 'html' })
   expect(imported.source).toBe(expected)
-  expect(new Set(imported.diagnostics.map(({ code }) => code))).toEqual(new Set(['structure-unspellable']))
+  expect(imported.diagnostics.map(({ code }) => code)).toEqual(['structure-unspellable'])
 })

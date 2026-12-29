@@ -12,13 +12,16 @@ export type { TextStarts } from './write-text-locations.ts'
 import type { Node, TextNode } from './ast-nodes.ts'
 import { childNodes, inlineTitleOf, isBreak, isInlineParent, type RubyNode, writtenCaption } from './ast.ts'
 import { BRACED_MARKS } from './inline-tables.ts'
-import { isAsciiAlphanumeric } from './unicode.ts'
+import { isAsciiAlphanumeric, isWordCharacter } from './unicode.ts'
 import { usesHardBreakOpener } from './write-hard-break-div.ts'
 import { BRACKETED, type Check, CLOSING_MARKS, contentClosers, escapeAt, isEscaped } from './write-check.ts'
 
 /** One leaf of the inline content of a block: a text node, a break, or the markup of another inline node. */
 type Leaf = { text: TextNode, lineStart: boolean }
-  | { text: null, kind: 'break' | 'markup' | 'space', dash?: boolean, mark?: string, backslash?: boolean, last?: number }
+  | { text: null, kind: 'break' | 'markup' | 'space', dash?: boolean, mark?: string, backslash?: boolean, name?: BareName }
+
+/** The last character of a name, and whether the name forms where it stands. */
+interface BareName { last: number, forms: boolean }
 
 interface KindBlock {
   leaves: Leaf[]
@@ -102,14 +105,14 @@ function flatten(nodes: readonly Node[], out: Leaf[], bareBreaks: boolean): void
 }
 
 function flattenMarkup(node: Node, out: Leaf[], bareBreaks: boolean): void {
+  const name = bareName(node, out)
   // The source of a smart dash is hyphens that the written text joins (C2-W-099).
   const dash = node.type === 'smart_punctuation' && ONLY_HYPHENS.test(node.source)
   out.push({ text: null, kind: 'markup', dash })
   if (node.type === 'ruby') flattenPairs(node, out, bareBreaks)
   else flatten(childNodes(node), out, bareBreaks)
-  const name = writtenName(node)
-  if (name !== '') {
-    out.push({ text: null, kind: 'markup', last: lastCodePoint(name) })
+  if (name !== undefined) {
+    out.push({ text: null, kind: 'markup', name })
     return
   }
   // The closer of a paired node starts with its mark in either form, so a text brace before it reads as `{` and that mark.
@@ -125,8 +128,17 @@ function writtenName(node: Node): string {
   return node.type === 'tag' ? node.name : node.key
 }
 
-function lastCodePoint(value: string): number {
-  return value.codePointAt(value.length - 1 - (isLow(value, value.length - 1) ? 1 : 0))!
+/** C2-I-090: the bare name of `node` behind the leaves `before`. No name forms behind a word character. */
+function bareName(node: Node, before: readonly Leaf[]): BareName | undefined {
+  const last = lastCodePoint(writtenName(node))
+  if (last === undefined) return undefined
+  const leaf = before[before.length - 1]
+  const previous = leaf === undefined ? undefined : leaf.text === null ? leaf.name?.last : lastCodePoint(leaf.text.value)
+  return { last, forms: previous === undefined || !isWordCharacter(previous) }
+}
+
+function lastCodePoint(value: string): number | undefined {
+  return value.codePointAt(value.length - 1 - (isLow(value, value.length - 1) ? 1 : 0))
 }
 
 /** The parentheses around an annotation are written, so no run crosses them (C2-A-175). */
@@ -294,21 +306,21 @@ function isLow(value: string, at: number): boolean {
   return code >= 0xdc00 && code <= 0xdfff && at > 0
 }
 
-/** The character next to a leaf, where a text leaf or a name before it stands there; -1 at a line edge, `!` beside other markup. */
+/** The character next to a leaf, where a text leaf or a formed name before it stands there; -1 at a line edge, `!` beside other markup. */
 function edge(block: KindBlock, index: number, step: number): number {
   const next = block.leaves[index + step]
   if (next === undefined) return -1
   if (next.text === null) return markupEdge(next, step)
   const value = next.text.value
   if (value === '') return 0x21
-  return step < 0 ? lastCodePoint(value) : value.codePointAt(0)!
+  return step < 0 ? lastCodePoint(value)! : value.codePointAt(0)!
 }
 
 function markupEdge(leaf: Leaf & { text: null }, step: number): number {
   if (leaf.backslash === true && step > 0) return ESCAPE_CODE
   if (leaf.kind === 'space') return 0x20
   if (leaf.kind === 'break') return -1
-  return step < 0 ? leaf.last ?? 0x21 : 0x21
+  return step < 0 && leaf.name?.forms === true ? leaf.name.last : 0x21
 }
 
 /**
