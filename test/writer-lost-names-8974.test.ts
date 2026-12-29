@@ -170,6 +170,15 @@ describe('C2-W-117: a lost mention or tag beside a copied citation (carve#8974)'
       ['structure-unspellable /children/1/children/2']])
   })
 
+  it('is reported below a caption whose number reads as an equal tag', () => {
+    const image: Inline = { type: 'image', src: 'b', alt: 'a' }
+    const caption = paragraph(text('Figure '), { type: 'caption_number', n: 1 }, text('t'))
+    const figure: Block = { type: 'paragraph', role: 'image', children: [image], caption: { type: 'caption', children: [caption] } }
+    const document = tree(figure, paragraph(cited('[@k]'), text(' x'), tag()))
+    expect(write(document, ['/children/1/children/2'])).toEqual(['![a](b)\n^ Figure #t\n\n[@k] x#t\n',
+      ['structure-unspellable /children/1/children/2']])
+  })
+
   it('counts the work of the second write', () => {
     const repaired = (before: string): number =>
       writeTreeWithStats(tree(paragraph(cited('[@bob]'), text(before), mention())), undefined).stats.repaired

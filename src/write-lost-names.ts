@@ -181,6 +181,7 @@ function signOf(node: NameNode): string {
 function signedParts(node: Node): string[] {
   if (node.type === 'text') return [node.value]
   if (isName(node)) return [shownOf(node), ...partsBehind(node)]
+  if (node.type === 'caption_number') return ['#']
   const parts = [...spelledBefore(node), ...partsBehind(node)]
   // The writer puts a sign in front of an id, and in front of the key of a reference to a heading.
   if (node.attrs?.id !== undefined) parts.push(`#${node.attrs.id}`)
