@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { formatWithDiagnostics } from '../src/index.ts'
+import { formatWithDiagnostics, writeWithDiagnostics } from '../src/index.ts'
 import { importDocument } from '../import/src/index.ts'
 
 const TICKET = `<p>^ –*[^f]<a id="fnref1" href="#fn1" role="doc-noteref"><sup>1</sup></a>
@@ -65,17 +65,28 @@ it.each([
   expect(formatWithDiagnostics(source).source).toBe(source)
 })
 
-// C2-I-090: no name forms behind a word character, so the marks behind such a name keep what the repair gives them.
+const NO_NAME = '<span class="mention"><strong>@9</strong></span>'
+
+// C2-W-117: each name that does not read back has its own report, also behind the first one.
 it.each([
-  ['behind text', `<p>*x${MENTION}*<a href="u">l</a></p>`, '\\*x@u*[l](u)\n', ['structure-unspellable']],
-  ['behind another name, before a highlight', `<p>${MENTION}${MENTION}*<mark>{</mark></p>`, '@u@u\\*{=\\{=}\n', ['structure-unspellable']],
-  ['behind a name with an attribute', `<p>*x <span class="mention" id="q"><strong>@u</strong></span>${MENTION}*<code>m</code></p>`,
-    '\\*x @u@u*`m`\n', ['field-unspellable']],
-  ['behind a string that is no name', `<p>*${TAG}<span class="tag"><strong>#-</strong></span>*/*\n*</p>`,
-    '\\*#u#-\\*/*\n*\n', ['structure-unspellable']],
-  ['inside an emphasis', `<p><em>${MENTION}${TAG}/${TAG}</em></p>`, '/@u#u\\/#u/\n', ['structure-unspellable']],
-])('keeps the text beside a name that cannot be spelled: %s', (_name, html, expected, codes) => {
+  ['two strings that are no name', `<p>${NO_NAME}<code>m</code>/x ${NO_NAME}/*</p>`, '@9`m`\\/x @9\\/*\n', [0, 3]],
+  ['a star behind a string that is no name', `<p>*x ${NO_NAME}*<mark>m</mark></p>`, '\\*x @9\\*{=m=}\n', [1]],
+  ['names behind text and behind each other', `<p>x${MENTION} ${MENTION}${TAG}</p>`, 'x@u @u#u\n', [1, 4]],
+])('reports every name that cannot be spelled: %s', (_name, html, expected, places) => {
   const imported = importDocument(html, { from: 'html' })
   expect(imported.source).toBe(expected)
-  expect(imported.diagnostics.map(({ code }) => code)).toEqual(codes)
+  expect(imported.diagnostics.map(({ code, path }) => [code, path]))
+    .toEqual(places.map((at) => ['structure-unspellable', `/children/0/children/${at}`]))
+})
+
+// The quote reads back as a closing one, which the loss behind it does not hide.
+it('reports a quote that reads back as another kind behind a name', () => {
+  const quote = { type: 'smart_punctuation', kind: 'left_double_quote', glyph: '“', source: '"' } as const
+  const { diagnostics } = writeWithDiagnostics({ type: 'document', astVersion: '3.0', children: [{ type: 'paragraph', children: [
+    { type: 'text', value: '*' }, { type: 'mention', target: 'u', kind: 'user' }, { type: 'text', value: '*' }, quote,
+    { type: 'text', value: '- ' }, { type: 'mention', target: '9', kind: 'user' },
+  ] }] })
+  expect(diagnostics.map(({ code, path }) => [code, path])).toEqual([
+    ['field-unspellable', '/children/0/children/3/kind'], ['structure-unspellable', '/children/0/children/5'],
+  ])
 })
