@@ -291,7 +291,12 @@ export function holdsCopies(document: DocumentNode): boolean {
 
 /** Reads the origins of the nodes in the parse of `source`, a write of `document` whose citations have the sources `copied`. */
 export function originsOf(document: DocumentNode, copied: ReadonlySet<string>, source: string): Origins {
-  return canCopyLinks(document, copied) ? new CopiedRanges(rangesOfKinds(tokensOf(document), source, IS_ORIGIN), source) : NO_COPIES
+  return canCopyLinks(document, copied) ? targetsOf(document, source) : NO_COPIES
+}
+
+/** The same for a tree whose citations do not matter: it finds whose target each link and image of the source has. */
+export function targetsOf(document: DocumentNode, source: string): Origins {
+  return new CopiedRanges(rangesOfKinds(tokensOf(document), source, IS_ORIGIN), source)
 }
 
 class CopiedRanges implements Origins {

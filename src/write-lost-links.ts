@@ -8,7 +8,7 @@ import { holdsBlankLine } from './write-check-placed.ts'
 import { combineStats } from './write-code-line-feed.ts'
 import { withJoinedCode, writesSlotOf } from './write-code-runs.ts'
 import { withEscapedCitations } from './write-cited-links.ts'
-import { NO_COPIES, type Origins, originsOf } from './write-copied-ranges.ts'
+import { NO_COPIES, type Origins, originsOf, targetsOf } from './write-copied-ranges.ts'
 import { CODE_LIKE } from './write-tables.ts'
 import { CONTEXT, lettersOf, pointerKey, shownOf } from './write-live-constructs.ts'
 import { lossOf } from './write-state.ts'
@@ -22,6 +22,8 @@ interface Pointer {
   path: string
   /** The node, or that of the tree which it is known to come from. */
   node: Node
+  /** The node itself, where it is a reference with a text and a key of its own. */
+  full: Node | undefined
   /** Whether some source can hold its target. */
   isSpellable: boolean
   /** Whether it is an image whose alt text ends the block, so the report of a lost node around it stands for both (C2-W-124). */
@@ -45,6 +47,10 @@ interface Pointers {
 function hasNoSpelling(node: Node): boolean {
   if ((node.type !== 'link' && node.type !== 'image') || node.key !== undefined) return false
   return /[ \t\r\n]/u.test((node.type === 'link' ? node.href : node.src) ?? '')
+}
+
+function isFullReference(node: Node): boolean {
+  return (node.type === 'link' || node.type === 'image') && node.refForm === 'full'
 }
 
 function endsBlock(node: Node): boolean {
@@ -121,6 +127,7 @@ function pointersOf(root: DocumentNode, isPlaced: boolean, origins = NO_COPIES):
     depth--
     if (origins.isCopied(node)) return
     const pointer: Pointer = { path: isPlaced ? steps.join('/') : '', node: origins.ownerOf(node) ?? node,
+      full: isFullReference(node) ? node : undefined,
       isSpellable: !hasNoSpelling(node), text: undefined, endsBlock: endsBlock(node), start, end: letters.length }
     addPointer(byKey, key, pointer)
     if (shown.sources === sources) ranges.push([pointer, from, shown.length])
@@ -270,6 +277,34 @@ function changedKeys(wanted: Pointers, found: Pointers): string[] {
   })
 }
 
+function fullOnes(pointers: readonly Pointer[] = []): Pointer[] {
+  return pointers.filter(({ full }) => full !== undefined)
+}
+
+/** The keys for which `found` has fewer full references than `wanted`. */
+function shortKeys(wanted: Pointers, found: Pointers): string[] {
+  return [...wanted.byKey].flatMap(([key, pointers]) =>
+    fullOnes(pointers).length > fullOnes(found.byKey.get(key)).length ? [key] : [])
+}
+
+/**
+ * Adds to `silent` the full references with one of `keys` that the source has no full reference for and no report covers. The
+ * writer never spells one in a shorter form, so a shortcut reference to the same key is the label of a lost one.
+ */
+function addLostFullOnes(keys: readonly string[], wanted: Pointers, found: Pointers, originsIn: () => Origins, coverage: Covered,
+  silent: Set<string>): void {
+  if (keys.length === 0) return
+  const origins = originsIn()
+  for (const key of keys) {
+    const back = fullOnes(found.byKey.get(key)).map((pointer) =>
+      ({ ...pointer, node: (pointer.full && origins.ownerOf(pointer.full)) ?? pointer.node }))
+    const { lost, rest } = placedOf(fullOnes(wanted.byKey.get(key)), back)
+    // A node with a report is the lost one, so the others come first.
+    const open = lost.filter((pointer) => !silent.has(pointer.path) && !isCovered(pointer, coverage))
+    for (const { path } of matched(open, wanted.letters, rest, found.letters).lost) silent.add(path)
+  }
+}
+
 /** The links, images, references and definitions of `document` that the source of a write lacks or gives another text. */
 function lostLinks(document: DocumentNode, { output: { source, diagnostics }, read }: Written): LostLinks {
   const silent = new Set<string>()
@@ -278,8 +313,10 @@ function lostLinks(document: DocumentNode, { output: { source, diagnostics }, re
   if (own.byKey.size === 0) return { count: 0, silent, paths, origins: NO_COPIES }
   const back = read ?? buildSource(source, true).document
   const origins = originsOf(document, own.cited, source)
-  const keys = changedKeys(own, pointersOf(back, false, origins))
-  if (keys.length === 0) return { count: 0, silent, paths, origins }
+  const kept = pointersOf(back, false, origins)
+  const keys = changedKeys(own, kept)
+  const short = shortKeys(own, kept)
+  if (keys.length + short.length === 0) return { count: 0, silent, paths, origins }
   const wanted = pointersOf(document, true)
   const found = pointersOf(back, true, origins)
   const coverage = coveredPaths(document, diagnostics)
@@ -301,6 +338,7 @@ function lostLinks(document: DocumentNode, { output: { source, diagnostics }, re
   }
   // A node with another text because a node in it is lost is no loss of its own.
   for (const { path } of unlike) if (!above.has(path)) silent.add(path)
+  addLostFullOnes(short, wanted, found, () => targetsOf(document, source), coverage, silent)
   return { count: paths.size, silent, paths, origins }
 }
 

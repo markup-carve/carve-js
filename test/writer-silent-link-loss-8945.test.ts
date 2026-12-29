@@ -240,6 +240,45 @@ describe('C2-W-117: the reports beside that of a lost link', () => {
   })
 })
 
+describe('C2-W-117: a reference whose label the source reads as a shortcut reference (carve-js#7019)', () => {
+  const picture = image('u v', 'q')
+  const second = '\n\n[a]: u\n'
+
+  it.each<[string, string, Inline[]]>([
+    ['another text', 'q', [picture]],
+    ['the text of the label', 'a', [image('u v', 'a')]],
+    ['no text', '', [image('u v')]],
+  ])('is reported beside the lost image in it, with %s', (_, alt, children) => {
+    const document = tree(paragraph(text('![z][a]'), link('legit', reference('a', 'u', ...children))), definition('a', 'u'))
+    expect(write(document)).toEqual([`!\\[z][a][[![${alt}](u v)][a]](legit)${second}`,
+      lost('/children/0/children/0', '/children/0/children/1', '/children/0/children/1/children/0',
+        '/children/0/children/1/children/0/children/0')])
+  })
+
+  it('is reported for each of two references', () => {
+    const document = tree(paragraph(text('![z][a]'), link('legit', reference('a', 'u', reference('a', 'u', picture)))), definition('a', 'u'))
+    const inner = '/children/0/children/1/children/0'
+    expect(write(document)).toEqual([`!\\[z][a][[[![q](u v)][a]][a]](legit)${second}`,
+      lost('/children/0/children/0', '/children/0/children/1', inner, `${inner}/children/0`, `${inner}/children/0/children/0`)])
+  })
+
+  it('is not reported where the source still holds the reference', () => {
+    const document = tree(paragraph(text('x'), link('legit', reference('a', 'u', picture))), definition('a', 'u'))
+    expect(write(document)).toEqual([`x[[![q](u v)][a]](legit)${second}`, lost('/children/0/children/1/children/0/children/0')])
+  })
+
+  it('is told by its target from another reference to the same key', () => {
+    const first = reference('b', 'v', image('p', 'k'), link('legit', text('[z][a]x')))
+    const last = reference('b', 'v', link('u', picture))
+    const document = tree(paragraph({ type: 'emphasis', children: [text('w'), first] }, image('u v', 'm'), last, link('u v', text('n'))),
+      definition('a', 'u'), definition('b', 'v'))
+    const [source, losses] = write(document)
+    expect(source.split('\n')[0]).toBe('/w[![k](p)[\\[z\\]\\[a]x](legit)][b]/![m](u v)[[![q](u v)](u)][b][n](u v)')
+    expect(losses).toContain('structure-unspellable /children/0/children/0/children/1')
+    expect(losses).not.toContain('structure-unspellable /children/0/children/2')
+  })
+})
+
 it('reports each link of generated trees that the source lacks', () => {
   const bits = ['[', ']', '[z]', '[z][a]', '(u)', '![', '[^q]', '^[', '{', ' ', 'x']
   const keyOf = (node: { type: string, href?: string, src?: string }): string => `${node.type} ${node.href ?? node.src ?? ''}`
