@@ -68,6 +68,7 @@ interface Placed {
 
 const ENDS_IN_FEED = /\n[ \t\r]*$/u
 const STARTS_WITH_FEED = /^[ \t\r]*\n/u
+const BLANKS = /^[ \t\r]*$/u
 
 /** Whether the break `nodes[at]` and the end of the text in front of it are a blank line. */
 function endsInBlank(nodes: readonly Node[], at: number): boolean {
@@ -99,12 +100,26 @@ function isBrokenAt(nodes: readonly Node[], at: number): boolean {
   return isInner && isBreak(nodes[at]) && !followsBreak(nodes, at) && (startsWithBlank(nodes, at) || endsInBlank(nodes, at))
 }
 
-/** Whether the text `nodes[at]` of the heading `parent` makes a blank line with a text beside it. */
-function isBrokenByText(parent: Node, nodes: readonly Node[], at: number): boolean {
-  if (nodes.length < 2 || parent.type !== 'heading') return false
-  const breaks = (first: Node | undefined, second: Node | undefined): boolean =>
-    first?.type === 'text' && second?.type === 'text' && ENDS_IN_FEED.test(first.value) && STARTS_WITH_FEED.test(second.value)
-  return breaks(nodes[at - 1], nodes[at]) || breaks(nodes[at], nodes[at + 1])
+const NO_TEXTS: ReadonlySet<number> = new Set()
+
+/** The indexes of the texts of the heading `parent` that make a blank line together, those between the two line feeds too. */
+function brokenTexts(parent: Node, nodes: readonly Node[]): ReadonlySet<number> {
+  if (nodes.length < 2 || parent.type !== 'heading') return NO_TEXTS
+  const found = new Set<number>()
+  /** The text that ends in a line feed, and the blank texts behind it. */
+  let open: number[] = []
+  nodes.forEach((node, at) => {
+    if (holdsNothing(node)) return
+    if (node.type !== 'text') {
+      open = []
+      return
+    }
+    if (open.length > 0 && STARTS_WITH_FEED.test(node.value)) for (const index of [...open, at]) found.add(index)
+    if (ENDS_IN_FEED.test(node.value)) open = [at]
+    else if (open.length > 0 && BLANKS.test(node.value)) open.push(at)
+    else open = []
+  })
+  return found
 }
 
 /** Whether `node` ends the line of a line block that holds it. */
@@ -126,9 +141,10 @@ function placedBelow(document: DocumentNode, root: Placed): Placed[] {
     forEachSlot(node, (children, step, single) => {
       if (!writesSlotOf(node, step)) return
       const above = step === 'children' ? next : undefined
+      const broken = inLine || inCell ? NO_TEXTS : brokenTexts(node, children)
       children.forEach((child, at) => {
         below.push({ node: child, path: single ? `${path}/${step}` : `${path}/${step}/${at}`, above, inCell, inLine, inMark,
-          isBroken: inLine ? endsLine(child) : !inCell && (isBrokenAt(children, at) || isBrokenByText(node, children, at)),
+          isBroken: inLine ? endsLine(child) : !inCell && (isBrokenAt(children, at) || broken.has(at)),
           isSecond: child.type === 'soft_break' && followsBreak(children, at) })
       })
     }, undefined, document.extensions)
@@ -695,7 +711,7 @@ function holdsBlankText(root: DocumentNode): boolean {
     if (isBlankText(node) || (inLine && endsLine(node))) return true
     let isBroken = false
     forEachSlot(node, (nodes) => {
-      isBroken ||= nodes.some((child, at) => child.type === 'text' && (isBrokenAt(nodes, at) || isBrokenByText(node, nodes, at)))
+      isBroken ||= brokenTexts(node, nodes).size > 0 || nodes.some((child, at) => child.type === 'text' && isBrokenAt(nodes, at))
       for (const child of nodes) pending.push([child, inLine])
     }, undefined, root.extensions)
     if (isBroken) return true

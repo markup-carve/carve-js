@@ -80,6 +80,23 @@ describe('a line ending in front of the content of a heading', () => {
       .toEqual(['== a\n\n    \rb\n', ['structure /0/0', 'field /0/1/value', 'field /0/3/value']])
   })
 
+  it.each<[string, Inline, string, string[]]>([
+    ['a CR', text('\r'), '== a\n   \r\n   z\n', ['field /0/1/value']],
+    ['blanks', text('  '), '== a\n\n   z\n', ['field /0/1/value']],
+    ['an empty text', text(''), '== a\n\n   z\n', []],
+    ['empty small caps', caps(text('')), '== a\n\n   z\n', ['structure /0/1']],
+  ])('names the texts of a blank line with %s between them, not the heading', (_, between, source, losses) => {
+    for (const start of ['a\n', '\na\n']) {
+      expect(write(heading(text(start), between, text('\nz')))).toEqual([source, ['field /0/0/value', ...losses, 'field /0/2/value']])
+    }
+  })
+
+  it('reports the line end of a text beside the report of another field of it', () => {
+    const last = { ...text('\nc'), lang: 'en' } as Inline
+    expect(write(heading(caps(text('\n')), text('a\n\nb'), last))).toEqual(['== a\n\n   b\n   c\n',
+      ['structure /0/0', 'field /0/0/0/value', 'field /0/1/value', 'field /0/2/lang', 'field /0/2/value']])
+  })
+
   it('keeps a CR that content follows, and a line ending behind content', () => {
     expect(write(heading(caps(text('\r')), text('a')))).toEqual(['== \ra\n', ['structure /0/0']])
     expect(write(heading(soft, caps(text('\r')), text('a')))).toEqual(['== \ra\n', ['structure /0/0', 'structure /0/1']])

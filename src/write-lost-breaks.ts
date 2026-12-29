@@ -111,23 +111,26 @@ function writtenLeaves(document: DocumentNode, isLost: (node: Node) => boolean):
   return found
 }
 
-/** What was reported: the paths, and the nodes that are lost as a whole. */
+/** What was reported: the paths, those with the paths of the nodes that hold a reported field, and the nodes that are lost as a whole. */
 interface Reported {
+  readonly own: ReadonlySet<string>
   readonly paths: ReadonlySet<string>
   readonly lost: ReadonlySet<Node>
 }
 
 function reportedIn(document: DocumentNode, diagnostics: readonly Diagnostic[]): Reported {
+  const own = new Set<string>()
   const paths = new Set<string>()
   const lost = new Set<Node>()
   for (const { code, path } of diagnostics) {
     if (path === undefined) continue
+    own.add(path)
     paths.add(path).add(nodePath(path))
     if (code !== 'structure-unspellable') continue
     const node = path === '' ? document : nodeAt(document, path)
     if (node !== null) lost.add(node)
   }
-  return { paths, lost }
+  return { own, paths, lost }
 }
 
 /** The paths of the soft breaks of `leaf` that no source gives back and that have no report. */
@@ -150,13 +153,13 @@ function unreportedIn(leaf: Step, { paths, lost }: Reported): string[] {
 }
 
 /** The nodes of the heading `leaf`, by their paths, that lose a line end and have no report. That of a lost heading stands for them. */
-function unreportedNodes({ node, ...place }: Step, { paths, lost }: Reported): LostLineEnd[] {
+function unreportedNodes({ node, ...place }: Step, { own, lost }: Reported): LostLineEnd[] {
   if (node.type !== 'heading' || lost.has(node)) return []
   const ends = lostLineEnds(node.children)
   if (ends.length === 0) return []
   const path = pathOf({ node, ...place })
   return ends.map(([end, field]): LostLineEnd => [`${path}/children${end}`, field])
-    .filter(([end]) => !paths.has(end) && !paths.has(`${end}/value`))
+    .filter(([end]) => !own.has(end) && !own.has(`${end}/value`))
 }
 
 /**
