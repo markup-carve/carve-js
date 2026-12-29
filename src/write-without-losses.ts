@@ -204,7 +204,7 @@ interface GroupWrite {
 }
 
 /** C2-W-133: the check and the second write are optional, so they run only where the budget has room for them. */
-function hasRoom(w: Writer, { repairBudget }: GroupSteps, charged: number): boolean {
+export function hasRoom(w: Writer, { repairBudget }: GroupSteps, charged: number): boolean {
   const size = w.lines.reduce((total, line) => total + line.length + 1, 1)
   return w.work.spent + 2 * Math.max(charged, size) <= repairBudget(w, size)
 }

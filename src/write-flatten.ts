@@ -6,7 +6,7 @@ import {
   type ParagraphNode, type TableCellNode, type TableNode, type TextNode,
 } from './ast.ts'
 import { pushAll } from './arrays.ts'
-import { isLostWhole, lose, type RepairWriter, type Writer } from './write-state.ts'
+import { isLostWhole, lose, markJoinedCaption, type RepairWriter, type Writer } from './write-state.ts'
 import { omittedPair, writesFallback } from './write-pairs.ts'
 import { isWrittenSlot } from './write-source-places.ts'
 import { breaksPastLimit } from './write-cell-limit.ts'
@@ -190,6 +190,7 @@ function replaceBlocks(w: FlattenWriter, run: Run, slot: Slot): void {
   else {
     const paragraph = made<ParagraphNode>(run, { type: 'paragraph', children: content }, children[0]!)
     slot.children = [paragraph]
+    markJoinedCaption(paragraph)
     // C2-W-124: a wrapper of one paragraph is the only loss where the paragraph reads back.
     if (children.length === 1 && children[0]!.type !== 'paragraph') w.captionParts.set(paragraph, { block: children[0]!, part: '' })
   }
