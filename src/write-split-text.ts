@@ -14,10 +14,12 @@ import { type NodeRange, NodeRanges } from './write-copied-ranges.ts'
 import { formKindOf, leftOutOf } from './write-live-copied.ts'
 import { attributeKeys, holdsCommentOpener, INLINE_TYPES } from './write-live-constructs.ts'
 import { holdsNothing, omittedPair, writesFallback } from './write-pairs.ts'
+import { combineStats } from './write-code-line-feed.ts'
 import { hasInlineSource } from './write-source-places.ts'
 import { isUnmarked } from './write-split-lines.ts'
 import { withKeptLinks } from './write-lost-links.ts'
 import { unreportedLineEnds } from './write-lost-breaks.ts'
+import { unreportedNames } from './write-lost-names.ts'
 import { lossOf } from './write-state.ts'
 import { ESCAPE_MARK } from './write-tables.ts'
 
@@ -640,15 +642,23 @@ function reportedAround(leaves: readonly SplitLeaf[], reported: ReadonlySet<stri
 
 /**
  * The write of `withKeptLinks`. The reports of a leaf that a text over a blank line splits stand at the nodes that are lost, and
- * each soft break without a source and each node of a heading that loses a line end has one.
+ * each mention, tag and soft break without a source and each node of a heading that loses a line end has one.
  */
 export function withLossReports(...args: Parameters<typeof withKeptLinks>): Written {
-  const [document] = args
+  const [document, options, , write] = args
   const written = withSplitTextReports(document, withKeptLinks(...args))
   const { output } = written
-  const lost = unreportedLineEnds(document, output.diagnostics)
-  return lost.size === 0 ? written
-    : { ...written, output: { ...output, diagnostics: withLosses(document, output.diagnostics, lost) } }
+  let { stats } = written
+  const rewrite = (copy: DocumentNode): Written => {
+    const other = withKeptLinks(copy, options, write(copy, options), write)
+    stats = combineStats([other.stats, stats])
+    return other
+  }
+  const authored = new Set(options?.layout?.nodes.flatMap(({ path, rawRef }) => rawRef === undefined ? [] : [path]))
+  const names = unreportedNames(document, written, rewrite, authored)
+  const added = new Map([...names, ...unreportedLineEnds(document, output.diagnostics)])
+  return added.size === 0 ? { ...written, stats }
+    : { ...written, stats, output: { ...output, diagnostics: withLosses(document, output.diagnostics, added) } }
 }
 
 function withSplitTextReports(document: DocumentNode, written: Written): Written {
