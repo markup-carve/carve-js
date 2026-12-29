@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { afterAll, describe, expect, it } from 'vitest'
+import { CLAUSE_CASES } from '../scripts/corpus.ts'
 import { newCaseMismatches, removeCliBundle } from '../scripts/corpus-new.mjs'
 import { createIncrementalLintSession, lint } from '../src/index.ts'
 
@@ -13,6 +14,11 @@ afterAll(removeCliBundle)
 describe('C2-W-106, C2-W-156: the separator row of a Markdown table (carve#8881)', () => {
   it.each(cases.map((entry) => [entry.id, entry.summary, entry] as const))('%s, %s', (_id, _summary, entry) => {
     expect(newCaseMismatches(entry)).toEqual([])
+  })
+
+  it('holds no case that the pin already states', () => {
+    const pinned = new Map(CLAUSE_CASES.map((entry) => [entry.id, JSON.stringify(entry)]))
+    expect(cases.filter((entry) => pinned.get(entry.id) === JSON.stringify(entry)).map((entry) => entry.id)).toEqual([])
   })
 })
 
