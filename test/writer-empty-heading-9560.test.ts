@@ -33,6 +33,8 @@ const CONTENTS: Record<string, () => Inline[]> = {
   'a ruby and a soft break': () => [ruby(), soft()],
   'a soft break and a ruby': () => [soft(), ruby()],
   'a ruby in small caps': () => [caps(ruby())],
+  'an abbreviation without a key': () => [{ type: 'abbreviation', namespace: 'abbr', key: '' }],
+  'a citation group without a source': () => [{ type: 'citation_group', children: [], raw: '' }],
   'a line feed': () => [text('\n')],
   'a line feed and a soft break': () => [text('\n'), soft()],
 }

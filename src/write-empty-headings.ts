@@ -11,9 +11,13 @@ import { withoutSources } from './write-source-places.ts'
 import { withLosses } from './write-split-text.ts'
 import type { WriteOptions, WriteOutput } from './write.ts'
 
+const BLANK = /^[ \t\n]*$/u
+
 /** Whether `node` writes nothing, or only blanks and line endings. A CR is content that its line loses (C2-W-016). */
 function writesNothing(node: Node): boolean {
-  if (node.type === 'text') return /^[ \t\n]*$/u.test(node.value)
+  if (node.type === 'text') return BLANK.test(node.value)
+  if (node.type === 'abbreviation') return BLANK.test(node.key)
+  if (node.type === 'citation_group') return BLANK.test(node.raw)
   if (node.type === 'soft_break') return true
   if (node.type === 'ruby') return node.pairs.length === 0
   if (node.type === 'small_caps') return node.children.every(writesNothing)
