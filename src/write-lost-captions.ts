@@ -143,11 +143,13 @@ function reportsAlone(w: Writer, { steps, run, document, mark }: LossyGroup, los
   return reportsOf(reportsBehind(w, mark), (node) => own.has(node))
 }
 
-/** `nodes` with the nodes that `reports` name and `before` does not. */
-function addNew(nodes: ReadonlySet<Node> | undefined, before: Reports, reports: readonly Reports[]): Set<Node> {
+/** Adds the nodes that `reports` name and `before` does not to those that only their caption names. */
+function addInCaptions(run: WriterRun, before: Reports, reports: readonly Reports[]): void {
   const known = new Set(before.entries.map(([, node]) => node))
-  const added = reports.flatMap(({ entries }) => entries.flatMap(([, node]) => node === null || known.has(node) ? [] : [standIn(node)]))
-  return new Set([...nodes ?? [], ...added])
+  const nodes = run.inCaptions ??= new Set()
+  for (const { entries } of reports) {
+    for (const [, node] of entries) if (node !== null && !known.has(node)) nodes.add(standIn(node))
+  }
 }
 
 /** Gives each caption below a lost block of the group the reports that it has outside of that block. */
@@ -176,7 +178,7 @@ export function loseCaptions(w: Writer, group: LossyGroup): void {
   resetRewriteCache()
   report(w, reportsOf(before, (node) => !replaced.has(node)))
   for (const reports of alone) report(w, reports)
-  run.inCaptions = addNew(run.inCaptions, before, alone)
+  addInCaptions(run, before, alone)
   for (const [entry, part] of parts) entry.part = part
   steps.restoreGroup(w, { ...saved, losses: markLosses(w) })
 }
