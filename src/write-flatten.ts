@@ -6,7 +6,7 @@ import {
   type ParagraphNode, type TableCellNode, type TableNode, type TextNode,
 } from './ast.ts'
 import { pushAll } from './arrays.ts'
-import { isLostWhole, lose, type RepairWriter, type Writer } from './write-state.ts'
+import { isLostWhole, lose, markJoinedCaption, type RepairWriter, type Writer } from './write-state.ts'
 import { omittedPair, writesFallback } from './write-pairs.ts'
 import { isWrittenSlot } from './write-source-places.ts'
 import { breaksPastLimit } from './write-cell-limit.ts'
@@ -180,14 +180,6 @@ function captionContent(run: Run, content: Inline[]): Inline[] {
   return []
 }
 
-// The paragraphs that stand for the blocks of a caption while it is written.
-const JOINED_CAPTIONS = new WeakSet<Node>()
-
-/** Whether the text of the blocks of `caption` stands in their place. */
-export function isJoinedCaption({ children }: CaptionNode): boolean {
-  return children[0] !== undefined && JOINED_CAPTIONS.has(children[0])
-}
-
 function replaceBlocks(w: FlattenWriter, run: Run, slot: Slot): void {
   const inline = trimEdges(run, asParsed(run, flatten(run, slot), slot.type === 'table_cell'))
   const content = slot.type === 'caption' ? captionContent(run, inline) : inline
@@ -198,7 +190,7 @@ function replaceBlocks(w: FlattenWriter, run: Run, slot: Slot): void {
   else {
     const paragraph = made<ParagraphNode>(run, { type: 'paragraph', children: content }, children[0]!)
     slot.children = [paragraph]
-    JOINED_CAPTIONS.add(paragraph)
+    markJoinedCaption(paragraph)
     // C2-W-124: a wrapper of one paragraph is the only loss where the paragraph reads back.
     if (children.length === 1 && children[0]!.type !== 'paragraph') w.captionParts.set(paragraph, { block: children[0]!, part: '' })
   }

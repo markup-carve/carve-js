@@ -4,7 +4,7 @@ import { pushAll } from './arrays.ts'
 import type { SpanCuts } from './write-span-limit.ts'
 import { LINE_COMMENT } from './write-tables.ts'
 import type {
-  CodeBlockNode, CommentNode, DocumentNode, ImageNode, Inline, LinkNode, Node, ParagraphNode, SpanNode, TextNode
+  CaptionNode, CodeBlockNode, CommentNode, DocumentNode, ImageNode, Inline, LinkNode, Node, ParagraphNode, SpanNode, TextNode
 } from './ast.ts'
 import { addFinding, type Diagnostic, type Findings } from './diagnostics.ts'
 import { isSecondHalf } from './positions.ts'
@@ -563,6 +563,19 @@ export function lose(w: RepairWriter, node: Node, field: string | null): void {
 /** Records a difference the parse of the written lines shows. A node that lost a field differs by it, so that is no loss of the node. */
 export function loseUnread(w: RepairWriter, node: Node, field: string | null): void {
   if (field !== null || !w.lost.has(node)) lose(w, node, field)
+}
+
+// The paragraphs that stand for the blocks of a caption while it is written.
+const JOINED_CAPTIONS = new WeakSet<Node>()
+
+/** Whether the text of the blocks of `caption` stands in their place. */
+export function isJoinedCaption({ children }: CaptionNode): boolean {
+  return children[0] !== undefined && JOINED_CAPTIONS.has(children[0])
+}
+
+/** Marks `paragraph` as the text of the blocks of a caption. */
+export function markJoinedCaption(paragraph: ParagraphNode): void {
+  JOINED_CAPTIONS.add(paragraph)
 }
 
 // Marks an entry of an extension whose fallback stands in the source, not one whose source form reads back as something else.

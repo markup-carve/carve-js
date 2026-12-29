@@ -5,11 +5,10 @@ import {
   type TextNode, writtenCaption,
 } from './ast.ts'
 import { addFinding, type Diagnostic, standIn } from './diagnostics.ts'
-import { isJoinedCaption } from './write-flatten.ts'
 import { contentOfLine, writtenInPlace, writesSource } from './write-line-end-cr.ts'
 import { writtenNodes } from './write-own-escapes.ts'
 import { resetRewriteCache } from './write-rewrites.ts'
-import { logLoss, type LoggedLoss, type LossMark, markLosses, type Writer } from './write-state.ts'
+import { isJoinedCaption, logLoss, type LoggedLoss, type LossMark, markLosses, type Writer } from './write-state.ts'
 import { type GroupSteps, hasRoom, writeGroupBesideLosses } from './write-without-losses.ts'
 import { loseChangedTexts } from './write-text-losses.ts'
 import type { WriterRun } from './write.ts'
@@ -18,8 +17,8 @@ import type { WriterRun } from './write.ts'
 function isPlain(caption: CaptionNode): boolean {
   const [block, ...others] = caption.children
   if (block?.type !== 'paragraph' || others.length > 0 || block.children.length !== 1) return false
-  const text = block.children[0]!
-  if (text.type !== 'text' || !/^[A-Za-z0-9]+(?: [A-Za-z0-9]+)*$/u.test(text.value)) return false
+  const [text] = block.children
+  if (text?.type !== 'text' || !/^[A-Za-z0-9]+(?: [A-Za-z0-9]+)*$/u.test(text.value)) return false
   const isBare = (node: Node, content: string): boolean =>
     Object.keys(node).every((key) => key === 'type' || key === 'pos' || key === content)
   return isBare(caption, 'children') && isBare(block, 'children') && isBare(text, 'value')
@@ -94,22 +93,24 @@ function captionLines(lines: readonly string[], { holder }: LostCaption): string
   return read.slice(read.findIndex((line) => line.startsWith('^'))).filter((line) => holder === null || line !== ':::')
 }
 
+type Report = readonly [Diagnostic, Node | null]
+
 /** What was reported behind a mark: the entries with their nodes, and the log that takes them back. */
 interface Reports {
-  readonly entries: readonly (readonly [Diagnostic, Node | null])[]
+  readonly entries: readonly Report[]
   readonly log: readonly LoggedLoss[]
 }
 
 function reportsBehind(w: Writer, mark: LossMark): Reports {
   return {
-    entries: w.losses.entries.slice(mark.entries).map((entry, at) => [entry, w.losses.nodes[mark.entries + at] ?? null] as const),
+    entries: w.losses.entries.slice(mark.entries).map((entry, at): Report => [entry, w.losses.nodes[mark.entries + at] ?? null]),
     log: w.lossLog.slice(mark.log),
   }
 }
 
 function report(w: Writer, { entries, log }: Reports): void {
   for (const [entry, node] of entries) addFinding(w.losses, node, entry)
-  for (const [node, map, item] of log) logLoss(w, [node, map, item] as LoggedLoss)
+  for (const loss of log) logLoss(w, loss)
 }
 
 /** The reports for which `holds` is true. */
@@ -145,9 +146,8 @@ function reportsAlone(w: Writer, { steps, run, document, mark }: LossyGroup, los
 /** `nodes` with the nodes that `reports` name and `before` does not. */
 function addNew(nodes: ReadonlySet<Node> | undefined, before: Reports, reports: readonly Reports[]): Set<Node> {
   const known = new Set(before.entries.map(([, node]) => node))
-  const added = reports.flatMap(({ entries }) => entries.map(([, node]) => node))
-    .filter((node) => node !== null && !known.has(node)) as Node[]
-  return new Set([...nodes ?? [], ...added.map(standIn)])
+  const added = reports.flatMap(({ entries }) => entries.flatMap(([, node]) => node === null || known.has(node) ? [] : [standIn(node)]))
+  return new Set([...nodes ?? [], ...added])
 }
 
 /** Gives each caption below a lost block of the group the reports that it has outside of that block. */
@@ -160,7 +160,7 @@ export function loseCaptions(w: Writer, group: LossyGroup): void {
   const before = reportsBehind(w, mark)
   const saved = steps.saveGroup(w, end)
   const early = { ...steps.saveEarlyState(w), losses: mark }
-  const parts = [...w.captionParts.values()].map((entry) => [entry, entry.part] as const)
+  const parts = new Map([...w.captionParts.values()].map((entry) => [entry, entry.part]))
   const alone: Reports[] = []
   const replaced = new Set<Node | null>()
   for (const lost of captions) {
