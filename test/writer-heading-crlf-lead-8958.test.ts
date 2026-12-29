@@ -60,6 +60,17 @@ describe('a line ending in front of the content of a heading', () => {
       .toEqual(['== a\n   b\n\na\n', ['structure /0', 'field /0/0/0/value', 'field /0/0/1/value', 'field /0/0/2/value']])
   })
 
+  it('keeps the report of the opening break, and those of the nodes behind it, beside a blank line', () => {
+    const ref: Inline = { type: 'footnote_ref', key: 'n', namespace: 'footnote' }
+    expect(write(heading(soft, ref, soft, text('a\n\nb')))).toEqual(['== [^n]\n   a\n\n   b\n', ['structure /0/0', 'field /0/3/value']])
+    expect(write(heading(text('\n\n'), { type: 'code', value: 'b' }, { type: 'raw_inline', format: 'html', value: 'c' })))
+      .toEqual(['== `b``c`\\{=html}\n', ['field /0/0/value', 'structure /0/1']])
+    const space: Inline = { type: 'non_breaking_space' }
+    expect(write(heading(soft, space, text('\n\nb')))[1]).toEqual(['structure /0/0', 'structure /0/1', 'field /0/2/value'])
+    expect(write(heading(soft, space, text('\r'), text('\n\nb')))[1])
+      .toEqual(['structure /0/0', 'structure /0/1', 'field /0/2/value', 'field /0/3/value'])
+  })
+
   it('keeps a CR that content follows, and a line ending behind content', () => {
     expect(write(heading(caps(text('\r')), text('a')))).toEqual(['== \ra\n', ['structure /0/0']])
     expect(write(heading(soft, caps(text('\r')), text('a')))).toEqual(['== \ra\n', ['structure /0/0', 'structure /0/1']])

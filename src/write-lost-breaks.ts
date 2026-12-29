@@ -1,13 +1,13 @@
 // C2-W-117: a soft break at an edge of a block or behind another line break has no source: it is the line end of the
 // block or a blank line. The comparison with the parse can stop in front of it, so it is reported by its place.
-// So is a text of a heading that loses a line end.
+// So is a node of a heading that loses a line end.
 import {
   captionOf, childNodes, type DocumentNode, forEachSlot, isBlockParent, isBreak, isInlineParent, type Node, nodeAt,
 } from './ast.ts'
 import type { Diagnostic } from './diagnostics.ts'
 import { writesSlotOf } from './write-code-runs.ts'
 import { isEmptyLeaf } from './write-leaf-end.ts'
-import { lostLineEnds } from './write-lost-line-ends.ts'
+import { type LostLineEnd, lostLineEnds } from './write-lost-line-ends.ts'
 
 const LEAVES: ReadonlySet<Node['type']> = new Set(['paragraph', 'heading', 'definition_term'])
 const LISTS: ReadonlySet<Node['type']> = new Set(['document', 'list', 'definition_list'])
@@ -149,18 +149,19 @@ function unreportedIn(leaf: Step, { paths, lost }: Reported): string[] {
     .filter((at) => !isNamed(at)).map((at) => `${path}/children/${at}`)
 }
 
-/** The paths of the texts of the heading `leaf` that lose a line end and have no report. That of a lost heading stands for them. */
-function unreportedTexts({ node, ...place }: Step, { paths, lost }: Reported): string[] {
+/** The nodes of the heading `leaf`, by their paths, that lose a line end and have no report. That of a lost heading stands for them. */
+function unreportedNodes({ node, ...place }: Step, { paths, lost }: Reported): LostLineEnd[] {
   if (node.type !== 'heading' || lost.has(node)) return []
   const ends = lostLineEnds(node.children)
   if (ends.length === 0) return []
   const path = pathOf({ node, ...place })
-  return ends.map((end) => `${path}/children${end}`).filter((end) => !paths.has(end) && !paths.has(`${end}/value`))
+  return ends.map(([end, field]): LostLineEnd => [`${path}/children${end}`, field])
+    .filter(([end]) => !paths.has(end) && !paths.has(`${end}/value`))
 }
 
 /**
  * What no source gives back of the line ends of `document` and `diagnostics` does not name: the paths of the soft breaks, and
- * those of the texts in headings, with their field.
+ * those of the nodes in headings, with the field.
  */
 export function unreportedLineEnds(document: DocumentNode, diagnostics: readonly Diagnostic[]): Map<string, 'value' | null> {
   const reported = reportedIn(document, diagnostics)
@@ -168,7 +169,7 @@ export function unreportedLineEnds(document: DocumentNode, diagnostics: readonly
   const found = new Map<string, 'value' | null>()
   for (const leaf of leaves) {
     for (const path of unreportedIn(leaf, reported)) found.set(path, null)
-    for (const path of unreportedTexts(leaf, reported)) found.set(path, 'value')
+    for (const [path, field] of unreportedNodes(leaf, reported)) found.set(path, field)
   }
   return found
 }

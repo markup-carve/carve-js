@@ -13,6 +13,7 @@ import { writesSlotOf } from './write-code-runs.ts'
 import { type NodeRange, NodeRanges } from './write-copied-ranges.ts'
 import { formKindOf, leftOutOf } from './write-live-copied.ts'
 import { attributeKeys, holdsCommentOpener, INLINE_TYPES } from './write-live-constructs.ts'
+import { omittedPair, writesFallback } from './write-pairs.ts'
 import { hasInlineSource } from './write-source-places.ts'
 import { isUnmarked } from './write-split-lines.ts'
 import { withKeptLinks } from './write-lost-links.ts'
@@ -372,6 +373,16 @@ function holdsEmptyText(node: Node): boolean {
   return isInlineParent(node) && node.children.length > 0 && node.children.every((child) => child.type === 'text' && child.value === '')
 }
 
+/** Lines that hold nothing, or one CR that the line ending takes. */
+const EMPTY_LINES = /^(?:[ \t]*(?:\r[ \t]*)?\n)*[ \t]*(?:\r[ \t]*)?$/u
+
+/** The index of the first of the `nodes` of the heading `leaf` with content. The soft breaks in front of it are not written. */
+function contentStart({ node: leaf, nodes }: SplitLeaf): number {
+  if (leaf.type !== 'heading') return 0
+  return nodes.findIndex(({ node }) => node.type === 'text' ? !EMPTY_LINES.test(node.value)
+    : node.type !== 'soft_break' && !isUnmarked(node) && !omittedPair(node) && !(node.type === 'inline_extension' && writesFallback(node)))
+}
+
 /** The reports that the leaves get, by the path of the node, and the paths of those that they lose. */
 class SplitReports {
   readonly dropped = new Set<string>()
@@ -408,14 +419,15 @@ class SplitReports {
     const last = leaf.nodes.reduce((found, { node }, at) => node.type === 'text' && node.value === '' ? found : at, -1)
     const isLast = (placed: Placed, at: number): boolean => placed.above?.node === leaf.node && at === last
     const hasLineComment = leaf.nodes.some(({ node }) => node.type === 'comment' && node.form === 'line')
+    const start = contentStart(leaf)
     for (let at = leaf.nodes.length - 1; at >= 0; at--) {
       const placed = leaf.nodes[at]
-      if (placed === undefined) continue
+      if (placed === undefined || (at < start && placed.node.type === 'soft_break')) continue
       const { node, path } = placed
       if (node.type === 'text') this.settleText(node, leaf, at, isLast(placed, at))
       else if (leaf.around.has(placed) || writesNothing(node, isLast(placed, at))) this.add(path)
       else if (isBreak(node)) this.settleBreak(placed, isLast(placed, at))
-      else if (node.type === 'code') this.settleCode(node, path)
+      else if (node.type === 'code') this.settleCode(node, path, leaf.nodes[at + 1]?.node)
       else if (node.type === 'citation_group') this.settleCitations(node, path)
       else if (node.type === 'comment') this.settleComment(node, path, hasLineComment)
       else if (!NAMED_ELSEWHERE.has(node.type)) this.settleNode(placed)
@@ -526,10 +538,11 @@ class SplitReports {
     this.dropped.add(`${path}/value`)
   }
 
-  /** C2-W-112: the report of joined spans names those behind the first one. */
-  private settleCode(node: CodeNode, path: string): void {
+  /** C2-W-112: the report of joined spans names those behind the first one. A raw span that joins it has no such report. */
+  private settleCode(node: CodeNode, path: string, next: Node | undefined): void {
     const range = this.ranges.of(node)
-    const isFirst = (read: ReadNode): boolean => read.node.type === 'code' && read.node.value.startsWith(node.value)
+    const isFirst = ({ node: read }: ReadNode): boolean =>
+      read.type === 'code' && (next?.type === 'raw_inline' ? read.value === node.value : read.value.startsWith(node.value))
     if (range !== undefined && this.reads.take({ ...range, behind: Infinity }, isFirst) !== undefined) this.dropped.add(path)
   }
 }
@@ -594,7 +607,7 @@ function reportedAround(leaves: readonly SplitLeaf[], reported: ReadonlySet<stri
 
 /**
  * The write of `withKeptLinks`. The reports of a leaf that a text over a blank line splits stand at the nodes that are lost, and
- * each soft break without a source and each line end that a text of a heading loses has one.
+ * each soft break without a source and each node of a heading that loses a line end has one.
  */
 export function withLossReports(...args: Parameters<typeof withKeptLinks>): Written {
   const [document] = args
