@@ -23,6 +23,7 @@ Releases up to 0.1.6 are in [CHANGELOG-0.1.md](CHANGELOG-0.1.md).
 - `carve fmt` adds no backslash before a star or slash directly behind a mention, a tag, or an abbreviation, where it cannot open (#7053).
 - The writer keeps a heading whose content starts with a line ending, also one split over several nodes, and leaves that line ending out. It reports each node of a heading that loses something at a line ending, also behind a blank line and in a section (#7055).
 - The writer leaves out and reports a heading that holds only nodes that write nothing, such as an annotation without pairs, instead of writing a bare `=` line, which reads back as text (#7051).
+- `carve fix` rewrites a `+` bullet that holds a pasted Markdown table again when `djot-plus-bullet` is on. The separator row stays reported by `markdown-table-separator-row` (#7063).
 
 ### Improvements
 

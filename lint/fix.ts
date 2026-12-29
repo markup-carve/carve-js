@@ -599,12 +599,17 @@ interface Site { line: number, column: number }
 /** A migration notice on the fixed source reports how a 0.1 or Djot reader reads it, so it does not withhold a fix (CC-1354). */
 const NOTICES: ReadonlySet<string> = new Set(Object.entries(CATALOG).filter(([, row]) => row.default === 'upgrade').map(([id]) => id))
 
+/**
+ * `bulletFixed`: a separator row was already wrong as text of a `+` bullet, and the new marker only shows it as a row, so it
+ * does not withhold the bullet.
+ */
 function addedSites(
   after: readonly Diagnostic[], output: string, baseline: Map<string, number>, originalSites: Map<string, number>,
-  allowPlusRefused: boolean,
+  allowPlusRefused: boolean, bulletFixed: boolean,
 ): Site[] {
   const badCodes = new Set([...counts(after)].filter(([code, count]) =>
-    !(allowPlusRefused && code === 'plus-refused') && !NOTICES.has(code) && count > (baseline.get(code) ?? 0))
+    !(allowPlusRefused && code === 'plus-refused') && !NOTICES.has(code) &&
+    !(bulletFixed && code === 'markdown-table-separator-row') && count > (baseline.get(code) ?? 0))
     .map(([code]) => code))
   if (badCodes.size === 0) return []
   const bytes = encoder.encode(output)
@@ -748,7 +753,8 @@ class ClosedPass {
   #addedSites(result: RunResult): Site[] {
     const allowPlusRefused = result.findings.some((finding) => finding.code === 'plus-refused')
       && equivalentPlusRewrite(this.#source, result.output, chosenOf(result))
-    return addedSites(result.findings, result.output, this.#baseline, this.#originalSites, allowPlusRefused)
+    return addedSites(result.findings, result.output, this.#baseline, this.#originalSites, allowPlusRefused,
+      result.applied.has('djot-plus-bullet'))
   }
 
   /** Another attempt from the output would find nothing: a label it keeps is kept again. */
