@@ -1,7 +1,6 @@
 // The elements of raw HTML whose ids and URLs an import checks.
 import { defaultTreeAdapter, html, Parser, type DefaultTreeAdapterMap, type DefaultTreeAdapterTypes as Html, type Token } from 'parse5'
 import { MAX_TREE_DEPTH } from '../../src/ast-validate-schema.ts'
-import { ManyAttributesTokenizer } from './html-tokenizer.ts'
 
 export type RawHtmlElement = Pick<Html.Element, 'tagName' | 'attrs'>
 
@@ -15,7 +14,7 @@ const KEPT_HTML: ReadonlySet<string> = new Set([
 ])
 
 /**
- * parse5 walks its open elements for each block start tag, so deep nesting costs quadratic time. Only the elements
+ * parse5 opens the formatting elements again in each paragraph, so their number costs quadratic time. Only the elements
  * count here and not their tree, so past `MAX_TREE_DEPTH` open elements this parser drops the outer ones. It keeps
  * those that decide how a later tag is read: templates, tables, and where SVG or MathML starts or ends.
  */
@@ -23,18 +22,13 @@ class ElementReader extends Parser<DefaultTreeAdapterMap> {
   /** The elements in the order of their start tags, once outer ones were dropped. */
   private readonly found: RawHtmlElement[] = []
   private isDeep = false
-  /** The index of the first open element that can be dropped. */
-  private bottom = 1
-
-  constructor(...args: ConstructorParameters<typeof Parser<DefaultTreeAdapterMap>>) {
-    super(...args)
-    this.tokenizer = new ManyAttributesTokenizer(this)
-  }
+  /** How many of the outermost open elements stay open, the root included. */
+  private settled = 1
 
   override onStartTag(token: Token.TagToken): void {
-    const { stackTop } = this.openElements
-    this.bottom = Math.min(this.bottom, stackTop + 1)
-    if (stackTop + 1 - this.bottom > (this.isDeep ? SIZE : MAX_TREE_DEPTH)) this.dropOuter()
+    const { depth } = this.openElements
+    this.settled = Math.min(this.settled, depth)
+    if (depth - this.settled > (this.isDeep ? SIZE : MAX_TREE_DEPTH)) this.dropOuter()
     super.onStartTag(token)
   }
 
@@ -60,28 +54,33 @@ class ElementReader extends Parser<DefaultTreeAdapterMap> {
   private dropOuter(): void {
     if (!this.isDeep) this.readTree()
     this.isDeep = true
-    const { items, tagIDs, stackTop } = this.openElements
-    const dropped = new Set<Html.ParentNode>()
-    // The root or what was kept last, then the elements to look at.
-    const open = items.slice(this.bottom - 1, stackTop + 1)
-    let to = this.bottom
-    for (let from = 1; from < open.length; from++) {
-      const item = open[from]!
-      if (from < open.length - KEPT && !isKeptHtml(item) && !isForeignBoundary(open, from)) {
-        dropped.add(item)
+    const stack = this.openElements
+    // The slots of the root or what was kept last, then of the elements to look at.
+    const slots: number[] = []
+    for (let slot = stack.stackTop, left = stack.depth - this.settled; left >= 0; left--) {
+      slots.push(slot)
+      slot = stack.slotBelow(slot)
+    }
+    slots.reverse()
+    const open = slots.map((slot) => stack.items[slot]!)
+    for (let at = 1; at < open.length; at++) {
+      const item = open[at]!
+      if (at < open.length - KEPT && !isKeptHtml(item) && !isForeignBoundary(open, at)) {
+        this.close(item as Html.Element, slots[at]!)
         continue
       }
       // The tree is not read any more; without these links it does not outlive the open elements.
       item.childNodes = []
       if ('parentNode' in item) item.parentNode = null
-      items[to] = item
-      tagIDs[to] = tagIDs[this.bottom - 1 + from]!
-      to++
     }
-    this.openElements.stackTop = to - 1
-    this.bottom = to - KEPT
+    this.settled = stack.depth - KEPT
+  }
+
+  private close(element: Html.Element, slot: number): void {
     const formatting = this.activeFormattingElements
-    formatting.entries = formatting.entries.filter((entry) => !('element' in entry && dropped.has(entry.element)))
+    const entry = formatting.getElementEntry(element)
+    if (entry) formatting.removeEntry(entry)
+    this.openElements.removeAt(slot)
   }
 
   private readTree(): void {

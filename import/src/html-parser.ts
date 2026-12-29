@@ -1,17 +1,12 @@
 // C2-M-002: the HTML Standard removed the "in select" insertion modes; parse5 still runs them and drops tags inside
 // `<select>`. This parser follows the current in-body rules instead (html5ever, which carve-rs uses, is the reference).
-import { defaultTreeAdapter, html, Parser, Token, type DefaultTreeAdapterMap, type DefaultTreeAdapterTypes as Html } from 'parse5'
+import {
+  defaultTreeAdapter, html, InsertionMode, Parser, Token, type DefaultTreeAdapterMap, type DefaultTreeAdapterTypes as Html,
+} from 'parse5'
 import { openElementsClass } from './html-open-elements.ts'
 import { settledDepth } from './html-settled-depth.ts'
-import { ManyAttributesTokenizer } from './html-tokenizer.ts'
 
 const $ = html.TAG_ID
-
-// parse5 does not export `InsertionMode`; these are its values.
-const IN_TABLE = 8
-const IN_TABLE_TEXT = 9
-const IN_TABLE_BODY = 12
-const IN_ROW = 13
 
 type TagToken = Token.TagToken
 
@@ -34,12 +29,11 @@ class SelectParser extends Parser<DefaultTreeAdapterMap> {
   private selects = 0
   /** The parse stops once an element is certain to stay deeper than this. */
   private depthLimit = Infinity
-  /** The stack size past which the depth is looked at next. */
+  /** The number of open elements past which the depth is looked at next. */
   private depthCheck = Infinity
 
   constructor(...args: ConstructorParameters<typeof Parser<DefaultTreeAdapterMap>>) {
     super(...args)
-    this.tokenizer = new ManyAttributesTokenizer(this)
     this.openElements = new (openElementsClass(this.openElements))(this.document, defaultTreeAdapter, this)
   }
 
@@ -48,7 +42,7 @@ class SelectParser extends Parser<DefaultTreeAdapterMap> {
       this.selects++
     }
     super.onItemPush(node, tid, isTop)
-    if (this.openElements.stackTop > this.depthCheck) this.checkDepth(node)
+    if (this.openElements.depth > this.depthCheck) this.checkDepth(node)
   }
 
   /**
@@ -62,10 +56,12 @@ class SelectParser extends Parser<DefaultTreeAdapterMap> {
   }
 
   private checkDepth(node: Html.ParentNode): void {
-    const { items, stackTop } = this.openElements
+    const { items, stackTop, depth: size } = this.openElements
     const root = this.fragmentContext === null ? this.document : items[0]!
-    const depth = settledDepth(root, node, items.slice(0, stackTop + 1), (element, tag) => this._isSpecialElement(element, tag))
-    this.depthCheck = Math.ceil(stackTop * 9 / 8)
+    // A slot whose element left the middle of the stack is empty.
+    const open = items.slice(0, stackTop + 1).filter(Boolean)
+    const depth = settledDepth(root, node, open, (element, tag) => this._isSpecialElement(element, tag))
+    this.depthCheck = Math.ceil(size * 9 / 8)
     if (depth > this.depthLimit && !this.mayDropBody()) this.tokenizer.pause()
   }
 
@@ -122,7 +118,7 @@ class SelectParser extends Parser<DefaultTreeAdapterMap> {
 
   override _startTagOutsideForeignContent(token: TagToken): void {
     // In table text the token is reprocessed in the original mode after the pending text, so the rules wait for that.
-    if (this.selects > 0 && SELECT_RULES.has(token.tagID) && this.insertionMode !== IN_TABLE_TEXT
+    if (this.selects > 0 && SELECT_RULES.has(token.tagID) && this.insertionMode !== InsertionMode.IN_TABLE_TEXT
       && this.openElements.hasInScope($.SELECT) && this.closedBySelect(token)) return
     if (token.tagID === $.SELECT) {
       if (this.fragmentContextID === $.SELECT) return
@@ -132,7 +128,8 @@ class SelectParser extends Parser<DefaultTreeAdapterMap> {
   }
 
   override _endTagOutsideForeignContent(token: TagToken): void {
-    if (token.tagID === $.SELECT && this.selects > 0 && this.insertionMode !== IN_TABLE_TEXT && this.openElements.hasInScope($.SELECT)) {
+    if (token.tagID === $.SELECT && this.selects > 0 && this.insertionMode !== InsertionMode.IN_TABLE_TEXT
+      && this.openElements.hasInScope($.SELECT)) {
       this.openElements.generateImpliedEndTags()
       this.openElements.popUntilTagNamePopped($.SELECT)
       return
@@ -146,14 +143,6 @@ class SelectParser extends Parser<DefaultTreeAdapterMap> {
     if (select) token.tagID = $.SELECT
     super._insertElement(token, namespaceURI)
     if (select) this.framesetOk = false
-  }
-
-  /** The reset skips a select and goes on with the elements below it. */
-  override _resetInsertionModeForSelect(selectIdx: number): void {
-    const top = this.openElements.stackTop
-    this.openElements.stackTop = selectIdx - 1
-    this._resetInsertionMode()
-    this.openElements.stackTop = top
   }
 
   /** The steps a start tag takes while a select is in scope; true when the token is consumed. */
@@ -176,7 +165,8 @@ class SelectParser extends Parser<DefaultTreeAdapterMap> {
   }
 
   private inTableMode(): boolean {
-    return this.insertionMode === IN_TABLE || this.insertionMode === IN_TABLE_BODY || this.insertionMode === IN_ROW
+    return this.insertionMode === InsertionMode.IN_TABLE || this.insertionMode === InsertionMode.IN_TABLE_BODY
+      || this.insertionMode === InsertionMode.IN_ROW
   }
 }
 
