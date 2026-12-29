@@ -2,7 +2,7 @@
 import { ATTRIBUTE_SHIELDS, type ModeSwitches } from './write-switches.ts'
 import {
   BRACE_OPEN, BRACKET_OPEN, COMMENT_MARK, DASH_MARK, DASH_OFFSET, DASH_START, EDITORIAL_MARK, ESCAPE_CODE, LINE_FIRST, MARK, ONLY_HYPHENS,
-  OPEN_BRACE, TREE_DASH_OFFSET, canOpenBare, isBareCode,
+  OPEN_BRACE, TREE_DASH_OFFSET, UNDERLINE_CODE, canOpenBare, isBareCode,
 } from './write-tables.ts'
 import { bracketFragments } from './write-bracket-run.ts'
 import { pushAll } from './arrays.ts'
@@ -12,7 +12,8 @@ export type { TextStarts } from './write-text-locations.ts'
 import type { Node, TextNode } from './ast-nodes.ts'
 import { childNodes, inlineTitleOf, isBreak, isInlineParent, type RubyNode, writtenCaption } from './ast.ts'
 import { BRACED_MARKS } from './inline-tables.ts'
-import { isAsciiAlphanumeric, isWordCharacter } from './unicode.ts'
+import { plainNameEnd } from './inline-atoms.ts'
+import { isAsciiAlphanumeric, isMark, isWordCharacter } from './unicode.ts'
 import { usesHardBreakOpener } from './write-hard-break-div.ts'
 import { writesFallback } from './write-pairs.ts'
 import { BRACKETED, type Check, CLOSING_MARKS, contentClosers, escapeAt, isEscaped } from './write-check.ts'
@@ -22,14 +23,18 @@ type Leaf = { text: TextNode, lineStart: boolean }
   | ({ text: null, kind: 'break' | 'markup' | 'space', dash?: boolean, mark?: string, backslash?: boolean } & MarkupEnd)
 
 interface MarkupEnd {
-  /** The last character the source holds here, where that is no closing mark. */
+  /** The last character the source holds here, where a bare name or a comment behind text ends it. */
   last?: number | undefined
-  /** `last` ends a name that forms where it stands. */
-  formed?: boolean
+  /** A bare name ends here. */
+  name?: boolean
+  /** The node has no spelling where it stands. */
+  loses?: boolean
 }
 
 interface KindBlock {
   leaves: Leaf[]
+  /** A node of the block has no spelling, so no candidate reads back and each mark keeps the backslash that shields its pair. */
+  loses: boolean
   /** C2-W-075 may restore a reference after the kind rounds, changing which closer escapes remain needed. */
   reference: boolean
   /** The switches of the writer, whose `attributeShields` decides whether brackets in quoted values count; null where they do. */
@@ -42,12 +47,17 @@ interface KindBlock {
 }
 
 /** Puts the text nodes of the inline content `nodes` into `owners` with their block. */
-function addKindBlock(owners: Map<TextNode, KindBlock>, nodes: readonly Node[], bareBreaks: boolean, switches: ModeSwitches): void {
-  const block: KindBlock = { leaves: [], reference: hasReference(nodes), switches }
+function addKindBlock(owners: Map<TextNode, KindBlock>, nodes: readonly Node[], bareBreaks: boolean, w: Check['w']): void {
+  // A write beside the losses leaves out the nodes that were lost.
+  const block: KindBlock = { leaves: [], loses: w.besideLosses, reference: hasReference(nodes), switches: w.switches }
   flatten(nodes, block.leaves, bareBreaks)
   block.places = new Map()
   block.leaves.forEach((leaf, index) => {
-    if (leaf.text === null) return
+    if (leaf.text === null) {
+      block.loses ||= leaf.loses === true
+      return
+    }
+    block.loses ||= endsName(block.leaves[index - 1], leaf.text)
     owners.set(leaf.text, block)
     block.places!.set(leaf.text, index)
   })
@@ -60,11 +70,11 @@ function kindBlocks(w: Check['w'], group: readonly Node[]): Map<TextNode, KindBl
   for (let item = pending.pop(); item !== undefined; item = pending.pop()) {
     const [node, bareBreaks] = item
     const title = inlineTitleOf(node)
-    if (title !== undefined) addKindBlock(owners, title, bareBreaks, w.switches)
+    if (title !== undefined) addKindBlock(owners, title, bareBreaks, w)
     const caption = writtenCaption(node)
     if (caption !== undefined) pending.push([caption, bareBreaks])
     if (isInlineParent(node)) {
-      addKindBlock(owners, childNodes(node), bareBreaks, w.switches)
+      addKindBlock(owners, childNodes(node), bareBreaks, w)
       continue
     }
     // C2-W-080: below a hard-break opener and in a line block a hard break is the bare line ending.
@@ -116,7 +126,7 @@ function flattenMarkup(node: Node, out: Leaf[], bareBreaks: boolean): void {
   out.push({ text: null, kind: 'markup', dash })
   if (node.type === 'ruby') flattenPairs(node, out, bareBreaks)
   else flatten(childNodes(node), out, bareBreaks)
-  const end = markupEnd(node, before, out)
+  const end = markupEnd(node, before)
   if (end !== null) {
     out.push({ text: null, kind: 'markup', dash, ...end })
     return
@@ -127,16 +137,25 @@ function flattenMarkup(node: Node, out: Leaf[], bareBreaks: boolean): void {
 }
 
 /** How the source of `node` ends where no closing mark ends it, `before` being the character before the node; else null. */
-function markupEnd(node: Node, before: number | undefined, out: readonly Leaf[]): MarkupEnd | null {
+function markupEnd(node: Node, before: number | undefined): MarkupEnd | null {
   // C2-I-026: a braced comment counts as nothing for its neighbors.
   if (node.type === 'comment' && node.form === 'braced') return { last: before }
-  if (node.type === 'small_caps' || (node.type === 'inline_extension' && writesFallback(node))) return { last: lastWritten(out) }
-  const last = lastCodePoint(writtenName(node))
-  if (last === undefined) return null
-  // C2-I-090: no name forms behind a word character.
-  const formed = node.attrs === undefined && node.lang === undefined && node.dir === undefined &&
-    (before === undefined || !isWordCharacter(before))
-  return { last, formed }
+  // C2-A-175: these are written as their content.
+  if (node.type === 'small_caps' || node.type === 'ruby') return { loses: true }
+  if (node.type === 'inline_extension' && writesFallback(node)) return { loses: true }
+  const name = writtenName(node)
+  if (name === '') return null
+  // C2-I-090, C2-I-092: no name forms behind a word character, and not every string is a name.
+  const loses = node.attrs !== undefined || node.lang !== undefined || node.dir !== undefined ||
+    (before !== undefined && isWordCharacter(before)) || (node.type !== 'abbreviation' && plainNameEnd(name, 0) !== name.length)
+  return { last: lastCodePoint(name), name: true, loses }
+}
+
+/** C2-I-092: whether `text` starts with a character that no backslash keeps apart from the name that `before` ends. */
+function endsName(before: Leaf | undefined, text: TextNode): boolean {
+  if (before === undefined || before.text !== null || before.name !== true) return false
+  const next = text.value.codePointAt(0)
+  return next !== undefined && next !== UNDERLINE_CODE && (isWordCharacter(next) || isMark(next))
 }
 
 /** The bare name that ends the source of `node`, or ''. */
@@ -325,20 +344,20 @@ function isLow(value: string, at: number): boolean {
   return code >= 0xdc00 && code <= 0xdfff && at > 0
 }
 
-/** The character next to a leaf, where a text leaf or a formed name before it stands there; -1 at a line edge, `!` beside other markup. */
+/** The character next to a leaf, where a text leaf or a name before it stands there; -1 at a line edge, `!` beside other markup. */
 function edge(block: KindBlock, index: number, step: number): number {
   const next = block.leaves[index + step]
   if (next === undefined) return -1
-  if (next.text === null) return markupEdge(next, step)
+  if (next.text === null) return markupEdge(next, step, block.loses)
   const value = next.text.value
   return (step < 0 ? lastCodePoint(value) : value.codePointAt(0)) ?? 0x21
 }
 
-function markupEdge(leaf: Leaf & { text: null }, step: number): number {
+function markupEdge(leaf: Leaf & { text: null }, step: number, loses: boolean): number {
   if (leaf.backslash === true && step > 0) return ESCAPE_CODE
   if (leaf.kind === 'space') return 0x20
   if (leaf.kind === 'break') return -1
-  return step < 0 && leaf.formed === true ? leaf.last ?? 0x21 : 0x21
+  return step < 0 && !loses && leaf.name === true ? leaf.last ?? 0x21 : 0x21
 }
 
 /**
@@ -567,7 +586,7 @@ function isLineOpener(leaf: { text: TextNode, lineStart: boolean }, at: number):
   if (!leaf.lineStart) return false
   const value = leaf.text.value
   if (!isAsciiAlphanumeric(value.charCodeAt(0)) && !LINE_FIRST.includes(value[0] ?? '')) return false
-  return kindOffsets(`L${lineShape(value)}`, { leaves: [leaf], reference: false, switches: null }, 0).includes(at)
+  return kindOffsets(`L${lineShape(value)}`, { leaves: [leaf], loses: false, reference: false, switches: null }, 0).includes(at)
 }
 
 /** The kinds of the escapes `escapes` in `block`; without the parse a line-start escape may be of either kind. */

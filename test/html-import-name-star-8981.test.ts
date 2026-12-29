@@ -71,6 +71,8 @@ it.each([
   ['behind another name, before a highlight', `<p>${MENTION}${MENTION}*<mark>{</mark></p>`, '@u@u\\*{=\\{=}\n', ['structure-unspellable']],
   ['behind a name with an attribute', `<p>*x <span class="mention" id="q"><strong>@u</strong></span>${MENTION}*<code>m</code></p>`,
     '\\*x @u@u*`m`\n', ['field-unspellable']],
+  ['behind a string that is no name', `<p>*${TAG}<span class="tag"><strong>#-</strong></span>*/*\n*</p>`,
+    '\\*#u#-\\*/*\n*\n', ['structure-unspellable']],
   ['inside an emphasis', `<p><em>${MENTION}${TAG}/${TAG}</em></p>`, '/@u#u\\/#u/\n', ['structure-unspellable']],
 ])('keeps the text beside a name that cannot be spelled: %s', (_name, html, expected, codes) => {
   const imported = importDocument(html, { from: 'html' })
