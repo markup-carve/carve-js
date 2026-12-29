@@ -59,6 +59,8 @@ interface Placed {
   inMark?: boolean
   /** Whether it is a text that ends its line in a line block or makes a blank line with a break beside it, or that break. */
   isBroken?: boolean
+  /** Whether it is a soft break behind another break, which no source gives back. */
+  isSecond?: boolean
 }
 
 const ENDS_IN_FEED = /\n[ \t\r]*$/u
@@ -115,7 +117,8 @@ function placedBelow(document: DocumentNode, root: Placed): Placed[] {
       const above = step === 'children' ? next : undefined
       children.forEach((child, at) => {
         below.push({ node: child, path: single ? `${path}/${step}` : `${path}/${step}/${at}`, above, inCell, inLine, inMark,
-          isBroken: inLine ? endsLine(child) : !inCell && isBrokenAt(children, at) })
+          isBroken: inLine ? endsLine(child) : !inCell && isBrokenAt(children, at),
+          isSecond: child.type === 'soft_break' && followsBreak(children, at) })
       })
     }, undefined, document.extensions)
     pushAll(pending, below.reverse())
@@ -215,8 +218,8 @@ class ReadNodes {
   }
 }
 
-/** The characters that a parse replaces, and a CR that joins a line feed. */
-const CHANGED = /[\0\p{Cs}]|\r(?=\n|$)/u
+/** The characters that a parse replaces. */
+const CHANGED = /[\0\p{Cs}]/u
 
 /** Where the texts of a parse stand in its source. */
 class ReadTexts {
@@ -375,9 +378,10 @@ class SplitReports {
   }
 
   /** The text beside a break that makes a blank line stands for its loss, and one that the source holds is none. */
-  private settleBreak({ node, path, inLine, isBroken }: Placed, isLast: boolean): void {
+  private settleBreak({ node, path, inLine, isBroken, isSecond }: Placed, isLast: boolean): void {
+    if (isSecond === true || !this.reported.has(path)) return
     // A hard break with content behind it can keep its backslash and still end its line in a line block, which is its loss.
-    if ((inLine === true && !isLast) || !this.reported.has(path)) return
+    if (inLine === true && !isLast) return
     const range = this.ranges.of(node)
     if (range === undefined) return
     if ((isBroken === true && this.texts.hasBlankLine(range)) || this.isKept(node, range)) this.dropped.add(path)

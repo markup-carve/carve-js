@@ -61,6 +61,7 @@ describe('a blank line of a break and a text', () => {
       'a\n\nb@bob\n', ['2', '3', '5']],
     ['two breaks and a line feed', [text('a'), soft, soft, text('\nb')], 'a\n\n\nb\n', ['2', '3/value']],
     ['two empty texts between three breaks', [text('a'), soft, text(''), soft, text(''), soft, text('b')], 'a\n\n\nb\n', ['2', '3', '5']],
+    ['a hard break between two breaks', [text('a'), soft, hard, soft, text('\nb')], 'a\n\\\n\n\nb\n', ['3', '4/value']],
     ['a break in a mark', [strong(text('a\n'), soft, text('b')), text('b'), mention()],
       '{*a\n\nb*}b@bob\n', ['0', '0/children/0/value', '2']],
   ])('%s', (_name, children, source, paths) => {
@@ -126,6 +127,10 @@ describe('a line of a line block', () => {
 it('keeps the report of a text with a character that the parse replaces', () => {
   expect(written(text('a\0b'), soft, text('\nb'))[1]).toEqual(['0/value', '2/value'])
   expect(written(text('a\ud800b'), soft, text('\nb'))[1]).toEqual(['0/value', '2/value'])
+})
+
+it('keeps the report of a text with a CR in front of a line feed', () => {
+  expect(written(text('a\r\nb'), soft, text('\nb'))[1]).toEqual(['0/value', '2/value'])
 })
 
 it('names no text with a CR of its own that reads back', () => {
