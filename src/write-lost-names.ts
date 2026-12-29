@@ -29,6 +29,12 @@ function keyOf(node: Node): string | undefined {
   return node.type === 'inline_extension' && !node.name.includes('.') ? `:${node.name}` : undefined
 }
 
+/** What `node` shows by itself. The name of a core extension counts, since a lost one reads back as text that spells it. */
+function spelledOf(node: Node): string {
+  if (node.type === 'abbreviation') return node.key
+  return node.type === 'inline_extension' && !node.name.includes('.') ? node.name : shownOf(node)
+}
+
 function namesOf(root: DocumentNode): NamesOf {
   const parts: string[] = []
   let length = 0
@@ -40,7 +46,7 @@ function namesOf(root: DocumentNode): NamesOf {
     const key = keyOf(node)
     if (key !== undefined) named.push({ key, path, start: length })
     if (node.type === 'smart_punctuation') signs.push({ kind: node.kind, path })
-    const letters = lettersOf(node.type === 'abbreviation' ? node.key : shownOf(node))
+    const letters = lettersOf(spelledOf(node))
     if (letters !== '') parts.push(letters)
     length += letters.length
     const below: [Node, string][] = []
@@ -71,7 +77,9 @@ function countKeys(named: readonly Named[]): Map<string, number> {
 /** The nodes of `own` whose letters stand in the parse without the node. */
 function lostNames(own: NamesOf, read: NamesOf): Named[] {
   const [wanted, found] = [countKeys(own.named), countKeys(read.named)]
-  const short = own.named.filter(({ key }) => countOf(wanted, key) > countOf(found, key))
+  // Where the letters differ, the alignment can miss a place, so a name that the parse gives as often is held.
+  const short = own.letters === read.letters ? own.named
+    : own.named.filter(({ key }) => countOf(wanted, key) > countOf(found, key))
   const placeOf = short.length === 0 ? null : placesIn(own.letters, read.letters)
   if (placeOf === null) return []
   const held = new Set(read.named.map(({ key, start }) => `${start} ${key}`))
