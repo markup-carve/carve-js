@@ -159,8 +159,19 @@ function codeBody(bytes: Uint8Array, { type, start, end }: Span): Span {
   return { type, start, end }
 }
 
-function codeBodies(bytes: Uint8Array, index: SpanIndex): SpanGroup {
-  return spanGroup(['code_block', 'raw_block'].flatMap((type) => index.get(type)?.spans ?? []).map((span) => codeBody(bytes, span)))
+const VERBATIM = ['comment', 'frontmatter', 'code', 'math', 'raw_inline']
+
+/** The text that is read as it stands. */
+function verbatim(bytes: Uint8Array, index: SpanIndex): SpanGroup {
+  const of = (types: readonly string[]): Span[] => types.flatMap((type) => index.get(type)?.spans ?? [])
+  return spanGroup([...of(['code_block', 'raw_block']).map((span) => codeBody(bytes, span)), ...of(VERBATIM)])
+}
+
+const BLOCKS: ReadonlySet<Node['type']> = new Set(['list_item', 'block_quote', 'heading', 'thematic_break', 'code_block'])
+
+/** The label of a definition has no inline nodes, so only a block is looked for again after later passes. */
+function stands(candidate: Candidate, at: number, index: SpanIndex): boolean {
+  return !BLOCKS.has(candidate.plan.node) || holds(candidate, at, index)
 }
 
 /** The plus fixes of a pass that themselves stand in code: the text below a fence without a closer belongs to it. */
@@ -168,18 +179,20 @@ function plusInCode({ bytes, chosen }: Batch): ReadonlySet<Candidate> {
   const plus = chosen.filter((candidate) => candidate.rule === 'plus-attach')
   const output = apply(bytes, plus)
   const map = editMap(plus)
-  const code = codeBodies(output, spanIndex(output))
+  const code = verbatim(output, spanIndex(output))
   return new Set(plus.filter((candidate) => containsSpan(code, map.before(candidate.plan.at))))
 }
 
 /** Where an offset stands after some passes, or null where one of them replaced the text around it. */
-function finalPlaces(offset: number, batches: readonly Batch[]): [number, number] | null {
+function finalPlaces(offset: number, batches: readonly Batch[]): readonly [number, number] | null {
   let before = offset
   let after = offset
   for (const { map } of batches) {
-    if (map.replaces(before) || map.replaces(after)) return null
-    before = map.before(before)
-    after = map.after(after)
+    const first = map.places(before)
+    const last = map.places(after)
+    if (first === null || last === null) return null
+    before = first[0]
+    after = last[1]
   }
   return [before, after]
 }
@@ -191,7 +204,7 @@ function finalPlaces(offset: number, batches: readonly Batch[]): [number, number
  */
 export function displaced(output: Uint8Array, batches: readonly Batch[]): number[] {
   const index = spanIndex(output)
-  const code = codeBodies(output, index)
+  const code = verbatim(output, index)
   const result: number[] = []
   for (const [pass, batch] of batches.entries()) {
     const later = batches.slice(pass + 1)
@@ -200,7 +213,8 @@ export function displaced(output: Uint8Array, batches: readonly Batch[]): number
       candidate.rule === 'plus-attach' && (own ??= plusInCode(batch)).has(candidate)
     for (const candidate of batch.chosen) {
       const places = finalPlaces(batch.map.before(candidate.plan.at), later)
-      if (places === null || places.some((at) => holds(candidate, at, index) && (!containsSpan(code, at) || inOwnCode(candidate)))) continue
+      const kept = (at: number): boolean => stands(candidate, at, index) && (!containsSpan(code, at) || inOwnCode(candidate))
+      if (places === null || places.some(kept)) continue
       result.push(batches.slice(0, pass).reduceRight((at, { map }) => map.source(at), candidate.range.start))
     }
   }

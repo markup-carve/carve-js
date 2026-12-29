@@ -36,6 +36,24 @@ describe('a line that is code once the marks around it are fixed (carve#8907)', 
     expect(fix(source, bulletsAndPlus).output).toBe(source.replace('+ +', '- -'))
   })
 
+  it.each([
+    ['a plus', '+ + +\n- + ```diff\n    + added\n    ```\n', '    + added\n'],
+    ['fence options', '- + +\n+ ```\n  ``` y {1}\n  ```\n', '``` y {1}\n'],
+  ])('keeps %s in code that a later plus fix moves', (_name, source, kept) => {
+    const { output } = fix(source, bulletsAndPlus)
+    expect(output).toContain(kept)
+    expect(output).not.toContain('data-highlight')
+  })
+
+  it('keeps the bullets before a plus that is joined with the line below', () => {
+    expect(fix('+ + +\n+ + a\n', bulletsAndPlus)).toMatchObject({ output: '- - - - a\n', applied: { 'djot-plus-bullet': 4 } })
+  })
+
+  it('keeps the fix of a definition label', () => {
+    const source = '+ + + **b** x\n      ::: x\n+ [**N**]\n- + c\na\n\n[**N**]: /u\n'
+    expect(fix(source, bullets).output).toBe('- - - *b* x\n      ::: x\n- [*N*]\n- - c\na\n\n[*N*]: /u\n')
+  })
+
   it('follows lines that another fix inserts', () => {
     expect(fix('+ + ``` py {1}\n    + x\n    ```\n+ y\n', bullets).output)
       .toBe('- - {data-highlight=1}\n    ``` py\n    + x\n    ```\n- y\n')

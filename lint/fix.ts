@@ -69,14 +69,14 @@ function plusSource(bytes: Uint8Array): PlusSource {
 }
 
 /** C2-W-162: the region of an effective plus form is replaced by its exact plus-free slice (C2-B-252). */
-const plusAttach: Fixer = (_bytes, start, _end, { plus }) => {
+const plusAttach: Fixer = (bytes, start, _end, { plus }) => {
   const record = plus?.forms.get(start)
   if (plus === null || record === undefined) return null
   const slice = plusFreeSlice(plus.text, record)
   if (slice === null) return null
   const end = start + encoder.encode(plus.text.slice(slice.start, slice.end)).length
   const node = record.marker || !record.prefix.endsWith('> ') ? 'list_item' : 'block_quote'
-  return { edits: [{ start, end, text: slice.text }], at: start, node, starts: record.marker }
+  return { edits: [{ start, end, text: slice.text, lines: bytes.subarray(start, end) }], at: start, node, starts: record.marker }
 }
 
 const thematicBreak: Fixer = (_bytes, start, end) => ({ edits: [{ start, end, text: '***' }], at: start, node: 'thematic_break', starts: true })
@@ -536,7 +536,7 @@ interface RunResult extends PassCounts {
 type Marks = ReadonlySet<number>
 
 function movedMarks(marks: Marks, map: EditMap): Marks {
-  return new Set([...marks].flatMap((at) => [map.before(at), map.after(at)]))
+  return new Set([...marks].flatMap((at) => map.places(at) ?? []))
 }
 
 /** What a run leaves alone: single findings, the labels of references that would be lost, and all rules but `only`. */
