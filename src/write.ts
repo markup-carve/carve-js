@@ -24,7 +24,7 @@ import type { ExtensionDefinition } from './extensions/types.ts'
 import type { ClaimSpeller } from './extensions/claims.ts'
 import { NO_SCOPE, scopeOfTree, type SourceScope } from './source-scope.ts'
 import { holdsLineFeedValue } from './write-attributes.ts'
-import { blankLinesBetween, topPredecessors, writeBlocks } from './write-block-sequence.ts'
+import { blankLinesBetween, followingAttributes, topPredecessors, writeBlocks } from './write-block-sequence.ts'
 import { usesHardBreakOpener } from './write-hard-break-div.ts'
 import { CaretPairMemo } from './write-caret-memo.ts'
 import { parseWritten } from './write-check.ts'
@@ -243,7 +243,7 @@ function writeGroupWithReports(w: Writer, run: WriterRun, document: DocumentNode
   const mark = markLosses(w)
   const end = writeGroupBesideLosses(w, { steps, run, document, from, first })
   if (run.check && w.losses.entries.length > mark.entries && !refused(w)) {
-    loseAttributeLines(w, document.children.slice(from, end))
+    loseAttributeLines(w, document.children.slice(from, end), (node) => followingAttributes(w, node))
     loseCaptions(w, { steps, run, document, from, end, mark })
   }
   return end

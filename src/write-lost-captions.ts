@@ -1,10 +1,13 @@
 // C2-W-117: the comparison of a group with its parse does not go below a lost block, so a caption there is written once more
 // alone, below a small block, and has the reports that it gets there.
 import {
-  type Block, captionOf, type CaptionNode, childNodes, type DocumentNode, isInlineParent, type Node, type ParagraphNode, type TableCellNode,
-  type TextNode, writtenCaption,
+  type Block, captionOf, type CaptionNode, childNodes, type DivNode, type DocumentNode, isInlineParent, type Node,
+  type ParagraphNode, type TableCellNode, type TextNode, writtenCaption,
 } from './ast.ts'
+import { pushAll } from './arrays.ts'
 import { addFinding, type Diagnostic, standIn } from './diagnostics.ts'
+import { HARD_BREAKS_CLASS } from './tree-tables.ts'
+import { isHardBreakDiv, usesHardBreakOpener } from './write-hard-break-div.ts'
 import { contentOfLine, writtenInPlace, writesSource } from './write-line-end-cr.ts'
 import { writtenNodes } from './write-own-escapes.ts'
 import { resetRewriteCache } from './write-rewrites.ts'
@@ -29,27 +32,39 @@ interface LostCaption {
   readonly caption: CaptionNode
   /** The block that it stands below. */
   readonly host: Node
-  /** The written block that holds the host, if any. */
-  readonly holder: Node | null
+  readonly place: Place
 }
 
-/** Where a block stands: whether below a lost block, and the written one that holds it. */
+/** Where a block stands. */
 interface Place {
+  /** Whether a lost block is around it. */
   readonly isBelow: boolean
+  /** The written block that holds it, if any. */
   readonly holder: Node | null
+  /** The form of the `hardbreaks` div around it, in which each line end is a hard break. */
+  readonly hardBreaks: 'opener' | 'class' | null
+}
+
+/** The form of the `hardbreaks` div around the content of `node`, which stands at `place`. */
+function hardBreaksIn(w: Writer, node: Node, { hardBreaks }: Place): Place['hardBreaks'] {
+  if (hardBreaks === 'opener' || !isHardBreakDiv(node)) return hardBreaks
+  return usesHardBreakOpener(w, node) ? 'opener' : 'class'
 }
 
 /** The captions of `group` below a lost block that can lose something. */
 function captionsBelowLost(w: Writer, group: readonly Node[]): LostCaption[] {
   const found: LostCaption[] = []
-  const pending = group.map((node): [Node, Place] => [node, { isBelow: false, holder: null }])
+  const pending = group.map((node): [Node, Place] => [node, { isBelow: false, holder: null, hardBreaks: null }])
   for (let entry = pending.pop(); entry !== undefined; entry = pending.pop()) {
-    const [host, { isBelow, holder }] = entry
+    const [host, around] = entry
+    const { isBelow, holder } = around
     const inPlace = writtenInPlace(w, host)
     const caption = inPlace === null ? writtenCaption(host) : captionOf(host)
-    if (isBelow && caption !== undefined && caption.children.length > 0 && !isPlain(caption)) found.push({ caption, host, holder })
+    if (isBelow && caption !== undefined && caption.children.length > 0 && !isPlain(caption)) found.push({ caption, host, place: around })
     if (host.type === 'table' || isInlineParent(host) || (inPlace === null && writesSource(host))) continue
-    const place = { isBelow: isBelow || inPlace !== null, holder: inPlace === null ? host : holder }
+    const place: Place = {
+      isBelow: isBelow || inPlace !== null, holder: inPlace === null ? host : holder, hardBreaks: hardBreaksIn(w, host, around),
+    }
     for (const child of inPlace ?? childNodes(host)) pending.push([child, place])
   }
   return found.reverse()
@@ -79,18 +94,23 @@ function heldBy(holder: Node, block: Block): Block {
 }
 
 /** The document `document` with the caption as its only content that can be lost. */
-function documentOf(document: DocumentNode, { caption, host, holder }: LostCaption): DocumentNode {
+function documentOf(w: Writer, document: DocumentNode, { caption, host, place: { holder, hardBreaks } }: LostCaption): DocumentNode {
   const block = hostOf(host, caption)
-  return { ...document, children: [holder === null ? block : heldBy(holder, block)] }
+  const held = holder === null ? block : heldBy(holder, block)
+  if (hardBreaks === null) return { ...document, children: [held] }
+  const div: DivNode = { type: 'div', attrs: { classes: [HARD_BREAKS_CLASS] }, children: [held] }
+  // The div has the form of the one in the tree, whatever stands in it here.
+  w.softBreakDivs.set(div, hardBreaks === 'class')
+  return { ...document, children: [div] }
 }
 
 /** The content of a line without its escapes, as a text of the group can take more of them later. */
 const unescaped = (line: string): string => contentOfLine(line).replaceAll('\\', '')
 
 /** The lines of the only caption of `lines`, behind its block and in front of the end of the one around it. */
-function captionLines(lines: readonly string[], { holder }: LostCaption): string[] {
+function captionLines(lines: readonly string[], { place: { holder } }: LostCaption): string[] {
   const read = lines.map(unescaped)
-  return read.slice(read.findIndex((line) => line.startsWith('^'))).filter((line) => holder === null || line !== ':::')
+  return read.slice(read.findIndex((line) => line.startsWith('^'))).filter((line) => holder === null || !/^:{3,}$/u.test(line))
 }
 
 type Report = readonly [Diagnostic, Node | null]
@@ -129,26 +149,39 @@ interface LossyGroup {
   readonly mark: LossMark
 }
 
+/** Runs `action` with the losses behind `mark` alone, as it reads all of them and would else read those of the whole document. */
+function besideOwnLosses(w: Writer, mark: LossMark, action: () => void): void {
+  const { entries, nodes } = w.losses
+  w.losses.entries = entries.splice(mark.entries)
+  w.losses.nodes = nodes.splice(mark.entries)
+  action()
+  pushAll(entries, w.losses.entries)
+  pushAll(nodes, w.losses.nodes)
+  Object.assign(w.losses, { entries, nodes })
+}
+
 /** Writes `caption` alone and returns its reports. Null where its lines are not among those of the group. */
 function reportsAlone(w: Writer, { steps, run, document, mark }: LossyGroup, lost: LostCaption,
   lines: ReadonlySet<string>): Reports | null {
-  const alone = documentOf(document, lost)
+  const alone = documentOf(w, document, lost)
   const stats = { ...run.stats, differences: [], work: [] }
   const compared = new Set<Node>()
   writeGroupBesideLosses(w, { steps, run: { ...run, path: 'plan', stats, compared }, document: alone, from: 0, first: false })
   if (steps.refused(w) || !captionLines(w.lines, lost).every((line) => lines.has(line))) return null
   // The loss of blocks that are written as one text covers what else changed in them.
-  if (!isJoinedCaption(lost.caption)) loseChangedTexts(w, alone, `${w.lines.join('\n')}\n`, compared)
-  const own = new Set<Node | null>(writtenNodes([lost.caption]))
+  if (!isJoinedCaption(lost.caption)) {
+    besideOwnLosses(w, mark, () => { loseChangedTexts(w, alone, `${w.lines.join('\n')}\n`, compared) })
+  }
+  const own = new Set<Node | null>(writtenNodes([lost.caption]).map(standIn))
   return reportsOf(reportsBehind(w, mark), (node) => own.has(node))
 }
 
 /** Adds the nodes that `reports` name and `before` does not to those that only their caption names. */
 function addInCaptions(run: WriterRun, before: Reports, reports: readonly Reports[]): void {
-  const known = new Set(before.entries.map(([, node]) => node))
+  const known = new Set(before.entries.map(([, node]) => node === null ? null : standIn(node)))
   const nodes = run.inCaptions ??= new Set()
   for (const { entries } of reports) {
-    for (const [, node] of entries) if (node !== null && !known.has(node)) nodes.add(standIn(node))
+    for (const [, node] of entries) if (node !== null && !known.has(standIn(node))) nodes.add(standIn(node))
   }
 }
 
@@ -172,7 +205,7 @@ export function loseCaptions(w: Writer, group: LossyGroup): void {
     const reports = reportsAlone(w, group, lost, lines)
     if (reports === null) continue
     alone.push(reports)
-    for (const node of writtenNodes([lost.caption])) replaced.add(node)
+    for (const node of writtenNodes([lost.caption])) replaced.add(standIn(node))
   }
   steps.restoreEarlyState(w, early)
   resetRewriteCache()

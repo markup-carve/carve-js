@@ -107,6 +107,30 @@ describe('a table caption below a section', () => {
     expect(write(section({ type: 'code_block', value: 'x\n', caption: content() })))
       .toEqual(['```\nx\n```\n^ b\n', ['structure /0', 'field /0/0/caption/0/attrs']])
   })
+
+  it('has no report for the line ends that a hardbreaks div keeps', () => {
+    const hard: Inline = { type: 'hard_break' }
+    const code = (...children: Inline[]): Block => ({ type: 'code_block', value: 'x\n', caption: caption(paragraph(...children)) })
+    const div = (...children: Block[]): Block => ({ type: 'div', attrs: { classes: ['hardbreaks'] }, children })
+    const content = [comment(), hard, text('b')]
+    const [source, reports] = write(div(section(code(...content))))
+    expect(parse(source).children[0]).toMatchObject({ children: [{ caption: { children: [{ children: content }] } }] })
+    expect(reports).toEqual(lost('/0/0'))
+    expect(write(div(section(quote(section(code(...content))))))[1]).toEqual(lost('/0/0', '/0/0/0/0'))
+    // A soft break gives the div its other form.
+    const mixed = [text('a'), soft(), ...content]
+    expect(inCaption(write(div(section(code(...mixed))))[1], '/0/0/0')).toEqual(inCaption(write(div(code(...mixed)))[1], '/0/0'))
+  })
+
+  it('names a text once that is written as one with the space behind it', () => {
+    const code = (value: string): Block =>
+      ({ type: 'code_block', value: 'x\n', caption: caption(paragraph(text(value), { type: 'non_breaking_space' })) })
+    for (const value of ['a\nb', 'b\n\nc']) {
+      const below = write(section(code(value)))[1]
+      expect(below.filter((report) => report === 'field /0/0/caption/0/0/value')).toHaveLength(1)
+      expect(inCaption(below, '/0/0')).toEqual(inCaption(write(code(value))[1], '/0'))
+    }
+  })
 })
 
 describe('an attribute line in front of an empty line behind a lost block', () => {
@@ -125,6 +149,18 @@ describe('an attribute line in front of an empty line behind a lost block', () =
     const [source, reports] = write(note(heading, named(text('\n'), text('b'))))
     expect(source).toBe('[^n]: = \r\n\n  {#x}\n\n  b\n')
     expect(reports).toContain('field /0/1/attrs')
+  })
+
+  it('is reported beside other blocks with the same attributes and a code line that looks like them', () => {
+    const classed = <T extends Block>(block: T): T => ({ ...block, attrs: { classes: ['c'] } })
+    const heading: Block = { type: 'heading', level: 1, children: [text('\r')] }
+    const blank = (): Block => classed(paragraph(text('\n'), text('b')))
+    const code: Block = { type: 'code_block', value: '{.c}\n\nx\n' }
+    expect(write(note(heading, blank(), classed({ type: 'heading', level: 1, children: [text('h')] })))[1]).toContain('field /0/1/attrs')
+    expect(write(note(heading, blank(), code))[1]).toContain('field /0/1/attrs')
+    expect(write(note(heading, code, blank()))[1]).toContain('field /0/2/attrs')
+    // The code line stands in front of an empty line, the attribute line does not.
+    expect(write(note(heading, code, classed(paragraph(text('b')))))[1]).not.toContain('field /0/2/attrs')
   })
 
   it('is not reported where the written line has content', () => {

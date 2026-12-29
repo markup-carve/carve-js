@@ -3,7 +3,6 @@ import { pushAll, pushReversed } from './arrays.ts'
 import {
   captionOf, childNodes, type CommentNode, type HeadingNode, isInlineParent, type Node, type ParagraphNode, type TextNode,
 } from './ast.ts'
-import { braceBlock } from './write-attributes.ts'
 import { edgeBreaks, hasAttributeLine, losesAttributeLine } from './write-blank-content.ts'
 import { isLostWhole, lose, type RepairWriter, type Writer } from './write-state.ts'
 import { LINE_COMMENT } from './write-tables.ts'
@@ -260,23 +259,39 @@ function blocksOf(w: RepairWriter, group: readonly Node[]): WrittenBlock[] {
   return found
 }
 
+/** The brace block that ends `line` and stands behind a blank or alone, if any. */
+function endingBlock(line: string): string | undefined {
+  return line.endsWith('}') ? /(?:^|[ \t])(\{.*)$/u.exec(line)?.[1] : undefined
+}
+
+/** The brace blocks that end the lines of the value of `node`, in order. */
+function endingBlocksIn(node: Node): string[] {
+  if (!('value' in node) || typeof node.value !== 'string' || !node.value.includes('}')) return []
+  return node.value.split('\n').flatMap((line) => endingBlock(line) ?? [])
+}
+
+/** The attribute line that a block writes, or the empty string. It is passed in to stay out of the import cycle of the writer. */
+type AttributeLineOf = (node: Node) => string
+
 /** The paragraphs of `blocks` whose attribute line stands in front of an empty line, behind the comment lines below it. */
-function paragraphsInFront(lines: readonly string[], blocks: readonly WrittenBlock[]): Set<Node> {
+function paragraphsInFront(lines: readonly string[], blocks: readonly WrittenBlock[], attributeLineOf: AttributeLineOf): Set<Node> {
   const written = new Map<string, number[]>()
   lines.forEach((line, at) => {
-    const block = line.endsWith('}') ? /(?:^|[ \t])(\{.*)$/u.exec(line)?.[1] : undefined
+    const block = endingBlock(line)
     if (block !== undefined) addTo(written, block, at)
   })
-  const hosts = new Map<string, Node[]>()
+  const hosts = new Map<string, (Node | null)[]>()
   for (const { node } of blocks) {
-    if (node.attrs !== undefined || node.lang !== undefined) addTo(hosts, braceBlock(node), node)
+    const own = attributeLineOf(node)
+    if (own !== '') addTo(hosts, own, node)
+    for (const block of endingBlocksIn(node)) addTo(hosts, block, null)
   }
   const found = new Set<Node>()
   for (const [block, nodes] of hosts) {
     const places = written.get(block) ?? []
-    // The line of a paragraph is known where each node with this block has one.
-    if (places.length !== nodes.length || nodes.some(({ type }) => type !== 'paragraph')) continue
-    nodes.forEach((node, at) => { if (isEmptyFrom(lines, places[at]! + 1)) found.add(node) })
+    // The lines are known where each block that ends with this one has its own.
+    if (places.length !== nodes.length) continue
+    nodes.forEach((node, at) => { if (node?.type === 'paragraph' && isEmptyFrom(lines, places[at]! + 1)) found.add(node) })
   }
   return found
 }
@@ -291,11 +306,12 @@ function canLoseAttributes(w: RepairWriter, node: Node): node is ParagraphNode {
  * C2-W-117: reports the attributes of the paragraphs of the written `group` whose attribute line stands in front of an empty line,
  * where it reads as text, with the breaks around each. The comparison does not reach one behind another block that is lost there.
  */
-export function loseAttributeLines(w: RepairWriter & Pick<Writer, 'lines'>, group: readonly Node[]): void {
+export function loseAttributeLines(w: RepairWriter & Pick<Writer, 'lines'>, group: readonly Node[],
+  attributeLineOf: AttributeLineOf): void {
   const blocks = blocksOf(w, group)
   const open = blocks.flatMap(({ node, isCovered }) => !isCovered && canLoseAttributes(w, node) ? [node] : [])
   if (open.length === 0) return
-  const inFront = paragraphsInFront(w.lines, blocks)
+  const inFront = paragraphsInFront(w.lines, blocks, attributeLineOf)
   for (const node of open) {
     if (!inFront.has(node)) continue
     loseAttributes(w, node)
