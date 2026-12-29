@@ -15,6 +15,7 @@ describe('an item below a first marker that loses its only CR', () => {
     ['a closing brace (carve#8978)', '- \r\r\n- }', '- \r\n- }\n', lost(0)],
     ['an opening brace', '- \r\r\n- {\n', '- \r\n- {\n', lost(0)],
     ['an ordered marker', '1. \r\r\n2. }\n', '1. \r\n2. }\n', lost(0)],
+    ['a quote that needs a backslash', '- \r\r\n- > \\- x\n- }\n', '- \r\n- > \\- x\n- }\n', lost(0)],
     ['more items and another lost marker', '- \r\r\n- *a*\n- }\n- \r\r\n', '- \r\n- *a*\n- }\n- \r\n', lost(0, 3)],
   ])('keeps its text bare and without a report: %s', (_, input, source, losses) => {
     expect(fmt(input)).toEqual([source, losses])
@@ -35,7 +36,13 @@ describe('an item below a first marker that loses its only CR', () => {
       ['field-unspellable /children/0/children/0/value', 'structure-unspellable /children/1/children/0/children/0/children/0']],
     ['a code block below', '- \r\r\n- \\{#i}\n\n```\na\r\r\n```\n', '- \r\n- \\{#i\\}\n\n```\na\r\n```\n',
       [...lost(0), 'field-unspellable /children/1/value']],
+    ['an image description below', '- \r\r\n- \\{#i}\n\n![a\r\r\nb](u)\n', '- \r\n- \\{#i\\}\n\n![a\r\nb](u)\n',
+      [...lost(0), 'field-unspellable /children/1/children/0/alt']],
   ])('escapes as usual where the document loses another CR in %s', (_, input, source, losses) => {
     expect(fmt(input)).toEqual([source, losses])
+  })
+
+  it('escapes as usual where a bracket of another group waits for the read-back', () => {
+    expect(fmt('- \r\r\n- }\n\n[b]{\n')).toEqual(['- \r\n- \\}\n\n[b]{\n', lost(0, 1)])
   })
 })
