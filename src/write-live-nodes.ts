@@ -48,7 +48,7 @@ function extensionParts(node: InlineExtensionNode): string[] {
 const KEYED: ReadonlySet<string> = new Set(['footnote_ref', 'abbreviation', 'xref'])
 
 /** What the source holds for `node` itself in front of the nodes in it. The attributes of a block stand there too. */
-function partsBefore(node: Node): string[] {
+export function partsBefore(node: Node): string[] {
   return INLINE_TYPES.has(node.type) ? openingParts(node) : [...attributeParts(node), ...openingParts(node)]
 }
 
@@ -84,7 +84,7 @@ function attributeParts(node: Node): string[] {
 }
 
 /** What the source holds for `node` itself behind the nodes in it. */
-function partsBehind(node: Node): string[] {
+export function partsBehind(node: Node): string[] {
   if (!INLINE_TYPES.has(node.type)) return []
   const parts = attributeParts(node)
   if (node.type === 'link') return [...linkParts(node), ...parts]

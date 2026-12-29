@@ -73,16 +73,6 @@ function leadOf(node: Node, labelOf: LabelOf): string {
   return node.type === 'comment' ? node.value : shownOf(node)
 }
 
-/** The mark in front of a name. */
-const NAME_MARK = { mention: '@', tag: '#' }
-
-/** The same, with the mark of a name and the sources that hold no other token, so that no name is found in one of these. */
-const markedLead: typeof leadOf = (node, labelOf) => {
-  if (node.type === 'mention' || node.type === 'tag') return NAME_MARK[node.type] + shownOf(node)
-  if (node.type === 'block_extension') return node.source?.body ?? ''
-  return node.type === 'autolink' ? node.text ?? node.href : leadOf(node, labelOf)
-}
-
 /** Tells how the source form of an inline extension is searched: `lost` where its fallback is written, and not at all by default. */
 export type FormKind = (node: Node) => 'form' | 'reported' | 'lost' | undefined
 
@@ -94,7 +84,7 @@ interface TokenSpan {
 
 /** What the writer puts into the source of `document` as it is, but for backslashes, in the order of the source. */
 function tokensOf(document: DocumentNode, formKind: FormKind = () => undefined, spans?: Map<Node, TokenSpan>,
-  labelOf = bareLabel, lead = leadOf): Token[] {
+  labelOf = bareLabel): Token[] {
   const tokens: Token[] = []
   const add = (node: Node, value: string, kind: Kind = 'other'): void => { if (value !== '') tokens.push({ value, kind, node }) }
   const addAttributes = (node: Node): void => {
@@ -130,7 +120,7 @@ function tokensOf(document: DocumentNode, formKind: FormKind = () => undefined, 
     const isInline = INLINE_TYPES.has(node.type)
     const from = tokens.length
     if (!isInline) addAttributes(node)
-    add(node, lead(node, labelOf), node.type === 'citation_group' ? 'copied' : 'other')
+    add(node, leadOf(node, labelOf), node.type === 'citation_group' ? 'copied' : 'other')
     addContent(node)
     if (isPointing(node)) add(node, targetOf(node, labelOf), 'target')
     // The definition of a reference writes its tooltip.
@@ -325,46 +315,6 @@ function originsWith(document: DocumentNode, source: string, labelOf: LabelOf): 
   return new CopiedRanges(rangesOfKinds(tokensOf(document, undefined, undefined, labelOf), source, IS_ORIGIN), source)
 }
 
-/** The last of `ranges` that starts at or before `at`. */
-function lastRangeAt(ranges: readonly Range[], at: number): Range | undefined {
-  let [low, high] = [0, ranges.length]
-  while (low < high) {
-    const middle = (low + high) >> 1
-    if ((ranges[middle]?.start ?? Infinity) <= at) low = middle + 1
-    else high = middle
-  }
-  return ranges[low - 1]
-}
-
-/** Where the mentions and tags of a tree stand in its source, read back or not. No node of the tree stands twice. */
-export class NamePlaces {
-  private readonly starts = new Map<Node, number>()
-  private readonly taken: ReadonlySet<number>
-  private readonly ranges: readonly Range[]
-
-  constructor(document: DocumentNode, source: string, formKind: FormKind) {
-    const tokens = tokensOf(document, formKind, undefined, writtenLabel, markedLead)
-    this.ranges = rangesOf(tokens, source).filter((range) => range !== undefined)
-    for (const { node, start } of this.ranges) if (node.type === 'mention' || node.type === 'tag') this.starts.set(node, start)
-    this.taken = new Set(this.starts.values())
-  }
-
-  /** Whether one of them stands at `at`. */
-  isTaken(at: number): boolean {
-    return this.taken.has(at)
-  }
-
-  startOf(node: Node): number | undefined {
-    return this.starts.get(node)
-  }
-
-  /** Whether a copied source, a text or another value of the tree holds the character at `at`. */
-  isGiven(at: number): boolean {
-    const range = lastRangeAt(this.ranges, at)
-    return range !== undefined && range.end > at && this.starts.get(range.node) !== range.start
-  }
-}
-
 class CopiedRanges implements Origins {
   private readonly ranges: readonly Range[]
   private readonly cursor: ByteCursor
@@ -374,8 +324,19 @@ class CopiedRanges implements Origins {
     this.cursor = new ByteCursor(source)
   }
 
+  /** The last range that starts at or before `at`. */
+  private lastAt(at: number): Range | undefined {
+    let [low, high] = [0, this.ranges.length]
+    while (low < high) {
+      const middle = (low + high) >> 1
+      if ((this.ranges[middle]?.start ?? Infinity) <= at) low = middle + 1
+      else high = middle
+    }
+    return this.ranges[low - 1]
+  }
+
   private isCopiedAt(at: number): boolean {
-    const range = lastRangeAt(this.ranges, at)
+    const range = this.lastAt(at)
     return range?.kind === 'copied' && range.end > at
   }
 
@@ -387,7 +348,7 @@ class CopiedRanges implements Origins {
   /** The last range in `node`, which holds its target: a copied bracket can open a link that ends in a target of the tree. */
   private targetIn(node: Node): Range | undefined {
     const ends = isPointing(node) ? this.endsOf(node) : undefined
-    const range = ends && lastRangeAt(this.ranges, ends[1])
+    const range = ends && this.lastAt(ends[1])
     return ends && range && range.end > ends[0] ? range : undefined
   }
 

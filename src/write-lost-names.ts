@@ -1,5 +1,5 @@
-// C2-W-117: beside another loss a mention or a tag can read back as text, or as another name, without a report. The names of
-// a tree are compared with those of the parse of its source. A name that a copied citation gives is none of the tree.
+// C2-W-117: beside another loss a mention or a tag can read back as text, or as another name, without a report. What the
+// writer spells for a tree is laid beside its source, so a name that a copied citation gives is none of the tree.
 import { buildSource } from './ast-blocks.ts'
 import {
   type DocumentNode, forEachSlot, isQualifiedExtension, type MentionNode, type Node, SOURCE_ORDER, type TagNode,
@@ -7,41 +7,47 @@ import {
 import type { Diagnostic } from './diagnostics.ts'
 import { ByteCursor } from './positions.ts'
 import { writesSlotOf } from './write-code-runs.ts'
-import { NamePlaces } from './write-copied-ranges.ts'
-import { formKindOf, leftOutOf } from './write-live-copied.ts'
 import { shownOf } from './write-live-constructs.ts'
-import { copyOccurrences } from './write-writable.ts'
-
-/** The first character of a mention or a tag. */
-const NAME_START = /[@#]/u
+import { partsBefore, partsBehind } from './write-live-nodes.ts'
+import { SharedLetters } from './write-live-order.ts'
+import { holdsFallback } from './write-state.ts'
 
 type NameNode = MentionNode | TagNode
 
-/** A mention or a tag of a tree. */
+/** A mention or a tag, and how many letters stand in front of it. */
 interface Name {
   node: NameNode
-  path: string
-  /** The node of the supplied tree, which can stand there more than once. */
-  origin: NameNode
+  at: number
 }
 
-/** What a tree holds of names, and of sources and texts that can give more of them. */
-interface Names {
-  found: Name[]
-  /** The nodes with a report that stands for all of them. */
-  reported: Set<Node>
-  /** Whether another value than that of a name holds the first character of one. */
-  canGive: boolean
+/** A name of a supplied tree. */
+interface TreeName extends Name {
+  path: string
 }
+
+/** The letters of a tree or a source, with the marks of names, and the names in it. */
+interface Spelled<Found extends Name> {
+  letters: string
+  names: Found[]
+}
+
+/** All but letters and the marks of names. */
+const NOT_KEPT = /[^\p{L}\p{N}@#]+/gu
 
 function isName(node: Node): node is NameNode {
   return node.type === 'mention' || node.type === 'tag'
 }
 
-/** Whether a name can start in a value that `node` writes itself. */
-function givesNames(node: Node): boolean {
-  if (node.type === 'text' || node.type === 'citation_group') return NAME_START.test(shownOf(node))
-  return isQualifiedExtension(node) && node.source !== undefined && NAME_START.test(node.source.body)
+/** What the writer puts in front of the children of `node`. */
+function spelledBefore(node: Node): string[] {
+  if (node.type === 'mention') return [`@${node.target}`]
+  if (node.type === 'tag') return [`#${node.name}`]
+  if (node.type === 'smart_punctuation') return [node.source]
+  if (node.type === 'block_extension') return [node.source?.name ?? '', node.source?.body ?? '']
+  if (node.type === 'link_reference_definition') return [node.key, node.href, node.tooltip ?? '']
+  if (node.type === 'abbreviation_def') return [node.key, node.expansion]
+  if (node.type === 'citation_definition') return [node.key]
+  return partsBefore(node)
 }
 
 /** Whether the writer writes the slot `step` of `node`, which it writes the fallback of where it is `isLeftOut`. */
@@ -50,17 +56,29 @@ function writesSlot(node: Node, step: string, isLeftOut: boolean): boolean {
   return step === ('fallback' in node && node.fallback !== undefined ? 'fallback' : 'children')
 }
 
-/** The names that the writer writes below `root`, in the order of the source. */
-function namesOf(root: DocumentNode, reports: ReadonlySet<string>, leftOut: ReadonlySet<Node>): Names {
-  const names: Names = { found: [], reported: new Set(), canGive: false }
+/**
+ * What the writer spells for `root`, in the order of the source. The extensions at `leftOut` give way to their fallback, and
+ * a comment that is `lost` spells nothing.
+ */
+function spelledBy(root: DocumentNode, leftOut: ReadonlySet<string>, lost: (path: string) => boolean): Spelled<TreeName> {
+  const parts: string[] = []
+  const names: TreeName[] = []
   const steps: (string | number)[] = ['']
+  let length = 0
+  const add = (spelled: readonly string[]): void => {
+    for (const value of spelled) {
+      const part = value.replaceAll(NOT_KEPT, '')
+      parts.push(part)
+      length += part.length
+    }
+  }
   const visit = (node: Node): void => {
-    if (isName(node)) names.found.push({ node, path: steps.join('/'), origin: node })
-    else names.canGive ||= givesNames(node)
+    const isLeftOut = leftOut.size > 0 && isQualifiedExtension(node) && leftOut.has(steps.join('/'))
+    if (isName(node)) names.push({ node, path: steps.join('/'), at: length })
+    if (!isLeftOut && !(node.type === 'comment' && lost(steps.join('/')))) add(spelledBefore(node))
     if (node.type === 'text') return
-    if (isQualifiedExtension(node) && reports.has(steps.join('/'))) names.reported.add(node)
     forEachSlot(node, (nodes, step, single) => {
-      if (nodes.length === 0 || !writesSlot(node, step, leftOut.has(node))) return
+      if (nodes.length === 0 || !writesSlot(node, step, isLeftOut)) return
       steps.push(step)
       nodes.forEach((child, at) => {
         if (!single) steps.push(at)
@@ -69,102 +87,162 @@ function namesOf(root: DocumentNode, reports: ReadonlySet<string>, leftOut: Read
       })
       steps.pop()
     }, SOURCE_ORDER, root.extensions)
+    if (!isLeftOut) add(partsBehind(node))
   }
   visit(root)
-  return names
+  return { letters: parts.join(''), names }
 }
 
-/** The names in the parse of a source. */
-function readNames(root: DocumentNode): NameNode[] {
-  const found: NameNode[] = []
+/** The names in the parse `root` of `source`. One without a place of its own stands behind the last letter. */
+function namesIn(source: string, root: DocumentNode): Spelled<Name> {
+  const found: { node: NameNode, byte: number }[] = []
   const visit = (node: Node): void => {
-    if (isName(node)) found.push(node)
+    if (isName(node)) found.push({ node, byte: node.pos?.startOffset ?? Infinity })
     else if (node.type !== 'text') {
       forEachSlot(node, (nodes, step) => { if (writesSlotOf(node, step)) nodes.forEach(visit) }, SOURCE_ORDER, root.extensions)
     }
   }
   visit(root)
-  return found
+  const cursor = new ByteCursor(source)
+  const parts: string[] = []
+  let [length, from] = [0, 0]
+  const names = found.sort((a, b) => a.byte - b.byte).map(({ node, byte }) => {
+    const to = byte === Infinity ? source.length : cursor.stringOffset(byte)
+    const part = source.slice(from, to).replaceAll(NOT_KEPT, '')
+    parts.push(part)
+    length += part.length
+    from = to
+    return { node, at: length }
+  })
+  parts.push(source.slice(from).replaceAll(NOT_KEPT, ''))
+  return { letters: parts.join(''), names }
 }
 
 function keyOf(node: NameNode): string {
   return `${node.type} ${shownOf(node)}`
 }
 
-/** Whether `read` holds each of `names` as often as the tree does. */
-function holdsAll(names: readonly Name[], read: readonly NameNode[]): boolean {
-  const counts = new Map<string, number>()
-  for (const node of read) counts.set(keyOf(node), (counts.get(keyOf(node)) ?? 0) + 1)
-  return names.every(({ node }) => {
-    const left = (counts.get(keyOf(node)) ?? 0) - 1
-    counts.set(keyOf(node), left)
-    return left >= 0
+function isSame(tree: Spelled<TreeName>, back: Spelled<Name>): boolean {
+  return tree.letters === back.letters && tree.names.length === back.names.length && tree.names.every(({ node, at }, index) => {
+    const other = back.names[index]
+    return other?.at === at && keyOf(other.node) === keyOf(node)
   })
 }
 
-/** The names of a source by where they start, without those that a copied source or a text gives. */
-class OwnNames {
-  private readonly byStart = new Map<number, NameNode>()
-  private readonly places: NamePlaces
+/** Where the letters of one text stand in another one. */
+class Beside {
+  private readonly counts: Int32Array
+  private readonly places: number[] = []
 
-  constructor(places: NamePlaces, read: readonly NameNode[], source: string) {
-    this.places = places
-    const cursor = new ByteCursor(source)
-    for (const node of read) {
-      const start = cursor.stringOffset(node.pos?.startOffset ?? 0)
-      if (!places.isGiven(start)) this.byStart.set(start, node)
-    }
+  constructor(counts: Int32Array, others: Int32Array) {
+    this.counts = counts
+    for (let at = 0; at + 1 < others.length; at++) if ((others[at + 1] ?? 0) > (others[at] ?? 0)) this.places.push(at)
   }
 
-  /** Takes the name of the source that stands in the place of `node`, if `isSame` takes it for that one. */
-  take(node: NameNode, isSame: (read: NameNode) => boolean): boolean {
-    const start = this.places.startOf(node)
-    const read = start === undefined ? undefined : this.byStart.get(start)
-    if (start === undefined || read === undefined || !isSame(read)) return false
-    return this.byStart.delete(start)
-  }
-
-  /** How many are left of each name, without those in the place of one of the tree. */
-  left(): Map<string, number> {
-    const counts = new Map<string, number>()
-    for (const [start, node] of this.byStart) {
-      if (!this.places.isTaken(start)) counts.set(keyOf(node), (counts.get(keyOf(node)) ?? 0) + 1)
-    }
-    return counts
+  /** The place of the letter at `at` in the other text, if that one shares it. */
+  of(at: number): number | undefined {
+    const count = this.counts[at] ?? 0
+    return (this.counts[at + 1] ?? 0) > count ? this.places[count] : undefined
   }
 }
 
-/** Whether a report is at the name, or at the field that holds its value. */
-function isCovered({ path }: Name, reports: ReadonlySet<string>): boolean {
-  return ['', '/target', '/name'].some((field) => reports.has(path + field))
+/** Counts of things that can each be taken once. */
+class Spare<Key> {
+  private readonly counts = new Map<Key, number>()
+
+  add(key: Key): void {
+    this.counts.set(key, (this.counts.get(key) ?? 0) + 1)
+  }
+
+  take(key: Key): boolean {
+    const count = this.counts.get(key) ?? 0
+    if (count > 0) this.counts.set(key, count - 1)
+    return count > 0
+  }
 }
 
-/** The names that `own` lacks, each with the field that has another value there, or null where no name stands in its place. */
-function lostOf(names: readonly Name[], own: OwnNames, reports: ReadonlySet<string>): Map<string, string | null> {
-  // The report of a node that stands more than once is at one of its places, and not always at the lost one.
-  const spare = new Map<NameNode, number>()
-  const missing = names.filter((name) => {
-    const { node, origin } = name
-    const isKept = own.take(node, (read) => keyOf(read) === keyOf(node))
-    if (isKept && isCovered(name, reports)) spare.set(origin, (spare.get(origin) ?? 0) + 1)
-    return !isKept
-  })
-  // A place that is not found is no loss while the source holds one more. A name with a report is the lost one of two.
-  const left = own.left()
-  const open = missing.filter((name) => !isCovered(name, reports)).filter(({ node, origin }) => {
-    const reported = spare.get(origin) ?? 0
-    if (origin !== node && reported > 0) {
-      spare.set(origin, reported - 1)
-      return false
+/** The paths of reports, and those above a name that a report can cover. */
+class Reports {
+  private readonly paths: ReadonlySet<string>
+
+  constructor(diagnostics: readonly Diagnostic[]) {
+    this.paths = new Set(diagnostics.flatMap(({ path }) => path === undefined ? [] : [path]))
+  }
+
+  has(path: string): boolean {
+    return this.paths.has(path)
+  }
+
+  /** Whether a report is at the name, or at the field that holds its value. */
+  covers({ path }: TreeName): boolean {
+    return ['', '/target', '/name'].some((field) => this.paths.has(path + field))
+  }
+
+  /** Whether a report is at a node or a field around the name, which can be lost with it. */
+  isAround({ path }: TreeName): boolean {
+    for (let end = path.lastIndexOf('/'); end > 0; end = path.lastIndexOf('/', end - 1)) {
+      if (this.paths.has(path.slice(0, end))) return true
     }
-    const count = left.get(keyOf(node)) ?? 0
-    left.set(keyOf(node), count - 1)
-    return count <= 0
-  })
-  return new Map(open.map(({ node, path }) => {
-    const isChanged = own.take(node, (read) => read.type === node.type)
-    return [path, isChanged ? node.type === 'tag' ? 'name' : 'target' : null]
-  }))
+    return false
+  }
+}
+
+/** A name that the source does not hold at the `place` where it stands, if that is known. */
+interface Missing {
+  name: TreeName
+  place: number | undefined
+}
+
+/** Tells which names of a tree its source lacks. */
+class LostNames {
+  private readonly tree: Spelled<TreeName>
+  private readonly reports: Reports
+  private readonly inSource: Beside
+  private readonly back: ReadonlyMap<number, NameNode>
+  /** The names of the source that stand beside nothing of the tree. */
+  private readonly extra = new Spare<string>()
+  /** The kept names with a report, which belongs to an equal one: by the node, which can stand twice, and by the name. */
+  private readonly keptNodes = new Spare<Node>()
+  private readonly keptNames = new Spare<string>()
+
+  constructor(tree: Spelled<TreeName>, back: Spelled<Name>, reports: Reports) {
+    this.tree = tree
+    this.reports = reports
+    const shared = new SharedLetters(tree.letters, back.letters)
+    this.inSource = new Beside(shared.left, shared.right)
+    this.back = new Map(back.names.map(({ node, at }) => [at, node]))
+    const inTree = new Beside(shared.right, shared.left)
+    for (const { node, at } of back.names) if (inTree.of(at) === undefined) this.extra.add(keyOf(node))
+  }
+
+  /** The paths of those without a report, each with the field that has another value, or null where it is no name. */
+  find(): Map<string, string | null> {
+    const missing = this.tree.names.flatMap((name) => this.missing(name))
+    return new Map(missing.flatMap((each) => this.isReported(each) ? [] : [[each.name.path, this.changedField(each)]]))
+  }
+
+  private missing(name: TreeName): Missing[] {
+    const { node, at } = name
+    const place = this.inSource.of(at)
+    const found = place === undefined ? undefined : this.back.get(place)
+    if (found === undefined || keyOf(found) !== keyOf(node)) return [{ name, place }]
+    const isCovered = this.reports.covers(name)
+    if (isCovered) this.keptNodes.add(node)
+    if (isCovered || this.reports.isAround(name)) this.keptNames.add(keyOf(node))
+    return []
+  }
+
+  /** Whether a report stands for the name. One without a place can still be one of the equal ones that the source holds. */
+  private isReported({ name, place }: Missing): boolean {
+    const key = keyOf(name.node)
+    return this.reports.covers(name) || this.keptNodes.take(name.node) ||
+      (place === undefined && (this.extra.take(key) || this.keptNames.take(key)))
+  }
+
+  private changedField({ name: { node }, place }: Missing): string | null {
+    if (place === undefined || this.back.get(place)?.type !== node.type) return null
+    return node.type === 'tag' ? 'name' : 'target'
+  }
 }
 
 /**
@@ -172,24 +250,12 @@ function lostOf(names: readonly Name[], own: OwnNames, reports: ReadonlySet<stri
  * field that changed, or null for the whole node. Without a report the source gives all of the tree.
  */
 export function unreportedNames(document: DocumentNode, source: string, diagnostics: readonly Diagnostic[],
-  leftOut: ReadonlySet<string> | undefined, read?: DocumentNode): ReadonlyMap<string, string | null> {
+  leftOut: ReadonlySet<string> = new Set(), read?: DocumentNode): ReadonlyMap<string, string | null> {
   if (diagnostics.length === 0) return new Map()
-  const reports = new Set(diagnostics.flatMap(({ path }) => path === undefined ? [] : [path]))
-  let tree = document
-  let fallbacks = leftOutOf(tree, leftOut)
-  let names = namesOf(tree, reports, fallbacks)
-  if (names.found.length === 0) return new Map()
-  const back = readNames(read ?? buildSource(source, true).document)
-  if (!names.canGive && holdsAll(names.found, back)) return new Map()
-  if (new Set(names.found.map(({ node }) => node)).size < names.found.length) {
-    // A node that stands twice has no place of its own.
-    tree = copyOccurrences(document)
-    fallbacks = leftOutOf(tree, leftOut)
-    const { found: supplied } = names
-    names = namesOf(tree, reports, fallbacks)
-    names.found = names.found.map((name, at) => ({ ...name, origin: supplied[at]?.origin ?? name.node }))
-  }
-  const { found, reported } = names
-  const places = new NamePlaces(tree, source, formKindOf(fallbacks, (node) => reported.has(node)))
-  return lostOf(found, new OwnNames(places, back, source), reports)
+  const fallbacks = diagnostics.flatMap((entry) => entry.path !== undefined && holdsFallback(entry) ? [entry.path] : [])
+  const reports = new Reports(diagnostics)
+  const tree = spelledBy(document, new Set([...leftOut, ...fallbacks]), (path) => reports.has(path))
+  if (tree.names.length === 0) return new Map()
+  const back = namesIn(source, read ?? buildSource(source, true).document)
+  return isSame(tree, back) ? new Map() : new LostNames(tree, back, reports).find()
 }
