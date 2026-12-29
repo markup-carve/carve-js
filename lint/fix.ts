@@ -8,7 +8,7 @@ import { type PlusRecord } from '../src/state.ts'
 import { planHeadingIds } from './fix-heading-ids.ts'
 import { type Edit, type EditMap, type Region } from './fix-map.ts'
 import { KeptLabels, lostUses, ProtectedText, readReferences, type References } from './fix-references.ts'
-import { apply, displaced, editMap, verified, type Batch, type Candidate, type Plan, type Verified } from './fix-verify.ts'
+import { apply, displaced, editMap, verified, type Batch, type Candidate, type Plan, type SpanIndex, type Verified } from './fix-verify.ts'
 import { lint } from './lint.ts'
 import { CATALOG, type RuleId } from './catalog.ts'
 import { type LintOptions } from './types.ts'
@@ -529,6 +529,8 @@ interface PassCounts { output: string, applied: Map<string, number> }
 
 interface RunResult extends PassCounts {
   batches: Batch[]
+  /** The nodes of the output, or null where no pass changed the source. */
+  index: SpanIndex | null
   findings: readonly Diagnostic[]
   /** The protected text of the output, or null where a pass rewrote a block around it: that ends the run. */
   kept: ProtectedText | null
@@ -563,6 +565,7 @@ function allowed(candidate: Candidate, { keys, rules, marks, only }: Withheld, t
 function runPasses(source: string, settings: LintOptions, withheld: Withheld, original: readonly Diagnostic[]): RunResult {
   const applied = new Map<string, number>()
   const batches: Batch[] = []
+  let index: SpanIndex | null = null
   let marks = withheld.marks
   let kept: ProtectedText | null = withheld.text
   let bytes: Uint8Array = encoder.encode(source)
@@ -575,14 +578,15 @@ function runPasses(source: string, settings: LintOptions, withheld: Withheld, or
     const batch = quiet(bytes, verified(bytes, select(found)), findings, settings)
     if (batch === null) break
     const map = editMap(batch.chosen)
-    batches.push({ bytes, chosen: batch.chosen, map, index: batch.index })
+    batches.push({ bytes, chosen: batch.chosen, map })
+    index = batch.index
     bytes = apply(bytes, batch.chosen)
     findings = batch.findings
     marks = movedMarks(marks, map)
     kept = text.moved(map)
     for (const candidate of batch.chosen) applied.set(candidate.rule, (applied.get(candidate.rule) ?? 0) + 1)
   }
-  return { output: decoder.decode(bytes), applied, batches, findings, kept }
+  return { output: decoder.decode(bytes), applied, batches, index, findings, kept }
 }
 
 function chosenOf({ batches }: RunResult): Candidate[] {
@@ -640,7 +644,7 @@ function excludeCause(sites: readonly Site[], excluded: Set<string>, chosen: rea
   return excluded.size > before
 }
 
-interface ClosedPassResult extends PassCounts { settled: boolean, findings: readonly Diagnostic[], batches: readonly Batch[] }
+interface ClosedPassResult extends PassCounts { settled: boolean, findings: readonly Diagnostic[], batches: readonly Batch[], index: SpanIndex | null }
 
 /** The attempts that withhold the chosen edits of an incomplete rule. After them the whole rule is, which bounds the attempts. */
 const INCOMPLETE_ROUNDS = 3
@@ -711,7 +715,7 @@ class ClosedPass {
       const count = 2 ** Math.max(0, this.#exclusions++ - SINGLE_EXCLUSIONS)
       if (!excludeCause(bad, this.#withheld.keys, chosenOf(result), count)) break
     }
-    return { output: this.#source, applied: new Map(), settled: true, findings: this.#original, batches: [] }
+    return { output: this.#source, applied: new Map(), settled: true, findings: this.#original, batches: [], index: null }
   }
 
   #read(source: string, bytes: Uint8Array): References {
@@ -776,8 +780,8 @@ function attempt(source: string, options: LintOptions, original: readonly Diagno
   /** Whether nothing is left to do. */
   const step = (only?: string): boolean => {
     const result = new ClosedPass(output, options, findings, marks, only).run()
-    if (result.batches.length === 0) return true
-    lost = displaced(encoder.encode(result.output), [...batches, ...result.batches])
+    if (result.index === null) return true
+    lost = displaced(encoder.encode(result.output), result.index, [...batches, ...result.batches])
     if (lost.length > 0) return true
     const settled = result.settled || result.output === output
     batches.push(...result.batches)

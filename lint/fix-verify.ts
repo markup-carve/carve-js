@@ -150,8 +150,8 @@ export function verified(bytes: Uint8Array, chosen: readonly Candidate[]): Verif
   return null
 }
 
-/** The edits of one pass, the source they apply to, where they moved the text, and the nodes of their output. */
-export interface Batch { bytes: Uint8Array, chosen: readonly Candidate[], map: EditMap, index: SpanIndex }
+/** The edits of one pass, the source they apply to, and where they moved the text. */
+export interface Batch { bytes: Uint8Array, chosen: readonly Candidate[], map: EditMap }
 
 const FENCE = /^[ \t>]*(?:`{3,}|~{3,})/u
 
@@ -212,10 +212,9 @@ function finalPlaces(offset: number, batches: readonly Batch[]): readonly [numbe
 /**
  * C2-T-049: the edits whose replacement no longer stands in the output of all passes, as the offsets of their findings in
  * the source. A later pass can turn the text around an earlier edit into code, as the second mark of `+ +` before a fence
- * does.
+ * does. `index` holds the nodes of the output.
  */
-export function displaced(output: Uint8Array, batches: readonly Batch[]): number[] {
-  const index = batches.at(-1)?.index ?? spanIndex(output)
+export function displaced(output: Uint8Array, index: SpanIndex, batches: readonly Batch[]): number[] {
   const code = verbatim(output, index)
   const result: number[] = []
   for (const [pass, batch] of batches.entries()) {
