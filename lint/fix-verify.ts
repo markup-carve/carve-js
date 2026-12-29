@@ -81,19 +81,20 @@ function heldBySpan(candidate: Candidate, at: number, group: SpanGroup | undefin
   return candidate.rule === 'markdown-strong-double-star' && containsSpan(text, at)
 }
 
+interface Positioned { type?: string, pos?: { startOffset: number, endOffset: number }, caption?: Positioned }
+
 function spans(bytes: Uint8Array): Span[] {
   const result: Span[] = []
   const pending: unknown[] = [parse(bytes, { positions: true })]
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     if (typeof node !== 'object' || node === null) continue
-    const record = node as Record<string, unknown>
-    const pos = record['pos'] as { startOffset: number, endOffset: number } | undefined
-    if (typeof record['type'] === 'string' && pos !== undefined) {
+    const { type, pos, caption } = node as Positioned
+    if (type !== undefined && pos !== undefined) {
       // The caption of a code block is not code.
-      const caption = record['type'] === 'code_block' ? record['caption'] as { pos?: { startOffset: number } } | undefined : undefined
-      result.push({ type: record['type'], start: pos.startOffset, end: caption?.pos?.startOffset ?? pos.endOffset })
+      const end = type === 'code_block' ? caption?.pos?.startOffset : undefined
+      result.push({ type, start: pos.startOffset, end: end ?? pos.endOffset })
     }
-    for (const value of Object.values(record)) if (Array.isArray(value)) pending.push(...(value as unknown[]))
+    for (const value of Object.values(node)) if (Array.isArray(value)) pending.push(...(value as unknown[]))
   }
   return result
 }
