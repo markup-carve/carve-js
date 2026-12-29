@@ -1,6 +1,7 @@
 // C2-W-088, C2-I-047: a star or slash directly behind a bare name cannot open, so a reported kind leaves it bare (carve#8963).
 import { describe, expect, it } from 'vitest'
-import { format } from '../src/index.ts'
+import type { Inline } from '../src/ast.ts'
+import { format, writeWithDiagnostics } from '../src/index.ts'
 
 describe('a delimiter directly behind a bare name', () => {
   it.each([
@@ -16,5 +17,26 @@ describe('a delimiter directly behind a bare name', () => {
   it('takes the backslash behind a symbol, which ends in punctuation', () => {
     const source = ':smile:\\*`\\*c*\n'
     expect(format(source)).toBe(source)
+  })
+
+  const text = (value: string): Inline => ({ type: 'text', value })
+  const mention = (target: string): Inline => ({ type: 'mention', target, kind: 'user' })
+  const write = (...children: Inline[]): [string, (string | undefined)[]] => {
+    const { source, diagnostics } = writeWithDiagnostics({
+      type: 'document', astVersion: '3.0', children: [{ type: 'paragraph', children }],
+    })
+    return [source, diagnostics.map(({ path }) => path)]
+  }
+
+  it('takes no backslash behind a mention whose attributes are lost', () => {
+    const [source, lost] = write({ ...mention('b'), attrs: { classes: ['c'] } }, text('*a *c*'))
+    expect(source).toBe('@b*a \\*c*\n')
+    expect(lost).toHaveLength(1)
+    expect(format(source)).toBe(source)
+  })
+
+  it('keeps the spelling and the report of a mention that does not form', () => {
+    expect(write(text('*a'), mention('b'), text('*} c'))).toEqual(['\\*a@b*} c\n', ['/children/0/children/1']])
+    expect(write(text('*}'), mention('é'), text('*`\u0301b'))[1]).toEqual(['/children/0/children/1'])
   })
 })
