@@ -99,7 +99,7 @@ function spans(bytes: Uint8Array): Span[] {
   return result
 }
 
-type SpanIndex = ReadonlyMap<string, SpanGroup>
+export type SpanIndex = ReadonlyMap<string, SpanGroup>
 
 function spanGroup(found: Span[]): SpanGroup {
   const group: SpanGroup = { spans: found.sort((a, b) => a.start - b.start), maxEnds: [] }
@@ -134,21 +134,24 @@ function holds(candidate: Candidate, at: number, index: SpanIndex): boolean {
   return heldBySpan(candidate, at, group, low - 1, index.get('text'))
 }
 
-/** A fix holds only where its node stands in the fixed source; the others are left for the author. */
-export function verified(bytes: Uint8Array, chosen: readonly Candidate[]): Candidate[] {
+/** The fixes that hold, and the nodes of the source with them applied. */
+export interface Verified { chosen: Candidate[], index: SpanIndex }
+
+/** A fix holds only where its node stands in the fixed source; the others are left for the author. Null where none holds. */
+export function verified(bytes: Uint8Array, chosen: readonly Candidate[]): Verified | null {
   let kept = [...chosen]
   for (let round = 0; round < 4 && kept.length > 0; round++) {
     const index = spanIndex(apply(bytes, kept))
     const map = editMap(kept)
     const holding = kept.filter((candidate) => holds(candidate, map.before(candidate.plan.at), index))
-    if (holding.length === kept.length) return kept
+    if (holding.length === kept.length) return { chosen: kept, index }
     kept = holding
   }
-  return []
+  return null
 }
 
-/** The edits of one pass, the source they apply to, and where they moved the text. */
-export interface Batch { bytes: Uint8Array, chosen: readonly Candidate[], map: EditMap }
+/** The edits of one pass, the source they apply to, where they moved the text, and the nodes of their output. */
+export interface Batch { bytes: Uint8Array, chosen: readonly Candidate[], map: EditMap, index: SpanIndex }
 
 const FENCE = /^[ \t>]*(?:`{3,}|~{3,})/u
 
@@ -212,7 +215,7 @@ function finalPlaces(offset: number, batches: readonly Batch[]): readonly [numbe
  * does.
  */
 export function displaced(output: Uint8Array, batches: readonly Batch[]): number[] {
-  const index = spanIndex(output)
+  const index = batches.at(-1)?.index ?? spanIndex(output)
   const code = verbatim(output, index)
   const result: number[] = []
   for (const [pass, batch] of batches.entries()) {

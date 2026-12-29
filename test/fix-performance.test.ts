@@ -31,4 +31,12 @@ describe('fix performance smoke', () => {
       expect((used.user + used.system) / 1_000).toBeLessThan(10_000)
     }, 60_000)
   }
+
+  it('does not start over for every part of a 32 KB document that ten passes cannot finish', () => {
+    const source = document(['+ + ```diff\n    + added\n    ```\n\n'], 32 * 1024)
+    const started = process.cpuUsage()
+    expect(fix(source, { rules: { 'djot-plus-bullet': 'on' } }).output).toBe(source)
+    const used = process.cpuUsage(started)
+    expect((used.user + used.system) / 1_000).toBeLessThan(20_000)
+  }, 60_000)
 })
