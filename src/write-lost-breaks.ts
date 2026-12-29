@@ -20,8 +20,10 @@ const isBlankText = (node: Node): boolean => node.type === 'text' && /^[ \t]*$/u
 interface LostBreaks {
   /** The number of soft breaks and blank texts in front of the content. One report stands for all of them. */
   readonly lead: number
-  /** Those behind another line break, and those at the end where the leaf ends its text there. */
+  /** Those behind another line break. */
   readonly behind: readonly number[]
+  /** Those at the end, where the leaf ends its text there. One report stands for all of them. */
+  readonly tail: readonly number[]
 }
 
 /** The lost breaks of a leaf of `nodes`, or null where it has no content. */
@@ -31,14 +33,18 @@ function lostBreaks(nodes: readonly Node[], endsText: boolean): LostBreaks | nul
   if (lead < 0) return null
   const end = nodes.reduce((last, node, at) => isContent(node) ? at : last, lead)
   const behind: number[] = []
+  const tail: number[] = []
   let isEmptyLine = false
   for (let at = lead; at < nodes.length; at++) {
     const node = nodes[at]
     if (node === undefined || isBlankText(node)) continue
-    if (node.type === 'soft_break' && (isEmptyLine || (endsText && at > end))) behind.push(at)
+    if (node.type === 'soft_break') {
+      if (endsText && at > end) tail.push(at)
+      else if (isEmptyLine) behind.push(at)
+    }
     isEmptyLine = isBreak(node)
   }
-  return { lead, behind }
+  return { lead, behind, tail }
 }
 
 /** The breaks of `nodes` in front of `lead`, where none of what stands there `isNamed`. */
@@ -108,13 +114,13 @@ export function unreportedBreaks(document: DocumentNode, diagnostics: readonly D
     if (!children.some(({ type }) => type === 'soft_break') || isEmptyLeaf(children)) continue
     // A break between two blocks of a caption can end a line of its text. An image takes the caption below it.
     const breaks = lostBreaks(children, leaf.isLast && (caption === null || captionOf(node) === undefined))
-    if (breaks === null || (breaks.lead === 0 && breaks.behind.length === 0)) continue
-    const { lead, behind } = breaks
+    if (breaks === null || (breaks.lead === 0 && breaks.behind.length + breaks.tail.length === 0)) continue
+    const { lead, behind, tail } = breaks
     const path = pathOf(leaf)
     const isNamed = (at: number): boolean => reported.has(`${path}/children/${at}`)
     // A lost caption, heading or term reads back with its sign as text, so a break behind the sign is kept.
-    const lost = node.type !== 'paragraph' || (caption !== null && isLost(caption)) ? behind
-      : [...unnamedLead(children, lead, isNamed), ...behind]
+    const isBehindSign = node.type !== 'paragraph' || (caption !== null && isLost(caption))
+    const lost = [...isBehindSign ? [] : unnamedLead(children, lead, isNamed), ...behind, ...tail.some(isNamed) ? [] : tail]
     for (const at of lost) if (!isNamed(at)) found.set(`${path}/children/${at}`, null)
   }
   return found
