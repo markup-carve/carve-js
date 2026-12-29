@@ -1,7 +1,9 @@
 // C2-W-002, C2-W-117: a loss that every spelling has ends the repair of its group, also for the texts beside it. A text
 // that does not read back there takes the escapes that it takes in its own line block, written without the lost parts.
 import { childNodes, type DocumentNode, forEachSlot, isInlineParent, type Node, type TextNode, withContent } from './ast.ts'
+import type { readsBackInItem } from './write-block-openers.ts'
 import type { writeBlocks } from './write-block-sequence.ts'
+import { belowLostMarkers, isBlankCrParagraph } from './write-check-cr-lines.ts'
 import type { coreReadback } from './write-extension-source.ts'
 import { leafAlone } from './write-lone-leaf.ts'
 import { type ChangedTexts, changedTexts, reportMovedText } from './write-moved-text.ts'
@@ -17,6 +19,7 @@ import type { WriterRun } from './write.ts'
 /** The steps of a group write, which are passed in to stay out of their import cycle. */
 export interface OwnEscapeSteps {
   readonly readCore: typeof coreReadback
+  readonly readsBackInItem: typeof readsBackInItem
   readonly refused: typeof refused
   readonly resetLines: typeof resetLines
   readonly restoreEarlyState: typeof restoreEarlyState
@@ -133,16 +136,26 @@ function brokenWrappers(w: Writer, blocks: readonly Node[]): Node[] {
 const valueOf = (node: Node): string => node.type === 'text' ? node.value : ''
 
 /**
- * Null where `next` does not give more texts than `known`, or loses a text or node that it gave. Otherwise the nodes that
- * no source gives, of which `known` only seemed to give one: its mark stood around other content.
+ * C2-W-124: the `leaves` that take their escapes. One below a lost first marker reads as a line of a paragraph, whatever its
+ * escapes, so it takes none where it reads back in its item.
  */
-function brokenBeside(w: Writer, blocks: readonly Node[], known: ChangedTexts, next: ChangedTexts): Node[] | null {
+function leavesToEscape(w: Writer, steps: OwnEscapeSteps, leaves: readonly Node[], joined: ReadonlySet<Node>): readonly Node[] {
+  return joined.size === 0 ? leaves
+    : leaves.filter((leaf) => !(joined.has(leaf) && leaf.type === 'paragraph' && steps.readsBackInItem(w, leaf)))
+}
+
+/**
+ * Null where `next` does not give more texts than `known`, or loses a text or node that it gave. Otherwise the nodes that
+ * no source gives, of which `known` only seemed to give one: its mark stood around other content. `isJoined`: whether the leaves
+ * read as lines of one paragraph, where a bracket can pair with one of another item and hide the texts between them.
+ */
+function brokenBeside(w: Writer, blocks: readonly Node[], known: ChangedTexts, next: ChangedTexts, isJoined: boolean): Node[] | null {
   // Of two equal texts either one can align, so their values count.
   const values = new Set([...known.texts].map(valueOf))
   if (next.texts.size > known.texts.size || [...next.texts].some((text) => !values.has(valueOf(text)))) return null
   // A text that changes still, as by a blank at its edge, can lose its smart punctuation at least.
   if (next.texts.size === known.texts.size && next.smart.size >= known.smart.size &&
-    next.lostSigns.size >= known.lostSigns.size) return null
+    next.lostSigns.size >= known.lostSigns.size && !isJoined) return null
   const dropped = droppedNodes(blocks, known, next)
   if (dropped === null) return null
   const broken = dropped.size === 0 ? [] : brokenWrappers(w, blocks).filter((node) => dropped.has(keyOf(node)))
@@ -218,8 +231,9 @@ export function takeOwnEscapes(w: Writer, group: LossyGroup): boolean {
   const { steps, run, blocks, first, mark } = group
   const readCore = (node: Parameters<typeof coreReadback>[0]) => steps.readCore(node, w)
   const known = changedTexts(w, blocks, first, mark.entries, readCore)
-  const leaves = known === null ? [] : changedLeaves(w, blocks, known)
   if (known === null) return false
+  const joined = belowLostMarkers(w, blocks)
+  const leaves = leavesToEscape(w, steps, changedLeaves(w, blocks, known), joined)
   if (leaves.length === 0) {
     reportLostSigns(w, blocks, known)
     return false
@@ -229,7 +243,8 @@ export function takeOwnEscapes(w: Writer, group: LossyGroup): boolean {
   // The same lines read as before, so another parse of them finds nothing.
   const isSame = w.lines.length === saved.lines.length && w.lines.every((line, at) => line === saved.lines[at])
   const next = isSame ? null : changedTexts(w, blocks, first, mark.entries, readCore)
-  const broken = next === null ? null : brokenBeside(w, blocks, known, next)
+  const isJoined = joined.size > 0 && leaves.every((leaf) => joined.has(leaf) || isBlankCrParagraph(leaf))
+  const broken = next === null ? null : brokenBeside(w, blocks, known, next, isJoined)
   if (next === null || broken === null) {
     steps.restoreGroup(w, { ...saved, losses: markLosses(w) })
     reportChanged(w, blocks, leaves, known.smart)

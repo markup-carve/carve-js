@@ -9,11 +9,14 @@ import {
 import { unitBytes } from './positions.ts'
 import { AT_PAIRED_END, withSpelledEnd, writeInline, writeInlines } from './write-inline.ts'
 import { writesFallback } from './write-pairs.ts'
-import { columnOffset, PLACE_COLUMNS } from './write-state.ts'
+import { writerEqual } from './write-plan-readback.ts'
+import { parseChunk } from './write-readback.ts'
+import { columnOffset, PLACE_COLUMNS, type Writer } from './write-state.ts'
 import { isAsciiAlphanumeric } from './unicode.ts'
 import type { Check } from './write-check-state.ts'
 import { escapeAt } from './write-compare-values.ts'
 import { BRACKETED, contentFlag, leadingTexts, joinedValue, openerOffsets, escapeLineStart } from './write-check-openers.ts'
+import { belowLostMarkers } from './write-check-cr-lines.ts'
 import { interruptsParagraph, openerShift } from './write-check-forest.ts'
 import { readsIntoCloser } from './write-inline-compare.ts'
 
@@ -512,6 +515,22 @@ function laterDivFence(starts: Starts, line: number, node: Node | undefined): bo
   return line >= starts.firstDiv && node?.type === 'text' && node.value.startsWith(DIV_FENCE)
 }
 
+/** Whether the paragraph `e` reads back where it is all that a list item holds. */
+export function readsBackInItem(w: Writer, e: ParagraphNode, flags = 0): boolean {
+  const lines = writeInlines(w, e.children, flags).replaceAll('\n', '\n  ')
+  const [list, ...behind] = parseChunk(w, `- ${lines}\n`).children
+  if (behind.length > 0 || list?.type !== 'list') return false
+  const [block, ...others] = list.children.flatMap((item) => childNodes(item))
+  const expected: ParagraphNode = { type: 'paragraph', children: e.children }
+  if (e.role !== undefined) expected.role = e.role
+  return list.children.length === 1 && others.length === 0 && block !== undefined && writerEqual(w, expected, block)
+}
+
+/** Whether the parse starts a block on `line`. */
+function startsBlock(starts: Starts, line: number): boolean {
+  return starts.columns.has(line) || starts.containers.has(line)
+}
+
 /**
  * After a block read back as another block, the blocks behind it are not compared one by one.
  * This finds the other lines of the group that opened a block, by the lines at which the parse
@@ -524,7 +543,10 @@ export function escapeOpeners(c: Check, parsed: DocumentNode, offset: number): v
     paragraphs: new Set(), columns: new Map(), containers: new Map(), firstDiv: Infinity, lineBlockLines: new Set(),
   }
   readStarts(parsed, offset, starts)
+  const joined = belowLostMarkers(c.w, c.group ?? [])
   for (const [node, place] of c.w.starts) {
+    // Its marker reads as text too, so a paragraph that reads back in its item has no opener for a backslash to hide.
+    if (joined.has(node) && !startsBlock(starts, Math.floor(place / PLACE_COLUMNS)) && readsBackInItem(c.w, node, c.flags)) continue
     escapeOpenerLines(c, node, place, starts)
   }
 }

@@ -1,10 +1,15 @@
 // C2-W-016: a line of one CR reads back as a blank line, which starts no paragraph and holds no text. So does a soft break
 // that is alone in its paragraph.
-import { childNodes, isInlineParent, type Node, type TextNode } from './ast.ts'
+import { pushAll } from './arrays.ts'
+import { captionOf, childNodes, isInlineParent, type Node, type TextNode } from './ast.ts'
 import { braceBlock } from './write-attributes.ts'
 import type { Check } from './write-check-state.ts'
+import { hasLineEndCrs, lineEndCrs } from './write-line-end-cr.ts'
+import type { Writer } from './write-state.ts'
+import { holdsUndecidedBracket, pairsAcross } from './write-undecided-brackets.ts'
 
 const CR_LINE = /^[ \t]*\r$/u
+const VALUE_CR = /\r(?:[ \n]|$)/u
 const LF = 10
 const CR = 13
 const BEFORE_CR: ReadonlySet<number> = new Set([9, LF, 32, 62])
@@ -57,6 +62,95 @@ export function afterBlankCrLines(c: Check, written: readonly Node[], read: read
 export function isBlankCrParagraph(node: Node): boolean {
   return node.type === 'paragraph' && node.attrs === undefined && node.children.length > 0 &&
     blankCrEnd(node.children) === node.children.length
+}
+
+/** The text of the paragraph `block` where it is one CR alone. */
+function loneCr(block: Node | undefined): Node | undefined {
+  if (block === undefined || !isBlankCrParagraph(block)) return undefined
+  const [text, ...behind] = childNodes(block)
+  return behind.length === 0 ? text : undefined
+}
+
+function inlinesOf(leaf: Node): Node[] {
+  const found: Node[] = []
+  const pending = [...childNodes(leaf)]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    found.push(node)
+    pushAll(pending, childNodes(node))
+  }
+  return found
+}
+
+const MARKER_OWNERS: ReadonlySet<string> = new Set(['list_item', 'footnote', 'definition_description'])
+
+/** The blocks below `roots`, their captions and the roots themselves, without the inline content. */
+function blocksOf(roots: readonly Node[]): Node[] {
+  const found: Node[] = []
+  const pending = [...roots]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    found.push(node)
+    if (!isInlineParent(node)) pushAll(pending, childNodes(node))
+    const caption = captionOf(node)
+    if (caption) pending.push(caption)
+  }
+  return found
+}
+
+const endsInCr = (node: Node | undefined): boolean => node?.type === 'text' && node.value.endsWith('\r')
+
+/**
+ * Whether a CR ends a line of `node` that is written from a field, such as code, a comment or an alt text. `lineEndCrs` finds
+ * those of texts and of line comments in a leaf.
+ */
+function endsFieldLineInCr(node: Node): boolean {
+  if (node.type === 'line') return endsInCr(node.children.at(-1))
+  if (node.type === 'text') return false
+  if (node.type === 'image' && node.alt?.includes('\r\n')) return true
+  return 'value' in node && typeof node.value === 'string' && VALUE_CR.test(node.value)
+}
+
+const itemsStayApart = new WeakMap<Writer['topBlocks'], boolean>()
+
+/**
+ * Whether the losses of the document leave its lists to their items: each CR that it loses at a line end stands alone behind the
+ * marker of its block, no brackets can pair across the leaves, and none waits for the read-back of one group among several.
+ */
+function keepsItemsApart(topBlocks: Writer['topBlocks'], isAlone: boolean): boolean {
+  let isApart = itemsStayApart.get(topBlocks)
+  if (isApart === undefined) {
+    const roots = [...topBlocks.keys()]
+    const blocks = blocksOf(roots)
+    const owners = blocks.filter((node) => MARKER_OWNERS.has(node.type))
+    const markers = new Set(owners.map((owner) => loneCr(childNodes(owner)[0])))
+    const leaves = blocks.filter(isInlineParent)
+    const losesOther = !lineEndCrs(roots, new Set()).every((node) => markers.has(node)) || blocks.some(endsFieldLineInCr) ||
+      leaves.some((leaf) => inlinesOf(leaf).some(endsFieldLineInCr))
+    isApart = !losesOther && !pairsAcross(blocks) && (isAlone || !leaves.some(holdsUndecidedBracket))
+    itemsStayApart.set(topBlocks, isApart)
+  }
+  return isApart
+}
+
+/** The first block below `node` that is no quote. */
+function firstLeaf(node: Node): Node | undefined {
+  let first = childNodes(node)[0]
+  while (first?.type === 'block_quote') first = childNodes(first)[0]
+  return first
+}
+
+const NONE: ReadonlySet<Node> = new Set()
+
+/**
+ * C2-W-016, C2-W-124: the first paragraphs of the items in each list of `group` whose first marker stands in front of a CR alone.
+ * The line ending takes the CR, and a marker without content opens no list, so the markers below read as text of its paragraph.
+ * A quote that starts an item stands for its own first paragraph. None where the document needs its groups compared as usual.
+ */
+export function belowLostMarkers(w: Pick<Writer, 'lines' | 'topBlocks'>, group: readonly Node[]): ReadonlySet<Node> {
+  if (!hasLineEndCrs(w) || !keepsItemsApart(w.topBlocks, group.length === w.topBlocks.size)) return NONE
+  const lists = blocksOf(group).filter((node) => node.type === 'list')
+    .map((list) => childNodes(list).map(firstLeaf))
+  const joined = lists.filter(([first]) => loneCr(first) !== undefined).flat()
+  return new Set(joined.filter((first) => first?.type === 'paragraph' && loneCr(first) === undefined) as Node[])
 }
 
 export function loseBlankCrLines(c: Check, node: Node): void {
