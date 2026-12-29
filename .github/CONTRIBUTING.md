@@ -19,7 +19,7 @@ and `data/ast-schema.json` and committed: `scripts/pin-spec.ts` rewrites it,
 after a version bump run `node scripts/generate-package-info.ts`, and
 `npm run build` fails while it is stale.
 
-The runtime requires Node 20 or newer. For development, use Node 22.18 or newer:
+The runtime requires Node 20.19 or newer. For development, use Node 22.18 or newer:
 the scripts and the tools in `import/` and `upgrade/` run their TypeScript
 sources directly.
 
