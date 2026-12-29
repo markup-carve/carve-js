@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Block, DocumentNode, Inline } from '../src/ast.ts'
-import { parse, writeWithDiagnostics } from '../src/index.ts'
+import { parse, parseWithLayout, writeWithDiagnostics } from '../src/index.ts'
 import { LINEARITY_LIMIT, linearityExcess } from './support/linearity.ts'
 
 type Top = DocumentNode['children'][number]
@@ -127,6 +127,29 @@ describe('C2-W-117: a lost mention or tag beside a copied citation (carve#8974)'
   ])('has no report for a kept one beside %s', (_, blocks) => {
     const document = tree(...blocks, paragraph(text('x'), mention('zoe')))
     expect(writeWithDiagnostics(document).diagnostics.map(({ path }) => path)).toEqual([`/children/${blocks.length}/children/1`])
+  })
+
+  it('is reported where the source escapes it for a letter that it shares with a definition', () => {
+    const row = cell(text('x'), cited('%%'), cited('@bob'))
+    const definition: Top = { type: 'link_reference_definition', namespace: 'link', key: 'b', href: 'b' }
+    const [source, reports] = write(tree(row, definition, paragraph(mention())), ['/children/2/children/0'])
+    expect([source, reports]).toEqual(['| x%%@bob |\n\n[b]: b\n\n\\@bob\n', ['structure-unspellable /children/2/children/0']])
+  })
+
+  it.each(['/etc', '\u{1f600}'])('is reported as a whole where %s is no name', (value) => {
+    const [, reports] = write(tree(paragraph(cited('[@k]'), text(' '), mention(value))), [at(2)])
+    expect(reports).toEqual(lost(2))
+  })
+
+  it('has no report for one in the source that a sidecar holds for a reference', () => {
+    const { tree: document, layout } = parseWithLayout('[a @bob][z]\n')
+    const [block] = document.children
+    const link = block?.type === 'paragraph' ? block.children[0] : undefined
+    if (link?.type !== 'link') throw new Error('Expected a link')
+    link.children.splice(1, 0, cited('%%'), mention('eve'))
+    const { source, diagnostics } = writeWithDiagnostics(document, { layout })
+    expect(source).toBe('[a @bob][z]\n')
+    expect(diagnostics.map(({ path }) => path)).toEqual([`${at(0)}/children/1`, `${at(0)}/children/2`])
   })
 
   it.each<[string, Inline, string]>([

@@ -600,8 +600,9 @@ function reportedAround(leaves: readonly SplitLeaf[], reported: ReadonlySet<stri
 export function withLossReports(...args: Parameters<typeof withKeptLinks>): Written {
   const [document, options, , write] = args
   const written = withSplitTextReports(document, withKeptLinks(...args))
-  const { output, read, stats } = written
-  const names = unreportedNames(document, output, (copy) => withKeptLinks(copy, options, write(copy, options), write), stats.leftOut, read)
+  const { output } = written
+  const rewrite = (copy: DocumentNode): Written => withKeptLinks(copy, options, write(copy, options), write)
+  const names = unreportedNames(document, written, rewrite, options?.layout !== undefined)
   const added = new Map([...names, ...unreportedBreaks(document, output.diagnostics)])
   return added.size === 0 ? written
     : { ...written, output: { ...output, diagnostics: withLosses(document, output.diagnostics, added) } }

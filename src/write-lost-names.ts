@@ -270,14 +270,21 @@ class Starts {
     return this.letters + lettersOf(index, this.width)
   }
 
-  /** `text` without the starts. */
-  without(text: string): string {
-    return text.replaceAll(new RegExp(`${this.letters}[a-z]{${this.width}}`, 'gu'), '')
-  }
-
-  /** The length of a start. */
-  get size(): number {
-    return this.letters.length + this.width
+  /** The letters of `source` without the starts, and the places of the name behind each start there. */
+  placesIn(source: string): { letters: string, places: ReadonlyMap<string, number[]> } {
+    const places = new Map<string, number[]>()
+    let cut = 0
+    const pattern = new RegExp(`${this.letters}[a-z]{${this.width}}`, 'gu')
+    const letters = source.replaceAll(NOT_KEPT, '').replaceAll(pattern, (start, at: number) => {
+      // The sign of the name stands in front of the start.
+      const place = at - cut - 1
+      cut += start.length
+      const known = places.get(start)
+      if (known === undefined) places.set(start, [place])
+      else known.push(place)
+      return ''
+    })
+    return { letters, places }
   }
 }
 
@@ -292,59 +299,48 @@ interface Lost {
   isChanged: boolean
 }
 
-/** A source with its reports, and what it reads as where that is known. */
+/** A source with its reports. */
 interface Output {
   output: { source: string, diagnostics: readonly Diagnostic[] }
+  /** What the source reads as. */
   read?: DocumentNode
+  stats: { leftOut?: ReadonlySet<string> }
 }
 
 /** Writes a copy of the tree. */
-type Rewrite = (document: DocumentNode) => Output
-
-/** What can depend on a name: the escapes, and what a table pads its cells and its separator row with. */
-const LOOSE = /[\\ -]+/gu
+type Rewrite = (document: DocumentNode) => { output: { source: string } }
 
 /**
- * The names of `tree` that its source lacks without a report. A copy of the tree with names that differ tells them, where
- * its source is the same but for the names. Else only a name that no name of the source equals is known to be lost.
+ * The names of `tree` that its source lacks without a report. A copy of the tree with names that differ tells where each
+ * name stands in the source, if the two sources have the same letters but for the names. A name without such a place is lost,
+ * unless the source of a sidecar can stand for it.
  */
-function lostOf(document: DocumentNode, tree: SpelledTree, back: Spelled<Name>, { source, diagnostics }: Output['output'],
-  write: Rewrite): Lost[] {
+function lostOf(document: DocumentNode, tree: SpelledTree, back: Spelled<Name>, reports: Reports, write: Rewrite,
+  hasSidecar: boolean): Lost[] {
   const known = new Set(back.names.map(({ node }) => keyOf(node)))
-  const reports = new Reports(diagnostics)
-  const starts = new Starts(source + tree.letters, tree.names.length)
+  const found = new Map(back.names.map(({ node, at }) => [at, node]))
+  const starts = new Starts(back.letters + tree.letters, tree.names.length)
   const copy = copySlotTree(document)
   tree.names.forEach(({ path }, index) => { withValue(nodeAt(copy, path), starts.of(index)) })
-  const { output, read } = write(copy)
-  if (starts.without(output.source).replaceAll(LOOSE, '') !== source.replaceAll(LOOSE, '')) {
-    return tree.names.flatMap((name) => known.has(keyOf(name.node)) || reports.covers(name) ? [] : [{ name, isChanged: false }])
-  }
-  const names = namesIn(output.source, read ?? buildSource(output.source, true).document).names
-  const found = new Map(names.map(({ node }) => [node.type + shownOf(node).slice(0, starts.size), shownOf(node).slice(starts.size)]))
+  const { output } = write(copy)
+  const { letters, places } = starts.placesIn(output.source)
+  const isSame = letters === back.letters
   const kept: TreeName[] = []
   const lost: Lost[] = []
   tree.names.forEach((name, index) => {
-    const value = found.get(name.node.type + starts.of(index))
-    const isKept = value === shownOf(name.node) && known.has(keyOf(name.node))
+    const at = isSame ? places.get(starts.of(index)) : undefined
+    const others = (at ?? []).flatMap((place) => found.get(place) ?? [])
+    const isKept = at === undefined && (hasSidecar || !isSame) ? known.has(keyOf(name.node))
+      : others.some((other) => keyOf(other) === keyOf(name.node))
     if (isKept && reports.covers(name)) kept.push(name)
-    if (!isKept && !reports.covers(name)) lost.push({ name, isChanged: value !== undefined && value !== shownOf(name.node) })
+    if (!isKept && !reports.covers(name)) lost.push({ name, isChanged: others.some((other) => other.type === name.node.type) })
   })
-  // A report at a kept name stands for a lost one: of the same node, or of an equal one that has the report in the copy.
-  const own = new Reports(output.diagnostics)
-  const left = withoutPairs(lost, kept, ({ node }) => node)
-  const nodes = new Set(lost.map(({ name }) => name.node))
-  const misplaced = kept.filter((name) => !own.covers(name) && !nodes.has(name.node))
-  return withoutPairs(left, misplaced, ({ node }) => keyOf(node), (name) => own.covers(name))
-}
-
-/** The `lost` names without one for each of the `kept` names that has the same key, where it can pair. */
-function withoutPairs<Key>(lost: readonly Lost[], kept: readonly TreeName[], keyFor: (name: TreeName) => Key,
-  canPair: (name: TreeName) => boolean = () => true): Lost[] {
-  const counts = new Map<Key, number>()
-  for (const name of kept) counts.set(keyFor(name), (counts.get(keyFor(name)) ?? 0) + 1)
-  return lost.filter(({ name }) => {
-    const count = canPair(name) ? counts.get(keyFor(name)) ?? 0 : 0
-    if (count > 0) counts.set(keyFor(name), count - 1)
+  // A node can stand in the tree more than once. A report at one of its places stands for the loss at another one.
+  const counts = new Map<Node, number>()
+  for (const { node } of kept) counts.set(node, (counts.get(node) ?? 0) + 1)
+  return lost.filter(({ name: { node } }) => {
+    const count = counts.get(node) ?? 0
+    if (count > 0) counts.set(node, count - 1)
     return count === 0
   })
 }
@@ -353,8 +349,9 @@ function withoutPairs<Key>(lost: readonly Lost[], kept: readonly TreeName[], key
  * The mentions and tags of `document` that `source`, which reads as `read`, lacks without a report, by their paths: with the
  * field that changed, or null for the whole node. Without a report the source gives all of the tree.
  */
-export function unreportedNames(document: DocumentNode, { source, diagnostics }: Output['output'],
-  write: Rewrite, leftOut: ReadonlySet<string> = new Set(), read?: DocumentNode): ReadonlyMap<string, string | null> {
+export function unreportedNames(document: DocumentNode, { output, read, stats: { leftOut = new Set() } }: Output, write: Rewrite,
+  hasSidecar: boolean): ReadonlyMap<string, string | null> {
+  const { source, diagnostics } = output
   if (diagnostics.length === 0) return new Map()
   const fallbacks = diagnostics.flatMap((entry) => entry.path !== undefined && holdsFallback(entry) ? [entry.path] : [])
   // Of the reported nodes only a comment is left out with no text in its place.
@@ -363,7 +360,8 @@ export function unreportedNames(document: DocumentNode, { source, diagnostics }:
   const tree = spelledBy(document, new Set([...leftOut, ...fallbacks]), lost)
   if (tree.names.length === 0) return new Map()
   const back = namesIn(source, read ?? buildSource(source, true).document)
-  if (holdsAll(tree, back) || !canLack(tree, back, new Reports(diagnostics))) return new Map()
-  return new Map(lostOf(document, tree, back, { source, diagnostics }, write).map(({ name, isChanged }) =>
+  const reports = new Reports(diagnostics)
+  if (holdsAll(tree, back) || !canLack(tree, back, reports)) return new Map()
+  return new Map(lostOf(document, tree, back, reports, write, hasSidecar).map(({ name, isChanged }) =>
     [name.path, isChanged ? name.node.type === 'tag' ? 'name' : 'target' : null]))
 }
