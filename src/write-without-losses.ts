@@ -4,7 +4,6 @@ import { childNodes, type DocumentNode, isInlineParent, type Node } from './ast.
 import type { Diagnostic } from './diagnostics.ts'
 import type { EarlyState } from './write-plan-group.ts'
 import type { groupEqual, readsBack } from './write-plan-readback.ts'
-import { holdsNames, reportBehindNames } from './write-lost-names.ts'
 import { LostNodes } from './write-lost-nodes.ts'
 import { countNodes, type OwnEscapeSteps, takeOwnEscapes, writtenNodes } from './write-own-escapes.ts'
 import { readbackParse } from './write-readback.ts'
@@ -278,20 +277,6 @@ interface Written {
 
 /** Writes the group of blocks from `from` and returns its end. */
 export function writeGroupBesideLosses(w: Writer, group: GroupWrite): number {
-  const { steps, run, document, from, first } = group
-  const { entries } = w.losses
-  const before = entries.length
-  const end = writeGroupWithoutLosses(w, group)
-  if (entries.length === before || !run.check || run.path !== 'plan' || steps.refused(w)) return end
-  const blocks = document.children.slice(from, end)
-  if (!holdsNames(blocks) || !hasRoom(w, steps, 0)) return end
-  const { chars } = w.work
-  reportBehindNames(w, blocks, parsedLines(w, first && !w.blankFirst).children)
-  w.work.spent += w.work.chars - chars
-  return end
-}
-
-function writeGroupWithoutLosses(w: Writer, group: GroupWrite): number {
   const { steps, run, document, from, first } = group
   const mark = markLosses(w)
   const { end, isRead, parts } = writeSettled(w, { ...group, writes: MAX_WRITES, taken: new LostNodes() })

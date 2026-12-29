@@ -72,6 +72,7 @@ it.each([
   ['two strings that are no name', `<p>${NO_NAME}<code>m</code>/x ${NO_NAME}/*</p>`, '@9`m`\\/x @9\\/*\n', [0, 3]],
   ['a star behind a string that is no name', `<p>*x ${NO_NAME}*<mark>m</mark></p>`, '\\*x @9\\*{=m=}\n', [1]],
   ['names behind text and behind each other', `<p>x${MENTION} ${MENTION}${TAG}</p>`, 'x@u @u#u\n', [1, 4]],
+  ['the lost one of two equal names', `<p>${MENTION} ${NO_NAME} x${MENTION}</p>`, '@u @9 x@u\n', [2, 4]],
 ])('reports every name that cannot be spelled: %s', (_name, html, expected, places) => {
   const imported = importDocument(html, { from: 'html' })
   expect(imported.source).toBe(expected)
