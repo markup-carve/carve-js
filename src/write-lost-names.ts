@@ -206,11 +206,11 @@ function countsIn(root: DocumentNode, partsOf: (node: Node) => readonly string[]
   return { counts, signed }
 }
 
-/** Whether one of the signs `signed` can start a name of `counts`. The text behind a part can go on with the name. */
+/** Whether one of the signs `signed` can start a name that `counts` still holds. The text behind a part can go on with the name. */
 function canGive({ counts, signed }: Counted): boolean {
   if (signed.size === 0) return false
   const lengths = Array.from({ length: START }, (_, at) => at + 1)
-  const starts = new Set([...counts.keys()].map((name) => name.slice(0, START)))
+  const starts = new Set([...counts].flatMap(([name, count]) => count > 0 ? [name.slice(0, START)] : []))
   const open = new Set([...starts].flatMap((start) => lengths.map((length) => start.slice(0, length))))
   return [...signed].some((sign) =>
     (sign.length < START && open.has(sign)) || lengths.some((length) => starts.has(sign.slice(0, length))))
@@ -222,13 +222,15 @@ function canGive({ counts, signed }: Counted): boolean {
  */
 function countsAgree(document: DocumentNode, read: DocumentNode, diagnostics: readonly Diagnostic[]): boolean {
   const tree = countsIn(document, signedParts)
-  if (canGive(tree)) return false
   for (const path of new Set(diagnostics.map(({ path = '' }) => path.replace(/\/(?:target|name)$/u, '')))) {
     const node = nodeAt(document, path)
     if (node === null || !isName(node)) continue
     const key = signOf(node) + shownOf(node)
     tree.counts.set(key, (tree.counts.get(key) ?? 0) - 1)
+    // With the text behind it, a reported name can read as another one of the tree.
+    tree.signed.add(key.slice(0, START))
   }
+  if (canGive(tree)) return false
   const { counts } = countsIn(read, () => [])
   return [...tree.counts].every(([key, count]) => count === (counts.get(key) ?? 0))
 }
