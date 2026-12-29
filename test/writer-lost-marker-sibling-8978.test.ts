@@ -28,4 +28,14 @@ describe('an item below a first marker that loses its only CR', () => {
   ])('keeps the backslash that the item needs on its own: %s', (_, input, source) => {
     expect(fmt(input)).toEqual([source, lost(0)])
   })
+
+  // Values are those of carve-php: a CR that is lost elsewhere has the lines of the list compared as usual.
+  it.each<[string, string, string, string[]]>([
+    ['a paragraph above', 'q\r\r\n\n- \r\r\n- \\{#i}\n', 'q\r\n\n- \r\n- \\{#i\\}\n',
+      ['field-unspellable /children/0/children/0/value', 'structure-unspellable /children/1/children/0/children/0/children/0']],
+    ['a code block below', '- \r\r\n- \\{#i}\n\n```\na\r\r\n```\n', '- \r\n- \\{#i\\}\n\n```\na\r\n```\n',
+      [...lost(0), 'field-unspellable /children/1/value']],
+  ])('escapes as usual where the document loses another CR in %s', (_, input, source, losses) => {
+    expect(fmt(input)).toEqual([source, losses])
+  })
 })

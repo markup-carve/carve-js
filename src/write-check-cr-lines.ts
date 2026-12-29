@@ -8,6 +8,7 @@ import { hasLineEndCrs, lineEndCrs } from './write-line-end-cr.ts'
 import type { Writer } from './write-state.ts'
 
 const CR_LINE = /^[ \t]*\r$/u
+const VALUE_CR = /\r(?:\n|$)/u
 const LF = 10
 const CR = 13
 const BEFORE_CR: ReadonlySet<number> = new Set([9, LF, 32, 62])
@@ -69,15 +70,36 @@ function loneCr(block: Node | undefined): Node | undefined {
   return behind.length === 0 ? text : undefined
 }
 
-/** Adds the lone CRs behind the markers of `list` to `markers`, and the other first paragraphs below a first one to `joined`. */
-function noteItems(list: Node, markers: Set<Node>, joined: Set<Node>): void {
-  const firsts = childNodes(list).map((item) => childNodes(item)[0])
-  const isJoined = loneCr(firsts[0]) !== undefined
-  for (const first of firsts) {
-    const text = loneCr(first)
-    if (text !== undefined) markers.add(text)
-    else if (isJoined && first?.type === 'paragraph') joined.add(first)
+const MARKER_OWNERS: ReadonlySet<string> = new Set(['list_item', 'footnote', 'definition_description'])
+
+/** The blocks below `roots` and the roots themselves, without the inline content. */
+function blocksOf(roots: readonly Node[]): Node[] {
+  const found: Node[] = []
+  const pending = [...roots]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    found.push(node)
+    if (!isInlineParent(node)) pushAll(pending, childNodes(node))
   }
+  return found
+}
+
+/** Whether a line of the block `node` that is written as its value, such as code or a comment, ends in a CR. */
+const endsValueLineInCr = (node: Node): boolean => 'value' in node && typeof node.value === 'string' && VALUE_CR.test(node.value)
+
+const markersOnly = new WeakMap<Writer['topBlocks'], boolean>()
+
+/** Whether each CR that the document loses at a line end stands alone behind the marker of its block. */
+function losesMarkersOnly({ topBlocks }: Pick<Writer, 'topBlocks'>): boolean {
+  let isOnly = markersOnly.get(topBlocks)
+  if (isOnly === undefined) {
+    const roots = [...topBlocks.keys()]
+    const blocks = blocksOf(roots)
+    const owners = blocks.filter((node) => MARKER_OWNERS.has(node.type))
+    const markers = new Set(owners.map((owner) => loneCr(childNodes(owner)[0])))
+    isOnly = !blocks.some(endsValueLineInCr) && lineEndCrs(roots, new Set()).every((node) => markers.has(node))
+    markersOnly.set(topBlocks, isOnly)
+  }
+  return isOnly
 }
 
 const NONE: ReadonlySet<Node> = new Set()
@@ -85,19 +107,14 @@ const NONE: ReadonlySet<Node> = new Set()
 /**
  * C2-W-016, C2-W-124: the first paragraphs of the items in each list of `group` whose first marker stands in front of a CR alone.
  * The line ending takes the CR, and a marker without content opens no list, so the markers below read as text of its paragraph.
- * None where the group loses a CR elsewhere: the lines of that text are compared as usual.
+ * None where the document loses a CR elsewhere: the lines of that text are compared as usual.
  */
-export function belowLostMarkers(w: Pick<Writer, 'lines'>, group: readonly Node[]): ReadonlySet<Node> {
-  if (!hasLineEndCrs(w)) return NONE
-  const found = new Set<Node>()
-  const markers = new Set<Node>()
-  const pending = [...group]
-  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
-    if (isInlineParent(node)) continue
-    if (node.type === 'list') noteItems(node, markers, found)
-    pushAll(pending, childNodes(node))
-  }
-  return found.size > 0 && lineEndCrs(group, new Set()).every((text) => markers.has(text)) ? found : NONE
+export function belowLostMarkers(w: Pick<Writer, 'lines' | 'topBlocks'>, group: readonly Node[]): ReadonlySet<Node> {
+  if (!hasLineEndCrs(w) || !losesMarkersOnly(w)) return NONE
+  const lists = blocksOf(group).filter((node) => node.type === 'list')
+    .map((list) => childNodes(list).map((item) => childNodes(item)[0]))
+  const joined = lists.filter(([first]) => loneCr(first) !== undefined).flat()
+  return new Set(joined.filter((first) => first?.type === 'paragraph' && loneCr(first) === undefined) as Node[])
 }
 
 export function loseBlankCrLines(c: Check, node: Node): void {
