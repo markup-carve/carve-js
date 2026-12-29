@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Block, DocumentNode, Inline } from '../src/ast.ts'
 import { parse, parseWithLayout, writeWithDiagnostics } from '../src/index.ts'
+import { writeTreeWithStats } from '../src/write.ts'
 import { LINEARITY_LIMIT, linearityExcess } from './support/linearity.ts'
 
 type Top = DocumentNode['children'][number]
@@ -150,6 +151,29 @@ describe('C2-W-117: a lost mention or tag beside a copied citation (carve#8974)'
     const { source, diagnostics } = writeWithDiagnostics(document, { layout })
     expect(source).toBe('[a @bob][z]\n')
     expect(diagnostics.map(({ path }) => path)).toEqual([`${at(0)}/children/1`, `${at(0)}/children/2`])
+  })
+
+  it('is reported with a sidecar that holds no source for it', () => {
+    const { tree: document, layout } = parseWithLayout('::: note "@bob"\n@bob\n:::\n')
+    const [block] = document.children
+    if (block?.type !== 'admonition') throw new Error('Expected an admonition')
+    block.title?.push(br, text('q'))
+    const plain = writeWithDiagnostics(document)
+    const { source, diagnostics } = writeWithDiagnostics(document, { layout })
+    expect([source, diagnostics]).toEqual([plain.source, plain.diagnostics])
+    expect(diagnostics.map(({ path }) => path)).toEqual(['/children/0/title', '/children/0/title/0'])
+  })
+
+  it('is reported behind a copied citation that a continuation row moves', () => {
+    const document = tree(row([text('a'), br, text('abcdefgh')], [cited('[@bob]')]), paragraph(cited('[@k]'), text(' x'), mention()))
+    expect(write(document, ['/children/1/children/2'])).toEqual(['| a\\ | [@bob] |\n+ abcdefgh | |\n\n[@k] x@bob\n',
+      ['structure-unspellable /children/1/children/2']])
+  })
+
+  it('counts the work of the second write', () => {
+    const repaired = (before: string): number =>
+      writeTreeWithStats(tree(paragraph(cited('[@bob]'), text(before), mention())), undefined).stats.repaired
+    expect(repaired(' x')).toBe(2 * repaired(' '))
   })
 
   it.each<[string, Inline, string]>([

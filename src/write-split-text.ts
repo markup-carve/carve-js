@@ -14,6 +14,7 @@ import { type NodeRange, NodeRanges } from './write-copied-ranges.ts'
 import { formKindOf, leftOutOf } from './write-live-copied.ts'
 import { attributeKeys, holdsCommentOpener, INLINE_TYPES } from './write-live-constructs.ts'
 import { holdsNothing, omittedPair, writesFallback } from './write-pairs.ts'
+import { combineStats } from './write-code-line-feed.ts'
 import { hasInlineSource } from './write-source-places.ts'
 import { isUnmarked } from './write-split-lines.ts'
 import { withKeptLinks } from './write-lost-links.ts'
@@ -647,11 +648,17 @@ export function withLossReports(...args: Parameters<typeof withKeptLinks>): Writ
   const [document, options, , write] = args
   const written = withSplitTextReports(document, withKeptLinks(...args))
   const { output } = written
-  const rewrite = (copy: DocumentNode): Written => withKeptLinks(copy, options, write(copy, options), write)
-  const names = unreportedNames(document, written, rewrite, options?.layout !== undefined)
+  let { stats } = written
+  const rewrite = (copy: DocumentNode): Written => {
+    const other = withKeptLinks(copy, options, write(copy, options), write)
+    stats = combineStats([other.stats, stats])
+    return other
+  }
+  const authored = new Set(options?.layout?.nodes.flatMap(({ path, rawRef }) => rawRef === undefined ? [] : [path]))
+  const names = unreportedNames(document, written, rewrite, authored)
   const added = new Map([...names, ...unreportedLineEnds(document, output.diagnostics)])
-  return added.size === 0 ? written
-    : { ...written, output: { ...output, diagnostics: withLosses(document, output.diagnostics, added) } }
+  return added.size === 0 ? { ...written, stats }
+    : { ...written, stats, output: { ...output, diagnostics: withLosses(document, output.diagnostics, added) } }
 }
 
 function withSplitTextReports(document: DocumentNode, written: Written): Written {
