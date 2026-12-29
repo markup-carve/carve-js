@@ -18,7 +18,7 @@ import { BRACKETED, type Check, CLOSING_MARKS, contentClosers, escapeAt, isEscap
 
 /** One leaf of the inline content of a block: a text node, a break, or the markup of another inline node. */
 type Leaf = { text: TextNode, lineStart: boolean }
-  | { text: null, kind: 'break' | 'markup' | 'space', dash?: boolean, mark?: string, backslash?: boolean }
+  | { text: null, kind: 'break' | 'markup' | 'space', dash?: boolean, mark?: string, backslash?: boolean, last?: number }
 
 interface KindBlock {
   leaves: Leaf[]
@@ -107,9 +107,26 @@ function flattenMarkup(node: Node, out: Leaf[], bareBreaks: boolean): void {
   out.push({ text: null, kind: 'markup', dash })
   if (node.type === 'ruby') flattenPairs(node, out, bareBreaks)
   else flatten(childNodes(node), out, bareBreaks)
+  const name = writtenName(node)
+  if (name !== '') {
+    out.push({ text: null, kind: 'markup', last: lastCodePoint(name) })
+    return
+  }
   // The closer of a paired node starts with its mark in either form, so a text brace before it reads as `{` and that mark.
   const mark = BRACKETED.has(node.type) ? undefined : CLOSING_MARKS.get(node.type)
   out.push(mark === undefined ? { text: null, kind: 'markup', dash } : { text: null, kind: 'markup', dash, mark })
+}
+
+/** C2-I-047: the bare name that ends the source of `node`, whose last character stands before what follows, or ''. */
+function writtenName(node: Node): string {
+  if (node.type !== 'mention' && node.type !== 'tag' && node.type !== 'abbreviation') return ''
+  if (node.attrs !== undefined || node.lang !== undefined || node.dir !== undefined) return ''
+  if (node.type === 'mention') return node.target
+  return node.type === 'tag' ? node.name : node.key
+}
+
+function lastCodePoint(value: string): number {
+  return value.codePointAt(value.length - 1 - (isLow(value, value.length - 1) ? 1 : 0))!
 }
 
 /** The parentheses around an annotation are written, so no run crosses them (C2-A-175). */
@@ -277,15 +294,21 @@ function isLow(value: string, at: number): boolean {
   return code >= 0xdc00 && code <= 0xdfff && at > 0
 }
 
-/** The character next to a leaf, where a text leaf stands there; -1 at a line edge, 0 beside other markup. */
+/** The character next to a leaf, where a text leaf or a name before it stands there; -1 at a line edge, `!` beside other markup. */
 function edge(block: KindBlock, index: number, step: number): number {
   const next = block.leaves[index + step]
-  if (next !== undefined && next.text === null && next.backslash === true && step > 0) return ESCAPE_CODE
-  if (next !== undefined && next.text === null && next.kind === 'space') return 0x20
-  if (next === undefined || next.text === null) return next !== undefined && next.kind === 'markup' ? 0x21 : -1
+  if (next === undefined) return -1
+  if (next.text === null) return markupEdge(next, step)
   const value = next.text.value
   if (value === '') return 0x21
-  return step < 0 ? value.codePointAt(value.length - 1 - (isLow(value, value.length - 1) ? 1 : 0))! : value.codePointAt(0)!
+  return step < 0 ? lastCodePoint(value) : value.codePointAt(0)!
+}
+
+function markupEdge(leaf: Leaf & { text: null }, step: number): number {
+  if (leaf.backslash === true && step > 0) return ESCAPE_CODE
+  if (leaf.kind === 'space') return 0x20
+  if (leaf.kind === 'break') return -1
+  return step < 0 ? leaf.last ?? 0x21 : 0x21
 }
 
 /**
