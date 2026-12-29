@@ -194,7 +194,8 @@ function countsIn(root: DocumentNode, partsOf: (node: Node) => readonly string[]
   const signed = new Set<string>()
   const visit = (node: Node): void => {
     for (const part of partsOf(node)) {
-      if (part.includes('@') || part.includes('#')) for (const { index } of part.matchAll(SIGN)) signed.add(part.slice(index, index + START))
+      if (!part.includes('@') && !part.includes('#')) continue
+      for (const { index } of part.matchAll(SIGN)) signed.add(part.slice(index, index + START))
     }
     if (isName(node)) {
       const key = signOf(node) + shownOf(node)
