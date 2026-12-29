@@ -12,7 +12,7 @@ export class RuleLimit {
   readonly #unfinished = new Map<string, number>()
   #rounds = 0
 
-  /** The rules to withhold as a whole. `last` holds the edits of the last allowed pass, or is undefined where the attempt ended before it. */
+  /** The rules to withhold as a whole. `last` holds the edits of the last allowed pass, if the attempt got that far. */
   exhausted(last: readonly Candidate[] | undefined, incomplete: ReadonlySet<string>): string[] {
     if (++this.#rounds >= INCOMPLETE_ROUNDS) return [...incomplete]
     // Another rule can be incomplete only because this one is, so it does not count.

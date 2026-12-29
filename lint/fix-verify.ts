@@ -229,7 +229,8 @@ export function displaced(output: Uint8Array, index: SpanIndex, batches: readonl
       const own = BLOCKS.has(plan.node) ? code.block : code.inline
       // A heading id also edits the references elsewhere, and a pair its closer.
       const editLives = ({ start }: Edit): boolean => {
-        const literal = start === plan.at || plan.node === 'code_block' ? own : code.inline
+        if (start === plan.at) return true // The check of `places` covers it.
+        const literal = plan.node === 'code_block' ? own : code.inline
         return finalPlaces(batch.map.before(start), later)?.some((at) => live(at, literal)) ?? true
       }
       if ((places?.some((at) => stands(candidate, at, index) && live(at, own)) ?? true) && plan.edits.every(editLives)) continue
