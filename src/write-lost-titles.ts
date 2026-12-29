@@ -24,7 +24,7 @@ function isTitled(node: Node | null): node is Titled {
 }
 
 /** The paths of the titles that a write of `document` with these `diagnostics` left out. */
-function lostTitles(document: DocumentNode, diagnostics: readonly Diagnostic[]): Set<string> {
+export function lostTitles(document: DocumentNode, diagnostics: readonly Diagnostic[]): Set<string> {
   return new Set(diagnostics.flatMap(({ code, path }) =>
     code === 'field-unspellable' && path?.endsWith(TITLE) === true && isTitled(nodeAt(document, path.slice(0, -TITLE.length)))
       ? [path] : []))

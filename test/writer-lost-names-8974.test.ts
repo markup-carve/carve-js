@@ -110,6 +110,39 @@ describe('C2-W-117: a lost mention or tag beside a copied citation (carve#8974)'
     expect(reports.filter((report) => !report.endsWith('/attrs'))).toEqual([])
   })
 
+  const br: Inline = { type: 'hard_break' }
+  const row = (...cells: Inline[][]): Block => ({ type: 'table', columns: cells.map(() => ({ type: 'table_column' })), children: [{ type: 'table_body',
+    children: [{ type: 'table_row', children: cells.map((children) => ({ type: 'table_cell', header: false, children: [{ type: 'cell_paragraph', children }] })) }] }] })
+  const note = (title: Inline[], ...children: Block[]): Block => ({ type: 'admonition', kind: 'note', title, children })
+
+  // The last paragraph of each holds the one lost name.
+  it.each<[string, Top[]]>([
+    ['a continuation row', [row([text('a'), br, mention('amy')], [mention('ben')])]],
+    ['a critic comment', [paragraph({ type: 'critic_comment', value: 'fix' }, text(' '), tag('todo'))]],
+    ['a raw block', [{ type: 'raw_block', format: 'html', value: '<p>@amy</p>\n' }, paragraph(mention('amy'))]],
+    ['an include', [{ type: 'include', path: '@amy.crv' }, paragraph(mention('amy'))]],
+  ])('has no report for a kept one beside %s', (_, blocks) => {
+    const document = tree(...blocks, paragraph(text('x'), mention('zoe')))
+    expect(writeWithDiagnostics(document).diagnostics.map(({ path }) => path)).toEqual([`/children/${blocks.length}/children/1`])
+  })
+
+  it('has no report for one in a caption below a comment that the group cannot hold', () => {
+    const group: Block = { type: 'figure_group', children: [{ type: 'comment', form: 'block', value: '@amy' }],
+      caption: { type: 'caption', children: [paragraph(mention('amy'))] } }
+    expect(writeWithDiagnostics(tree(group)).diagnostics.map(({ path }) => path)).toEqual(['/children/0/children/0', '/children/0/caption'])
+  })
+
+  it.each([['equal', 'amy'], ['similar', 'ann'], ['other', 'eve']])('is reported in a title that is left out, with an %s one below it', (_, other) => {
+    const [source, reports] = write(tree(note([mention('amy'), br, text('q')], paragraph(mention(other)))), ['/children/0/title/0', '/children/0/children/0/children/0'])
+    expect(source).toBe(`::: note\n@${other}\n:::\n`)
+    expect(reports).toEqual(['structure-unspellable /children/0/title/0'])
+  })
+
+  it('has no report below a title that is left out and holds it as text', () => {
+    const { diagnostics } = writeWithDiagnostics(tree(note([text(' @amy '), br, text('q')], paragraph(mention('amy'), text(' hi')))))
+    expect(diagnostics.map(({ path }) => path)).toEqual(['/children/0/title'])
+  })
+
   it('costs linear time', () => {
     const build = (size: number): DocumentNode =>
       tree(...Array.from({ length: size }, () => paragraph(cited('[@bob]'), text(' x'), mention(), text(' '), mention())))
