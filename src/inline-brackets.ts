@@ -128,7 +128,7 @@ function demotedInNote(state: InlineState, pos: number): boolean {
   if (state.notesOpen === 0) return false
   if (state.closedNotes === null) {
     state.caretInNote = true
-    if (!isPlainReference(state.text, pos)) state.images.caretInNote(pos)
+    if (pos < state.images.caretFrom && !isPlainReference(state.text, pos)) state.images.caretInNote(pos)
     return false
   }
   return state.noteRecord.on

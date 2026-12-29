@@ -29,8 +29,8 @@ it('C2-I-127: src/unicode-tables.ts is what scripts/generate-unicode-tables.ts w
   expect(read('src/unicode-tables.ts')).toBe(generateUnicodeTables(read('data/unicode-categories.json')))
 })
 
-it('C2-W-106 lint/catalog.ts is generated from the specification table', () => {
-  expect(read('lint/catalog.ts')).toBe(generateCatalog(read('data/lint-rules.json')))
+it('C2-W-106 lint/catalog.ts is generated from the specification table and its rows newer than the pin', () => {
+  expect(read('lint/catalog.ts')).toBe(generateCatalog(read('data/lint-rules.json'), read('data/lint-rules-ahead.json')))
 })
 
 it('lint/data-tables.ts is generated from data/lint-model.json and data/lint-model-ahead.json', () => {
