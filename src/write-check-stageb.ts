@@ -1,13 +1,13 @@
 // Ordered Stage B repairs for missing writer nodes.
 import { pushAll, pushReversed } from './arrays.ts'
 import {
-  ATTRIBUTE_START, ATTR_EQUALS, BRACKET_CLOSE, BRACKET_OPEN, CLOSE_BRACE, DASH_MARK, DASH_START, NAME_TAIL,
+  ATTRIBUTE_START, ATTR_EQUALS, BRACKET_CLOSE, BRACKET_OPEN, CLOSE_BRACE, DASH_MARK, DASH_START, MARK, NAME_TAIL,
   NOT_EQUAL, ONLY_HYPHENS, OPEN_BRACE,
 } from './write-tables.ts'
 import { childNodes, isBreak, type Node, type TextNode } from './ast.ts'
 import { writerEqual } from './write-plan-readback.ts'
 import { plainNameEnd } from './inline-atoms.ts'
-import { writeInlines } from './write-inline.ts'
+import { IN_EMPHASIS, IN_STRONG, writeInlines } from './write-inline.ts'
 import { isAttributeLine } from './lines.ts'
 import { createCheck, type Check } from './write-check-state.ts'
 import { addProbeEscape, isolatedProbeWriter } from './write-probes.ts'
@@ -249,6 +249,7 @@ const TABLE_REPAIR_PLACEMENTS: Record<RepairRowName, RepairPlacement> = {
     if (node === undefined) return false
     const end = joinedRunEnd(c, es, i)
     if (end !== null) return escapeAfter(c, es, end)
+    if (loneMarkBehindName(c, es, i)) return false
     return LENGTHENABLE_NODES.has(node.type) ? escapeAfter(c, es, i) : escapeNameCloser(c, node)
   },
   smart_quote_before_sigil: (c, es, i) => {
@@ -263,6 +264,18 @@ const TABLE_REPAIR_PLACEMENTS: Record<RepairRowName, RepairPlacement> = {
     return escapeTextNote(c, es, i) || node !== undefined && escapeNoteCaret(c, node)
   },
   attribute_key_in_braced_node: (c, es, i) => escapeAttributeKey(c, es, i),
+}
+
+/**
+ * C2-W-125, case six: whether the text behind the mention or tag `es[i]` starts with a `*` or `/`, which makes no name
+ * longer and opens nothing behind it (C2-I-047). Inside a pair of that mark it could close the pair and keeps its backslash.
+ */
+function loneMarkBehindName(c: Check, es: readonly Node[], i: number): boolean {
+  const type = es[i]?.type
+  if (type !== 'mention' && type !== 'tag') return false
+  const mark = textAt(es, i + 1)?.value[0]
+  if (mark === MARK.emphasis) return (c.flags & IN_EMPHASIS) === 0
+  return mark === MARK.strong && (c.flags & IN_STRONG) === 0
 }
 
 /** C2-W-125, case six. A name can absorb the closer, hiding the whole span from comparison. */

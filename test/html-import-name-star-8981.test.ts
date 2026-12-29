@@ -64,3 +64,15 @@ it.each([
 ])('keeps the bare mark behind a name in %j', (source) => {
   expect(formatWithDiagnostics(source).source).toBe(source)
 })
+
+// C2-W-125, case six: a mark makes no name longer, so it takes no backslash behind a name that cannot be spelled either.
+it.each([
+  ['a lone star', `<p>x${MENTION}*</p>`, 'x@u*\n'],
+  ['a pair of text stars', `<p>*x${MENTION}*<a href="u">l</a></p>`, '\\*x@u*[l](u)\n'],
+  // The slash would close the emphasis around it.
+  ['a slash in an emphasis', `<p><em>${MENTION}${TAG}/${TAG}</em></p>`, '/@u#u\\/#u/\n'],
+])('spells the mark behind an unspellable name: %s', (_name, html, expected) => {
+  const imported = importDocument(html, { from: 'html' })
+  expect(imported.source).toBe(expected)
+  expect(new Set(imported.diagnostics.map(({ code }) => code))).toEqual(new Set(['structure-unspellable']))
+})
