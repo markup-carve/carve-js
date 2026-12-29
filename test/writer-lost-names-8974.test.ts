@@ -120,10 +120,21 @@ describe('C2-W-117: a lost mention or tag beside a copied citation (carve#8974)'
     ['a continuation row', [row([text('a'), br, mention('amy')], [mention('ben')])]],
     ['a critic comment', [paragraph({ type: 'critic_comment', value: 'fix' }, text(' '), tag('todo'))]],
     ['a raw block', [{ type: 'raw_block', format: 'html', value: '<p>@amy</p>\n' }, paragraph(mention('amy'))]],
+    ['a continuation row and a sign behind it', [row([text('Lead'), br, mention('amy')], [text('writes docs')]), paragraph(text('@ home'))]],
+    ['the word of its container', [{ type: 'admonition', kind: 'note', children: [paragraph(mention('note'), text(' '), mention('note1'))] }]],
+    ['the key of its footnote', [{ type: 'footnote', key: 'bob', namespace: 'footnote', children: [paragraph(mention(), text(' '), mention('b'))] }]],
     ['an include', [{ type: 'include', path: '@amy.crv' }, paragraph(mention('amy'))]],
   ])('has no report for a kept one beside %s', (_, blocks) => {
     const document = tree(...blocks, paragraph(text('x'), mention('zoe')))
     expect(writeWithDiagnostics(document).diagnostics.map(({ path }) => path)).toEqual([`/children/${blocks.length}/children/1`])
+  })
+
+  it.each<[string, Inline, string]>([
+    ['code', { type: 'code', value: 'a @bob' }, '`a @bob`'],
+    ['math', { type: 'math', display: false, value: ' @bob ' }, '$` @bob `'],
+  ])('is reported in front of %s that a copied source opens, with an equal name in it', (_, node, end) => {
+    const [source, reports] = write(tree(paragraph(cited('`'), text('x'), mention(), text(' runs '), node)), [at(2)])
+    expect([source, reports]).toEqual([`\`x@bob runs ${end}\n`, [`structure-unspellable ${at(2)}`]])
   })
 
   it('has no report for one in a caption below a comment that the group cannot hold', () => {
