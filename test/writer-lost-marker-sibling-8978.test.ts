@@ -80,6 +80,8 @@ describe('an item below a first marker that loses its only CR', () => {
       '- \r\n- } x\\`\n- *z*\n- {t=`}\n  > q\n'],
     ['a title', '- \r\r\n- } x`\n- *z*\n- ::: x "t`"\n  d\n  :::\n',
       '- \r\n- } x\\`\n- *z*\n- ::: x "t`"\n  d\n  :::\n'],
+    ['a code span in a title', '- \r\r\n- } x`\n- *z*\n- ::: x "`c` d"\n  d\n  :::\n',
+      '- \r\n- } x\\`\n- *z*\n- ::: x "`c` d"\n  d\n  :::\n'],
     ['a comment block', '- \r\r\n- } x`\n- *z*\n- %%%\n  b`\n  %%%\n',
       '- \r\n- } x\\`\n- *z*\n- %%%\n  b`\n  %%%\n'],
   ])('keeps the item between a text backtick and one of %s', (_, input, source) => {

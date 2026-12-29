@@ -86,16 +86,17 @@ function unpaired(text: string): [openers: number, closers: number] {
 }
 
 const textHoldsTick = (node: Node): boolean => holds(node, '`')
-const FENCED: ReadonlySet<string> = new Set(['code_block', 'raw_block'])
-const holdsCode = (node: Node): boolean => CODE_LIKE.has(node.type) || childNodes(node).some(holdsCode)
+// The nodes that are written with code marks or a fence, which their fields do not hold.
+const CODE_TYPES = [...CODE_LIKE, 'code_block', 'raw_block', 'block_extension', 'inline_extension']
+const WRITTEN_TICK = new RegExp(`\\x60|"type":"(?:${CODE_TYPES.join('|')})"`, 'u')
 
 /**
- * Whether `block` itself can write a backtick, also from a field such as a link destination, a title or an attribute. The blocks
- * below it and its caption stand for themselves.
+ * Whether `block` itself can write a backtick, also from a node in its title or from a field such as a link destination or an
+ * attribute. The blocks below it and its caption stand for themselves.
  */
 function writesTick(block: Node): boolean {
-  if (isInlineParent(block)) return holdsCode(block) || JSON.stringify(block).includes('`')
-  return FENCED.has(block.type) || JSON.stringify({ ...block, children: undefined, caption: undefined }).includes('`')
+  const own = isInlineParent(block) ? block : { ...block, children: undefined, caption: undefined }
+  return WRITTEN_TICK.test(JSON.stringify(own))
 }
 
 /** Whether a backtick in the text of one of the `leaves` can pair with one of another block, so that a code span opens across them. */
