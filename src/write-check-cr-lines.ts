@@ -54,8 +54,8 @@ export function afterBlankCrLines(c: Check, written: readonly Node[], read: read
 }
 
 /** Whether every line of `node` holds one CR, so the paragraph reads back as blank lines. */
-export function isBlankCrParagraph(node: Node | undefined): boolean {
-  return node?.type === 'paragraph' && node.attrs === undefined && node.children.length > 0 &&
+export function isBlankCrParagraph(node: Node): boolean {
+  return node.type === 'paragraph' && node.attrs === undefined && node.children.length > 0 &&
     blankCrEnd(node.children) === node.children.length
 }
 

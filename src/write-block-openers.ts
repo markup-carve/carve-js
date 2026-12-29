@@ -520,15 +520,34 @@ function laterDivFence(starts: Starts, line: number, node: Node | undefined): bo
 function readsBackInItem(c: Check, e: ParagraphNode): boolean {
   const lines = writeInlines(c.w, e.children, c.flags).replaceAll('\n', '\n  ')
   const [list, ...behind] = parseChunk(c.w, `- ${lines}\n`).children
-  const blocks = behind.length === 0 && list?.type === 'list' && list.children.length === 1 ? childNodes(list.children[0]!) : []
+  if (behind.length > 0 || list?.type !== 'list') return false
+  const [block, ...others] = list.children.flatMap((item) => childNodes(item))
   const expected: ParagraphNode = { type: 'paragraph', children: e.children }
   if (e.role !== undefined) expected.role = e.role
-  return blocks.length === 1 && writerEqual(c.w, expected, blocks[0]!)
+  return list.children.length === 1 && others.length === 0 && block !== undefined && writerEqual(c.w, expected, block)
 }
 
 /** Whether the parse starts a block on `line`. */
 function startsBlock(starts: Starts, line: number): boolean {
   return starts.columns.has(line) || starts.containers.has(line)
+}
+
+/** The text of the paragraph `block` where it is one CR alone. */
+function loneCr(block: Node | undefined): Node | undefined {
+  if (block === undefined || !isBlankCrParagraph(block)) return undefined
+  const [text, ...behind] = childNodes(block)
+  return behind.length === 0 ? text : undefined
+}
+
+/** Adds the lone CRs behind the markers of `list` to `markers`, and the other first paragraphs below a first one to `joined`. */
+function noteItems(list: Node, markers: Set<Node>, joined: Set<Node>): void {
+  const firsts = childNodes(list).map((item) => childNodes(item)[0])
+  const isJoined = loneCr(firsts[0]) !== undefined
+  for (const first of firsts) {
+    const text = loneCr(first)
+    if (text !== undefined) markers.add(text)
+    else if (isJoined && first?.type === 'paragraph') joined.add(first)
+  }
 }
 
 /**
@@ -542,16 +561,8 @@ function belowLostMarkers(group: readonly Node[]): ReadonlySet<Node> {
   const pending = [...group]
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     if (isInlineParent(node)) continue
-    const children = childNodes(node)
-    if (node.type === 'list') {
-      const firsts = children.map((item) => childNodes(item)[0])
-      const isLost = firsts.map((first) => isBlankCrParagraph(first) && childNodes(first!).length === 1)
-      firsts.forEach((first, at) => {
-        if (isLost[at]) markers.add(childNodes(first!)[0]!)
-        else if (isLost[0] && first?.type === 'paragraph') found.add(first)
-      })
-    }
-    pushAll(pending, children)
+    if (node.type === 'list') noteItems(node, markers, found)
+    pushAll(pending, childNodes(node))
   }
   return found.size > 0 && lineEndCrs(group, new Set()).every((text) => markers.has(text)) ? found : new Set()
 }
