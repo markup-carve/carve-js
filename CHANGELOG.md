@@ -9,6 +9,10 @@ Releases up to 0.1.6 are in [CHANGELOG-0.1.md](CHANGELOG-0.1.md).
 
 ## [Unreleased]
 
+### Fixes
+
+- `carve fmt` adds no backslash before a star or slash directly behind a mention, a tag, or an abbreviation, where it cannot open.
+
 ## [0.2.3] - 2026-12-18
 
 ### Fixes

@@ -12,13 +12,15 @@ export type { TextStarts } from './write-text-locations.ts'
 import type { Node, TextNode } from './ast-nodes.ts'
 import { childNodes, inlineTitleOf, isBreak, isInlineParent, type RubyNode, writtenCaption } from './ast.ts'
 import { BRACED_MARKS } from './inline-tables.ts'
-import { isAsciiAlphanumeric } from './unicode.ts'
+import { codePointBefore, isAsciiAlphanumeric } from './unicode.ts'
+import { braceBlock } from './write-attributes.ts'
 import { usesHardBreakOpener } from './write-hard-break-div.ts'
 import { BRACKETED, type Check, CLOSING_MARKS, contentClosers, escapeAt, isEscaped } from './write-check.ts'
 
 /** One leaf of the inline content of a block: a text node, a break, or the markup of another inline node. */
 type Leaf = { text: TextNode, lineStart: boolean }
-  | { text: null, kind: 'break' | 'markup' | 'space', dash?: boolean, mark?: string, backslash?: boolean }
+  // `last` is the character a bare name shows toward the text behind it.
+  | { text: null, kind: 'break' | 'markup' | 'space', dash?: boolean, mark?: string, backslash?: boolean, last?: number }
 
 interface KindBlock {
   leaves: Leaf[]
@@ -109,7 +111,14 @@ function flattenMarkup(node: Node, out: Leaf[], bareBreaks: boolean): void {
   else flatten(childNodes(node), out, bareBreaks)
   // The closer of a paired node starts with its mark in either form, so a text brace before it reads as `{` and that mark.
   const mark = BRACKETED.has(node.type) ? undefined : CLOSING_MARKS.get(node.type)
-  out.push(mark === undefined ? { text: null, kind: 'markup', dash } : { text: null, kind: 'markup', dash, mark })
+  const last = nameEnd(node)
+  out.push({ text: null, kind: 'markup', dash, ...(mark === undefined ? {} : { mark }), ...(last === undefined ? {} : { last }) })
+}
+
+/** C2-I-047: a bare name has no closer, so its last character stands before the text behind it. An attribute block ends with a brace. */
+function nameEnd(node: Node): number | undefined {
+  const name = node.type === 'mention' ? node.target : node.type === 'tag' ? node.name : node.type === 'abbreviation' ? node.key : ''
+  return name === '' || braceBlock(node) !== '' ? undefined : codePointBefore(name, name.length)
 }
 
 /** The parentheses around an annotation are written, so no run crosses them (C2-A-175). */
@@ -277,12 +286,19 @@ function isLow(value: string, at: number): boolean {
   return code >= 0xdc00 && code <= 0xdfff && at > 0
 }
 
-/** The character next to a leaf, where a text leaf stands there; -1 at a line edge, 0 beside other markup. */
+/** The character of a leaf without text toward the text beside it: -1 for a line edge, `!` for markup that is no name. */
+function markupEdge(leaf: Exclude<Leaf, { text: TextNode }>, step: number): number {
+  if (leaf.backslash === true && step > 0) return ESCAPE_CODE
+  if (leaf.kind === 'space') return 0x20
+  if (leaf.kind === 'break') return -1
+  return step < 0 && leaf.last !== undefined ? leaf.last : 0x21
+}
+
+/** The character next to a leaf, or -1 at a line edge. */
 function edge(block: KindBlock, index: number, step: number): number {
   const next = block.leaves[index + step]
-  if (next !== undefined && next.text === null && next.backslash === true && step > 0) return ESCAPE_CODE
-  if (next !== undefined && next.text === null && next.kind === 'space') return 0x20
-  if (next === undefined || next.text === null) return next !== undefined && next.kind === 'markup' ? 0x21 : -1
+  if (next === undefined) return -1
+  if (next.text === null) return markupEdge(next, step)
   const value = next.text.value
   if (value === '') return 0x21
   return step < 0 ? value.codePointAt(value.length - 1 - (isLow(value, value.length - 1) ? 1 : 0))! : value.codePointAt(0)!
