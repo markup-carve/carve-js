@@ -20,7 +20,7 @@ const BLANKS = /^[ \t]*(?:\r[ \t]*)?$/u
 const PLAIN_FIELDS: ReadonlySet<string> = new Set(['type', 'children', 'pos', 'id'])
 
 /** Whether the slot `step` of `node` is written in its place. A cell holds text, and a source stands for its fallback. */
-function isWritten(node: Node, step: string): boolean {
+export function isWritten(node: Node, step: string): boolean {
   if (node.type === 'table') return false
   if (isQualifiedExtension(node)) return node.source === undefined && step === 'fallback'
   return isWrittenSlot(node, step)

@@ -53,9 +53,9 @@ const HOLDERS: [string, (...children: Block[]) => Top, string][] = [
 
 describe('a caption behind a lost block', () => {
   it('has its lost id reported in a quote and in a div', () => {
-    const expected = ['structure /0/0/0', 'field /0/1/caption/0/attrs']
-    expect(write(quote(heading(ruby()), table(named(text('b')))))).toEqual(['> =\n>\n> | a |\n> ^ b\n', expected])
-    expect(write(div(heading(ruby()), table(named(text('b')))))).toEqual([':::\n=\n\n| a |\n^ b\n:::\n', expected])
+    const expected = ['structure /0/0', 'field /0/1/caption/0/attrs']
+    expect(write(quote(heading(ruby()), table(named(text('b')))))).toEqual(['> | a |\n> ^ b\n', expected])
+    expect(write(div(heading(ruby()), table(named(text('b')))))).toEqual([':::\n| a |\n^ b\n:::\n', expected])
   })
 
   for (const [name, hold, path] of HOLDERS) {
@@ -73,7 +73,7 @@ describe('a caption behind a lost block', () => {
   it('is reported in each of the blocks behind it, also inside of them', () => {
     const tables = (): Block[] => [table(named(text('b'))), table(paragraph(text('c'))), div(table(named(text('d'))))]
     expect(write(quote(heading(ruby()), ...tables()))[1])
-      .toEqual(['structure /0/0/0', 'field /0/1/caption/0/attrs', 'field /0/3/0/caption/0/attrs'])
+      .toEqual(['structure /0/0', 'field /0/1/caption/0/attrs', 'field /0/3/0/caption/0/attrs'])
     // Only the captions of the split off blocks differ, so no table and no div is lost.
     expect(write(quote(paragraph(text('a\n\nb')), ...tables()))[1])
       .toEqual(['field /0/0/0/value', 'field /0/1/caption/0/attrs', 'field /0/3/0/caption/0/attrs'])
@@ -84,7 +84,7 @@ describe('a caption behind a lost block', () => {
     const hosts: Block[] = [{ type: 'code_block', value: 'x\n', caption: own() },
       { type: 'block_quote', caption: own(), children: [paragraph(text('w'))] },
       { type: 'paragraph', role: 'image', caption: own(), children: [{ type: 'image', src: 'a', alt: 'a' }] }]
-    for (const host of hosts) expect(write(quote(heading(ruby()), host))[1]).toEqual(['structure /0/0/0', 'field /0/1/caption/0/attrs'])
+    for (const host of hosts) expect(write(quote(heading(ruby()), host))[1]).toEqual(['structure /0/0', 'field /0/1/caption/0/attrs'])
   })
 
   it('is reported where another caption reads as text, or where its own is reported whole', () => {
@@ -110,6 +110,6 @@ describe('a caption behind a lost block', () => {
 
   it('has no report where nothing in it is lost', () => {
     const code: Inline = { type: 'code', value: 'x' }
-    expect(write(quote(heading(ruby()), table(paragraph(code)), table(paragraph(text('*k*')))))[1]).toEqual(['structure /0/0/0'])
+    expect(write(quote(heading(ruby()), table(paragraph(code)), table(paragraph(text('*k*')))))[1]).toEqual(['structure /0/0'])
   })
 })
