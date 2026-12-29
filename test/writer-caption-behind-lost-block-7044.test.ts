@@ -99,6 +99,8 @@ describe('a caption behind a lost block', () => {
     // Beside the split paragraph the text takes no escape, so it reads as the mark of a number.
     expect(write(quote(paragraph(text('a\n\nb')), table(named(text('#')))))).toEqual(['> a\n>\n> b\n>\n> | a |\n> ^ #\n',
       ['field /0/0/0/value', 'structure /0/1', 'field /0/1/caption/0/attrs']])
+    const code: Block = { type: 'code_block', value: '^ \\#\n' }
+    expect(write(quote(paragraph(text('a\n\nb')), table(named(text('#'))), code))[1]).toContain('structure /0/1')
   })
 
   it('is reported where a node that it holds is lost in front of it too', () => {

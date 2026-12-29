@@ -73,7 +73,9 @@ function captionsOf(w: Writer, group: readonly Node[]): LostCaption[] {
 
 /** A caption that can have lost something without a report. */
 interface OpenCaption extends LostCaption {
-  /** The caption and its block, as far as the lines of the group give them, so that a loss of the whole does not stand. */
+  /** What the lines of the group give for it, where that is known. */
+  readonly read: CaptionNode | null
+  /** The caption and its block, as far as they are reported and `read` and the block around it still give them. */
   readonly given: readonly Node[]
 }
 
@@ -101,15 +103,15 @@ function openCaptions(w: Writer, { steps, document, from, first, end, mark }: Lo
   w.work.spent += w.work.chars - before
   const crEnds = hasLineEndCrs(w)
   const isEqual = (node: Node, other: Node): boolean => steps.groupEqual(w, [node], [other], crEnds)
-  return all.flatMap((lost, at) => {
+  return all.flatMap((lost, at): OpenCaption[] => {
     if (!canLose(lost)) return []
     // Only where each caption has one in the parse does the order tell which.
     const other = lost.place.isBelow || read.length !== all.length ? undefined : read[at]
-    if (other === undefined) return [{ ...lost, given: [] }]
+    if (other === undefined) return [{ ...lost, read: null, given: [] }]
     const { caption, host } = lost
     if (isEqual(caption, other.caption)) return []
     const isHostGiven = w.lost.has(host) && isEqual(withoutCaption(host), withoutCaption(other.host))
-    return [{ ...lost, given: isHostGiven ? [caption, host] : [caption] }]
+    return [{ ...lost, read: other.caption, given: [...w.lost.has(caption) ? [caption] : [], ...isHostGiven ? [host] : []] }]
   })
 }
 
@@ -147,22 +149,12 @@ function documentOf(w: Writer, document: DocumentNode, { caption, host, place: {
   return { ...document, children: [div] }
 }
 
-const withoutEscapes = (line: string): string => line.replaceAll('\\', '')
-
-/** The lines of a group, as written and without their escapes, as a text of the group can take more of them later. */
-interface GroupLines {
-  readonly written: ReadonlySet<string>
-  readonly unescaped: ReadonlySet<string>
-}
-
-function linesOf(w: Writer): GroupLines {
-  const written = w.lines.map(contentOfLine)
-  return { written: new Set(written), unescaped: new Set(written.map(withoutEscapes)) }
-}
+/** The content of a line without its escapes, as a text of the group can take more of them later. */
+const unescaped = (line: string): string => contentOfLine(line).replaceAll('\\', '')
 
 /** The lines of the only caption of `lines`, behind its block and in front of the end of the one around it. */
 function captionLines(lines: readonly string[], { place: { holder } }: LostCaption): string[] {
-  const read = lines.map(contentOfLine)
+  const read = lines.map(unescaped)
   return read.slice(read.findIndex((line) => line.startsWith('^'))).filter((line) => holder === null || !/^:{3,}$/u.test(line))
 }
 
@@ -232,33 +224,36 @@ function besideOwnLosses(w: Writer, mark: LossMark, action: () => void): void {
   Object.assign(w.losses, { entries, nodes })
 }
 
+/** Whether the caption that was written alone reads as in the group. With other escapes it can lose more there, as a whole. */
+function readsAsInGroup(w: Writer, { groupEqual }: GroupSteps, { read }: OpenCaption): boolean {
+  const [alone] = captionsOf(w, parseChunk(w, `\n${w.lines.join('\n')}\n`).children)
+  return read !== null && alone !== undefined && groupEqual(w, [read], [alone.caption])
+}
+
 /** Writes `caption` alone and returns its reports. Null where its lines are not among those of the group, or where they tell nothing. */
 function reportsAlone(w: Writer, { steps, run, document, mark }: LossyGroup, lost: OpenCaption,
-  lines: GroupLines): CaptionReports | null {
+  lines: ReadonlySet<string>): CaptionReports | null {
   const alone = documentOf(w, document, lost)
   const stats = { ...run.stats, differences: [], work: [] }
   const compared = new Set<Node>()
   writeGroupBesideLosses(w, { steps, run: { ...run, path: 'plan', stats, compared }, document: alone, from: 0, first: false })
-  if (steps.refused(w)) return null
-  const own = captionLines(w.lines, lost)
-  if (!own.every((line) => lines.unescaped.has(withoutEscapes(line)))) return null
-  const isSame = own.every((line) => lines.written.has(line))
+  if (steps.refused(w) || !captionLines(w.lines, lost).every((line) => lines.has(line))) return null
+  const given = lost.given.length > 0 && readsAsInGroup(w, steps, lost) ? lost.given : []
   // The loss of blocks that are written as one text covers what else changed in them.
   if (!isJoinedCaption(lost.caption)) {
     besideOwnLosses(w, mark, () => { loseChangedTexts(w, alone, `${w.lines.join('\n')}\n`, compared) })
   }
-  const content = new Set<Node | null>(writtenNodes([lost.caption]).map(standIn))
+  const own = new Set<Node | null>(writtenNodes([lost.caption]).map(standIn))
   const reports = reportsBehind(w, mark)
-  const found = reportsOf(reports, (node) => content.has(node))
+  const found = reportsOf(reports, (node) => own.has(node))
   if (!lost.place.isBelow) {
     // The comparison can have reached this caption, so what it reported in there stays.
     if (found.entries.length === 0) return null
-    // With other escapes the caption can lose more in the group than here, which the loss of the whole stands for.
-    return { ...found, replaced: new Set([...namedBy(found), ...isSame ? lost.given : []]) }
+    return { ...found, replaced: new Set([...namedBy(found), ...given]) }
   }
   // A report on what is around the caption stands for losses in it that have none of their own. That of the caption covers them.
   const isWhole = found.entries.length === reports.entries.length || isLostWhole(w, lost.caption)
-  return { ...found, replaced: isWhole ? content : namedBy(found) }
+  return { ...found, replaced: isWhole ? own : namedBy(found) }
 }
 
 /** Adds the nodes that `reports` name and `before` does not to those that only their caption names. */
@@ -275,7 +270,7 @@ export function loseCaptions(w: Writer, group: LossyGroup): void {
   const { steps, run, end, mark } = group
   const captions = openCaptions(w, group)
   if (captions.length === 0) return
-  const lines = linesOf(w)
+  const lines = new Set(w.lines.map(unescaped))
   const before = reportsBehind(w, mark)
   const saved = steps.saveGroup(w, end)
   const early = { ...steps.saveEarlyState(w), losses: mark }
