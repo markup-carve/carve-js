@@ -13,12 +13,17 @@ const LISTS: ReadonlySet<Node['type']> = new Set(['document', 'list', 'definitio
 /** Whether the leaves in `node` are written also where `node` is lost. */
 const holdsLeaves = (node: Node): boolean => LISTS.has(node.type) || isBlockParent(node)
 
-/** Whether `node` is a text that writes nothing beside a line end (C2-W-151). */
-const isBlankText = (node: Node): boolean => node.type === 'text' && /^[ \t]*$/u.test(node.value)
+/** Whether `node` writes nothing beside a line end: a blank text (C2-W-151), or a ruby without pairs. */
+const isBlank = (node: Node): boolean =>
+  node.type === 'text' ? /^[ \t]*$/u.test(node.value) : node.type === 'ruby' && node.pairs.length === 0
+
+/** Whether `block` is a leaf that writes no text. */
+const isBlankLeaf = (block: Node): boolean => LEAVES.has(block.type) && captionOf(block) === undefined &&
+  childNodes(block).every((node) => isBlank(node) || isEmptyLeaf([node]))
 
 /** The soft breaks of a leaf that have no source, by their indexes. */
 interface LostBreaks {
-  /** The number of soft breaks and blank texts in front of the content. One report stands for all of them. */
+  /** The number of soft breaks and blank nodes in front of the content. One report stands for all of them. */
   readonly lead: number
   /** Those behind another line break. */
   readonly behind: readonly number[]
@@ -28,7 +33,7 @@ interface LostBreaks {
 
 /** The lost breaks of a leaf of `nodes`, or null where it has no content. */
 function lostBreaks(nodes: readonly Node[], endsText: boolean): LostBreaks | null {
-  const isContent = (node: Node): boolean => node.type !== 'soft_break' && !isBlankText(node)
+  const isContent = (node: Node): boolean => node.type !== 'soft_break' && !isBlank(node)
   const lead = nodes.findIndex(isContent)
   if (lead < 0) return null
   const end = nodes.reduce((last, node, at) => isContent(node) ? at : last, lead)
@@ -37,7 +42,7 @@ function lostBreaks(nodes: readonly Node[], endsText: boolean): LostBreaks | nul
   let isEmptyLine = false
   for (let at = lead; at < nodes.length; at++) {
     const node = nodes[at]
-    if (node === undefined || isBlankText(node)) continue
+    if (node === undefined || isBlank(node)) continue
     if (node.type === 'soft_break') {
       if (endsText && at > end) tail.push(at)
       else if (isEmptyLine) behind.push(at)
@@ -73,6 +78,13 @@ function pathOf(place: Step): string {
   return steps.reverse().map((step) => `/${step}`).join('')
 }
 
+/** The index of the last of `blocks` that writes text. */
+function lastWritten(blocks: readonly Node[]): number {
+  let last = blocks.length - 1
+  for (let block = blocks[last]; block !== undefined && isBlankLeaf(block); block = blocks[last]) last--
+  return last
+}
+
 /** The leaves of `document` that are written, also those in a lost block. */
 function writtenLeaves(document: DocumentNode, isLost: (node: Node) => boolean): Step[] {
   const found: Step[] = []
@@ -81,14 +93,15 @@ function writtenLeaves(document: DocumentNode, isLost: (node: Node) => boolean):
     const above = place
     const { node } = above
     // A cell holds one line, so each break in it is compared as a space.
-    if (node.type === 'table_cell' || (isLost(node) && !holdsLeaves(node))) continue
+    if (node.type === 'table_cell' || (isLost(node) && !holdsLeaves(node) && !LEAVES.has(node.type))) continue
     if (LEAVES.has(node.type)) found.push(above)
     const caption = above.caption ?? (node.type === 'caption' ? node : null)
     const own = captionOf(node)
     forEachSlot(node, (children, step, single) => {
       if (!writesSlotOf(node, step) || (step === 'children' && isInlineParent(node))) return
+      const last = caption === null ? 0 : lastWritten(children)
       children.forEach((child, at) => {
-        const isLast = caption === null || (above.isLast && (child === own || (own === undefined && at === children.length - 1)))
+        const isLast = caption === null || (above.isLast && (child === own || (own === undefined && at >= last)))
         pending.push({ node: child, above, step: single ? step : `${step}/${at}`, caption, isLast })
       })
     }, undefined, document.extensions)
@@ -96,32 +109,47 @@ function writtenLeaves(document: DocumentNode, isLost: (node: Node) => boolean):
   return found
 }
 
-/** The paths of the soft breaks of `document` that no source gives back and that `diagnostics` does not name. */
-export function unreportedBreaks(document: DocumentNode, diagnostics: readonly Diagnostic[]): Map<string, null> {
-  const reported = new Set<string>()
-  const lostNodes = new Set<Node>()
+/** What was reported: the paths, and the nodes that are lost as a whole. */
+interface Reported {
+  readonly paths: ReadonlySet<string>
+  readonly lost: ReadonlySet<Node>
+}
+
+function reportedIn(document: DocumentNode, diagnostics: readonly Diagnostic[]): Reported {
+  const paths = new Set<string>()
+  const lost = new Set<Node>()
   for (const { code, path } of diagnostics) {
     if (path === undefined) continue
-    reported.add(path).add(nodePath(path))
-    const node = code === 'structure-unspellable' ? path === '' ? document : nodeAt(document, path) : null
-    if (node !== null) lostNodes.add(node)
+    paths.add(path).add(nodePath(path))
+    if (code !== 'structure-unspellable') continue
+    const node = path === '' ? document : nodeAt(document, path)
+    if (node !== null) lost.add(node)
   }
-  const isLost = (node: Node): boolean => lostNodes.has(node)
-  const found = new Map<string, null>()
-  for (const leaf of writtenLeaves(document, isLost)) {
-    const { node, caption } = leaf
-    const children = childNodes(node)
-    if (!children.some(({ type }) => type === 'soft_break') || isEmptyLeaf(children)) continue
-    // A break between two blocks of a caption can end a line of its text. An image takes the caption below it.
-    const breaks = lostBreaks(children, leaf.isLast && (caption === null || captionOf(node) === undefined))
-    if (breaks === null || (breaks.lead === 0 && breaks.behind.length + breaks.tail.length === 0)) continue
-    const { lead, behind, tail } = breaks
-    const path = pathOf(leaf)
-    const isNamed = (at: number): boolean => reported.has(`${path}/children/${at}`)
-    // A lost caption, heading or term reads back with its sign as text, so a break behind the sign is kept.
-    const isBehindSign = node.type !== 'paragraph' || (caption !== null && isLost(caption))
-    const lost = [...isBehindSign ? [] : unnamedLead(children, lead, isNamed), ...behind, ...tail.some(isNamed) ? [] : tail]
-    for (const at of lost) if (!isNamed(at)) found.set(`${path}/children/${at}`, null)
-  }
-  return found
+  return { paths, lost }
+}
+
+/** The paths of the soft breaks of `leaf` that no source gives back and that have no report. */
+function unreportedIn(leaf: Step, { paths, lost }: Reported): string[] {
+  const { node, caption } = leaf
+  const children = childNodes(node)
+  if (!children.some(({ type }) => type === 'soft_break') || isEmptyLeaf(children)) return []
+  // A break between two blocks of a caption can end a line of its text. An image takes the caption below it.
+  const breaks = lostBreaks(children, leaf.isLast && (caption === null || captionOf(node) === undefined))
+  if (breaks === null) return []
+  const { lead, behind, tail } = breaks
+  if (lead + behind.length + tail.length === 0) return []
+  const path = pathOf(leaf)
+  const isNamed = (at: number): boolean => paths.has(`${path}/children/${at}`)
+  // A lost caption, heading or term reads back with its sign as text, so a break behind the sign is kept. The report of a
+  // lost paragraph stands for the breaks that open it.
+  const isBehindSign = node.type !== 'paragraph' || lost.has(node) || (caption !== null && lost.has(caption))
+  return [...isBehindSign ? [] : unnamedLead(children, lead, isNamed), ...behind, ...tail.some(isNamed) ? [] : tail]
+    .filter((at) => !isNamed(at)).map((at) => `${path}/children/${at}`)
+}
+
+/** The paths of the soft breaks of `document` that no source gives back and that `diagnostics` does not name. */
+export function unreportedBreaks(document: DocumentNode, diagnostics: readonly Diagnostic[]): Map<string, null> {
+  const reported = reportedIn(document, diagnostics)
+  const leaves = writtenLeaves(document, (node) => reported.lost.has(node))
+  return new Map(leaves.flatMap((leaf) => unreportedIn(leaf, reported)).map((path) => [path, null]))
 }

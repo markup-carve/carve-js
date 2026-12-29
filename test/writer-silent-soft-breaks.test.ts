@@ -59,7 +59,23 @@ describe('a soft break without a source', () => {
   })
 })
 
-describe('a soft break beside a blank text', () => {
+describe('a soft break beside a node that writes nothing', () => {
+  it('is reported behind a ruby without pairs, and in front of one at the end', () => {
+    expect(write(section(paragraph(text('a'), soft(), ruby(), soft(), text('b'))))).toEqual(['a\n\nb\n', ['/0', '/0/0/2', '/0/0/3']])
+    const heading: Block = { type: 'heading', level: 1, children: [text('a'), soft(), ruby()] }
+    expect(write(section(heading))).toEqual(['= a\n', ['/0', '/0/0/1', '/0/0/2']])
+  })
+
+  it('is reported at the end of the last block of a caption that writes text', () => {
+    expect(write(table(paragraph(text('b'), soft()), paragraph(soft()))))
+      .toEqual(['| a |\n^ b\n', ['/0/caption', '/0/caption/0/1', '/0/caption/1/0']])
+  })
+
+  it('is reported in a paragraph of a caption that is lost itself', () => {
+    const caption = { type: 'caption' as const, children: [quote(paragraph(text('b'), soft())) as unknown as ParagraphNode] }
+    expect(write({ type: 'code_block', value: 'c', caption })[1]).toContain('/0/caption/0/0/1')
+  })
+
   it('is reported as beside an empty one', () => {
     const heading: Block = { type: 'heading', level: 1, children: [text('a'), soft(), text(' ')] }
     expect(write(section(heading))).toEqual(['= a\n', ['/0', '/0/0/1']])
