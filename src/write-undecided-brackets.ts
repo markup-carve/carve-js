@@ -1,5 +1,5 @@
 // C2-W-094: a bracket in text forms a construct only with what stands behind its pair, so some are left to the read-back.
-import { childNodes, type Node } from './ast.ts'
+import { childNodes, isInlineParent, type Node } from './ast.ts'
 import { CODE_LIKE } from './write-tables.ts'
 
 const NODE = '\0'
@@ -86,24 +86,31 @@ function unpaired(text: string): [openers: number, closers: number] {
 }
 
 const textHoldsTick = (node: Node): boolean => holds(node, '`')
-
+const FENCED: ReadonlySet<string> = new Set(['code_block', 'raw_block'])
 const holdsCode = (node: Node): boolean => CODE_LIKE.has(node.type) || childNodes(node).some(holdsCode)
 
-/** Whether `leaf` can write a backtick, also from a field such as a link destination or an attribute. */
-const writesTick = (leaf: Node): boolean => holdsCode(leaf) || JSON.stringify(leaf).includes('`')
+/**
+ * Whether `block` itself can write a backtick, also from a field such as a link destination, a title or an attribute. The blocks
+ * below it and its caption stand for themselves.
+ */
+function writesTick(block: Node): boolean {
+  if (isInlineParent(block)) return holdsCode(block) || JSON.stringify(block).includes('`')
+  return FENCED.has(block.type) || JSON.stringify({ ...block, children: undefined, caption: undefined }).includes('`')
+}
 
-/** Whether a backtick in the text of one of the `leaves` can pair with one of another, so that a code span opens across them. */
-function ticksAcross(leaves: readonly Node[]): boolean {
-  return leaves.some(textHoldsTick) && leaves.filter(writesTick).length > 1
+/** Whether a backtick in the text of one of the `leaves` can pair with one of another block, so that a code span opens across them. */
+function ticksAcross(blocks: readonly Node[], leaves: readonly Node[]): boolean {
+  return leaves.some(textHoldsTick) && blocks.filter(writesTick).length > 1
 }
 
 /**
- * Whether a bracket waits for the read-back where the `leaves` read as lines of one paragraph: by its own leaf, or by an opener and
+ * Whether a bracket waits for the read-back where the `blocks` read as lines of one paragraph: by its own leaf, or by an opener and
  * a closer, also that of a link, that can pair across two of them and take what stands between. So can backticks.
  */
-export function pairsAcross(leaves: readonly Node[]): boolean {
+export function pairsAcross(blocks: readonly Node[]): boolean {
+  const leaves = blocks.filter(isInlineParent)
   const flats = leaves.map(flatOf)
   const counts = flats.map(({ text }) => unpaired(text))
   const closes = counts.some(([, closers]) => closers > 0) || leaves.some((leaf) => childNodes(leaf).some(isBracketed))
-  return flats.some(({ isWaiting }) => isWaiting) || ticksAcross(leaves) || (closes && counts.some(([openers]) => openers > 0))
+  return flats.some(({ isWaiting }) => isWaiting) || ticksAcross(blocks, leaves) || (closes && counts.some(([openers]) => openers > 0))
 }

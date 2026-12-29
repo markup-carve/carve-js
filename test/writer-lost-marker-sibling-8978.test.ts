@@ -70,4 +70,19 @@ describe('an item below a first marker that loses its only CR', () => {
   ])('escapes as usual where a caption holds %s', (_, input, source, losses) => {
     expect(fmt(input)).toEqual([source, losses])
   })
+
+  it.each<[string, string, string]>([
+    ['a comment', '- \r\r\n- } x`\n- *z*\n- %% c`\n',
+      '- \r\n- } x\\`\n- *z*\n- %% c`\n'],
+    ['a code fence', '- \r\r\n- } x```\n- *z*\n- ``` js\n  code\n  ```\n',
+      '- \r\n- } x\\`\\`\\`\n- *z*\n- ```js\n  code\n  ```\n'],
+    ['an attribute line', '- \r\r\n- } x`\n- *z*\n- {t=`}\n  > q\n',
+      '- \r\n- } x\\`\n- *z*\n- {t=`}\n  > q\n'],
+    ['a title', '- \r\r\n- } x`\n- *z*\n- ::: x "t`"\n  d\n  :::\n',
+      '- \r\n- } x\\`\n- *z*\n- ::: x "t`"\n  d\n  :::\n'],
+    ['a comment block', '- \r\r\n- } x`\n- *z*\n- %%%\n  b`\n  %%%\n',
+      '- \r\n- } x\\`\n- *z*\n- %%%\n  b`\n  %%%\n'],
+  ])('keeps the item between a text backtick and one of %s', (_, input, source) => {
+    expect(fmt(input)[0]).toBe(source)
+  })
 })

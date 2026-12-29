@@ -125,7 +125,7 @@ function keepsItemsApart(topBlocks: Writer['topBlocks'], isAlone: boolean): bool
     const leaves = blocks.filter(isInlineParent)
     const losesOther = !lineEndCrs(roots, new Set()).every((node) => markers.has(node)) || blocks.some(endsFieldLineInCr) ||
       leaves.some((leaf) => inlinesOf(leaf).some(endsFieldLineInCr))
-    isApart = !losesOther && !pairsAcross(leaves) && (isAlone || !leaves.some(holdsUndecidedBracket))
+    isApart = !losesOther && !pairsAcross(blocks) && (isAlone || !leaves.some(holdsUndecidedBracket))
     itemsStayApart.set(topBlocks, isApart)
   }
   return isApart
