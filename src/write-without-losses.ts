@@ -3,7 +3,7 @@
 import { childNodes, type DocumentNode, isInlineParent, type Node } from './ast.ts'
 import type { Diagnostic } from './diagnostics.ts'
 import type { EarlyState } from './write-plan-group.ts'
-import type { readsBack } from './write-plan-readback.ts'
+import type { groupEqual, readsBack } from './write-plan-readback.ts'
 import { LostNodes } from './write-lost-nodes.ts'
 import { countNodes, type OwnEscapeSteps, takeOwnEscapes, writtenNodes } from './write-own-escapes.ts'
 import { readbackParse } from './write-readback.ts'
@@ -16,6 +16,7 @@ import type { WriterRun } from './write.ts'
 
 /** The steps of a group write, which are passed in to stay out of their import cycle. */
 export interface GroupSteps extends OwnEscapeSteps {
+  readonly groupEqual: typeof groupEqual
   readonly readsBack: typeof readsBack
   readonly repairBudget: typeof repairBudget
 }

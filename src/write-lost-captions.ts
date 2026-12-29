@@ -1,15 +1,16 @@
-// C2-W-117: the comparison of a group with its parse does not go below a lost block, so a caption there is written once more
-// alone, below a small block, and has the reports that it gets there.
+// C2-W-117: the comparison of a group with its parse does not go below a lost block, and in a container not behind one, so a
+// caption there is written once more alone, below a small block, and has the reports that it gets there.
 import {
   type Block, captionOf, type CaptionNode, childNodes, type DivNode, type DocumentNode, isInlineParent, type Node,
-  type ParagraphNode, type TableCellNode, type TextNode, writtenCaption,
+  type ParagraphNode, type TableCellNode, type TextNode, withoutCaption, writtenCaption,
 } from './ast.ts'
 import { pushAll } from './arrays.ts'
 import { addFinding, type Diagnostic, standIn } from './diagnostics.ts'
 import { HARD_BREAKS_CLASS } from './tree-tables.ts'
 import { isHardBreakDiv, usesHardBreakOpener } from './write-hard-break-div.ts'
-import { contentOfLine, writtenInPlace, writesSource } from './write-line-end-cr.ts'
+import { contentOfLine, hasLineEndCrs, writtenInPlace, writesSource } from './write-line-end-cr.ts'
 import { writtenNodes } from './write-own-escapes.ts'
+import { readbackParse } from './write-readback.ts'
 import { resetRewriteCache } from './write-rewrites.ts'
 import { isJoinedCaption, isLostWhole, logLoss, type LoggedLoss, type LossMark, markLosses, type Writer } from './write-state.ts'
 import { type GroupSteps, hasRoom, writeGroupBesideLosses } from './write-without-losses.ts'
@@ -27,7 +28,7 @@ function isPlain(caption: CaptionNode): boolean {
   return isBare(caption, 'children') && isBare(block, 'children') && isBare(text, 'value')
 }
 
-/** A caption below a lost block. */
+/** A caption of a written block. */
 interface LostCaption {
   readonly caption: CaptionNode
   /** The block that it stands below. */
@@ -51,8 +52,8 @@ function hardBreaksIn(w: Writer, node: Node, { hardBreaks }: Place): Place['hard
   return usesHardBreakOpener(w, node) ? 'opener' : 'class'
 }
 
-/** The captions of `group` below a lost block that can lose something. */
-function captionsBelowLost(w: Writer, group: readonly Node[]): LostCaption[] {
+/** The captions of `group` in document order. */
+function captionsOf(w: Writer, group: readonly Node[]): LostCaption[] {
   const found: LostCaption[] = []
   const pending = group.map((node): [Node, Place] => [node, { isBelow: false, holder: null, hardBreaks: null }])
   for (let entry = pending.pop(); entry !== undefined; entry = pending.pop()) {
@@ -60,7 +61,7 @@ function captionsBelowLost(w: Writer, group: readonly Node[]): LostCaption[] {
     const { isBelow, holder } = around
     const inPlace = writtenInPlace(w, host)
     const caption = inPlace === null ? writtenCaption(host) : captionOf(host)
-    if (isBelow && caption !== undefined && caption.children.length > 0 && !isPlain(caption)) found.push({ caption, host, place: around })
+    if (caption !== undefined) found.push({ caption, host, place: around })
     if (host.type === 'table' || isInlineParent(host) || (inPlace === null && writesSource(host))) continue
     const place: Place = {
       isBelow: isBelow || inPlace !== null, holder: inPlace === null ? host : holder, hardBreaks: hardBreaksIn(w, host, around),
@@ -68,6 +69,35 @@ function captionsBelowLost(w: Writer, group: readonly Node[]): LostCaption[] {
     for (const child of inPlace ?? childNodes(host)) pending.push([child, place])
   }
   return found.reverse()
+}
+
+/** A caption that can have lost something without a report. */
+interface OpenCaption extends LostCaption {
+  /** The caption and its block, as far as the lines of the group give them, so that a loss of the whole does not stand. */
+  readonly given: readonly Node[]
+}
+
+/** The captions of the group below a lost block, and those in a container that do not read back or whose reading is not known. */
+function openCaptions(w: Writer, { steps, document, from, first, end }: LossyGroup): OpenCaption[] {
+  const all = captionsOf(w, document.children.slice(from, end))
+  const canLose = ({ caption, place }: LostCaption): boolean =>
+    (place.isBelow || place.holder !== null) && caption.children.length > 0 && !isPlain(caption)
+  if (!all.some(canLose)) return []
+  const before = w.work.chars
+  const read = captionsOf(w, readbackParse(w, `${first && !w.blankFirst ? '' : '\n'}${w.lines.join('\n')}\n`).children)
+  w.work.spent += w.work.chars - before
+  const crEnds = hasLineEndCrs(w)
+  const isEqual = (node: Node, other: Node): boolean => steps.groupEqual(w, [node], [other], crEnds)
+  return all.flatMap((lost, at) => {
+    if (!canLose(lost)) return []
+    // Only where each caption has one in the parse does the order tell which.
+    const other = lost.place.isBelow || read.length !== all.length ? undefined : read[at]
+    if (other === undefined) return [{ ...lost, given: [] }]
+    const { caption, host } = lost
+    if (isEqual(caption, other.caption)) return []
+    const isHostGiven = w.lost.has(host) && isEqual(withoutCaption(host), withoutCaption(other.host))
+    return [{ ...lost, given: isHostGiven ? [caption, host] : [caption] }]
+  })
 }
 
 const textOf = (value: string): TextNode => ({ type: 'text', value })
@@ -154,6 +184,8 @@ interface LossyGroup {
   readonly run: WriterRun
   readonly document: DocumentNode
   readonly from: number
+  /** Whether the group can open the document. */
+  readonly first: boolean
   readonly end: number
   readonly mark: LossMark
 }
@@ -177,8 +209,8 @@ function besideOwnLosses(w: Writer, mark: LossMark, action: () => void): void {
   Object.assign(w.losses, { entries, nodes })
 }
 
-/** Writes `caption` alone and returns its reports. Null where its lines are not among those of the group. */
-function reportsAlone(w: Writer, { steps, run, document, mark }: LossyGroup, lost: LostCaption,
+/** Writes `caption` alone and returns its reports. Null where its lines are not among those of the group, or where they tell nothing. */
+function reportsAlone(w: Writer, { steps, run, document, mark }: LossyGroup, lost: OpenCaption,
   lines: ReadonlySet<string>): CaptionReports | null {
   const alone = documentOf(w, document, lost)
   const stats = { ...run.stats, differences: [], work: [] }
@@ -192,6 +224,11 @@ function reportsAlone(w: Writer, { steps, run, document, mark }: LossyGroup, los
   const own = new Set<Node | null>(writtenNodes([lost.caption]).map(standIn))
   const reports = reportsBehind(w, mark)
   const found = reportsOf(reports, (node) => own.has(node))
+  if (!lost.place.isBelow) {
+    // The comparison can have reached this caption, so what it reported in there stays.
+    if (found.entries.length === 0) return null
+    return { ...found, replaced: new Set([...namedBy(found), ...lost.given]) }
+  }
   // A report on what is around the caption stands for losses in it that have none of their own. That of the caption covers them.
   const isWhole = found.entries.length === reports.entries.length || isLostWhole(w, lost.caption)
   return { ...found, replaced: isWhole ? own : namedBy(found) }
@@ -206,11 +243,10 @@ function addInCaptions(run: WriterRun, before: Reports, reports: readonly Report
   }
 }
 
-/** Gives each caption below a lost block of the group the reports that it has outside of that block. */
+/** Gives each caption below a lost block of the group, or behind one, the reports that it has outside of that block. */
 export function loseCaptions(w: Writer, group: LossyGroup): void {
-  const { steps, run, document, from, end, mark } = group
-  const blocks = document.children.slice(from, end)
-  const captions = captionsBelowLost(w, blocks)
+  const { steps, run, end, mark } = group
+  const captions = openCaptions(w, group)
   if (captions.length === 0) return
   const lines = new Set(w.lines.map(unescaped))
   const before = reportsBehind(w, mark)
