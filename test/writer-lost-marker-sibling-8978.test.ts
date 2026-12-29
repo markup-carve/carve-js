@@ -1,0 +1,30 @@
+import { describe, expect, it } from 'vitest'
+import { formatWithDiagnostics } from '../src/index.ts'
+
+function fmt(input: string): [source: string, losses: string[]] {
+  const { source, diagnostics } = formatWithDiagnostics(input)
+  return [source, diagnostics.map(({ code, path }) => `${code} ${path}`)]
+}
+
+const lost = (...items: number[]): string[] =>
+  items.map((item) => `structure-unspellable /children/0/children/${item}/children/0/children/0`)
+
+// C2-W-016, C2-W-124: the line ending takes the CR behind the first marker, so the list reads back as one paragraph.
+describe('an item below a first marker that loses its only CR', () => {
+  it.each<[string, string, string, string[]]>([
+    ['a closing brace (carve#8978)', '- \r\r\n- }', '- \r\n- }\n', lost(0)],
+    ['an opening brace', '- \r\r\n- {\n', '- \r\n- {\n', lost(0)],
+    ['an ordered marker', '1. \r\r\n2. }\n', '1. \r\n2. }\n', lost(0)],
+    ['more items and another lost marker', '- \r\r\n- *a*\n- }\n- \r\r\n', '- \r\n- *a*\n- }\n- \r\n', lost(0, 3)],
+  ])('keeps its text bare and without a report: %s', (_, input, source, losses) => {
+    expect(fmt(input)).toEqual([source, losses])
+  })
+
+  it.each<[string, string, string]>([
+    ['a list marker', '- \r\r\n- \\- x\n', '- \r\n- \\- x\n'],
+    ['a heading marker', '- \r\r\n- \\# h\n', '- \r\n- \\# h\n'],
+    ['a dash run', '- \r\r\n- \\---\n', '- \r\n- \\---\n'],
+  ])('keeps the backslash that the item needs on its own: %s', (_, input, source) => {
+    expect(fmt(input)).toEqual([source, lost(0)])
+  })
+})
