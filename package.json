@@ -6,7 +6,7 @@
   "description": "Reference TypeScript implementation of the Carve markup language",
   "license": "MIT",
   "engines": {
-    "node": ">=20"
+    "node": ">=20.19.0"
   },
   "author": "Mark Scherer",
   "homepage": "https://markup-carve.github.io/carve/0.2/",
