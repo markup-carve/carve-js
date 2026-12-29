@@ -2,12 +2,14 @@
 // copied sources stand in a written one, so that a link of the tree is told from one that they give.
 import { pushAll } from './arrays.ts'
 import { foldLabel } from './ast-attributes.ts'
-import { type DocumentNode, forEachSlot, type ImageNode, type LinkNode, type Node, SOURCE_ORDER } from './ast.ts'
+import {
+  type DocumentNode, forEachSlot, type ImageNode, type LinkNode, type LinkReferenceDefinitionNode, type Node, SOURCE_ORDER,
+} from './ast.ts'
 import { ByteCursor } from './positions.ts'
 import { writesSlotOf } from './write-code-runs.ts'
 import { INLINE_TYPES, linkKeysOf, shownOf } from './write-live-constructs.ts'
 import { hasInlineSource, sourceForm } from './write-source-places.ts'
-import { ESCAPE_MARK } from './write-tables.ts'
+import { DEFINITION_PADDING, ESCAPE_MARK, RESERVED_LABEL } from './write-tables.ts'
 
 /** A copied source that reads as mentions and text. */
 const ONLY_KEYS = /^(?:\[[@\p{L}\p{N} ;,.-]*\]|[@\p{L}\p{N} ;,.-]*)$/u
@@ -50,15 +52,24 @@ function isPointing(node: Node): node is Pointing {
   return node.type === 'link' || node.type === 'image'
 }
 
+/** The key of a reference or a definition, as the tokens hold it. */
+type LabelOf = (node: Pointing | LinkReferenceDefinitionNode, key: string) => string
+
+const bareLabel: LabelOf = (_, key) => key
+
+/** The writer puts a space in front of a reserved label. */
+const writtenLabel: LabelOf = ({ type }, key) =>
+  (type === 'link_reference_definition' ? DEFINITION_PADDING : RESERVED_LABEL).test(key) ? ` ${key}` : key
+
 /** How the target of `node` is written, or nothing for a shortcut reference. */
-function targetOf(node: Pointing): string {
+function targetOf(node: Pointing, labelOf: LabelOf): string {
   if (node.key === undefined) return `](${(node.type === 'link' ? node.href : node.src) ?? ''}`
-  return node.refForm === 'shortcut' ? '' : `][${node.refForm === 'full' ? node.key : ''}`
+  return node.refForm === 'shortcut' ? '' : `][${node.refForm === 'full' ? labelOf(node, node.key) : ''}`
 }
 
 /** What `node` writes in front of its children. */
-function leadOf(node: Node): string {
-  if (node.type === 'link_reference_definition') return `[${node.key}]: ${node.href}`
+function leadOf(node: Node, labelOf: LabelOf): string {
+  if (node.type === 'link_reference_definition') return `[${labelOf(node, node.key)}]: ${node.href}`
   return node.type === 'comment' ? node.value : shownOf(node)
 }
 
@@ -72,7 +83,8 @@ interface TokenSpan {
 }
 
 /** What the writer puts into the source of `document` as it is, but for backslashes, in the order of the source. */
-function tokensOf(document: DocumentNode, formKind: FormKind = () => undefined, spans?: Map<Node, TokenSpan>): Token[] {
+function tokensOf(document: DocumentNode, formKind: FormKind = () => undefined, spans?: Map<Node, TokenSpan>,
+  labelOf = bareLabel): Token[] {
   const tokens: Token[] = []
   const add = (node: Node, value: string, kind: Kind = 'other'): void => { if (value !== '') tokens.push({ value, kind, node }) }
   const addAttributes = (node: Node): void => {
@@ -108,9 +120,9 @@ function tokensOf(document: DocumentNode, formKind: FormKind = () => undefined, 
     const isInline = INLINE_TYPES.has(node.type)
     const from = tokens.length
     if (!isInline) addAttributes(node)
-    add(node, leadOf(node), node.type === 'citation_group' ? 'copied' : 'other')
+    add(node, leadOf(node, labelOf), node.type === 'citation_group' ? 'copied' : 'other')
     addContent(node)
-    if (isPointing(node)) add(node, targetOf(node), 'target')
+    if (isPointing(node)) add(node, targetOf(node, labelOf), 'target')
     // The definition of a reference writes its tooltip.
     if ('tooltip' in node && !(isPointing(node) && node.key !== undefined)) add(node, node.tooltip ?? '', 'beside')
     if (isInline) addAttributes(node)
@@ -291,12 +303,16 @@ export function holdsCopies(document: DocumentNode): boolean {
 
 /** Reads the origins of the nodes in the parse of `source`, a write of `document` whose citations have the sources `copied`. */
 export function originsOf(document: DocumentNode, copied: ReadonlySet<string>, source: string): Origins {
-  return canCopyLinks(document, copied) ? targetsOf(document, source) : NO_COPIES
+  return canCopyLinks(document, copied) ? originsWith(document, source, bareLabel) : NO_COPIES
 }
 
 /** The same for a tree whose citations do not matter: it finds whose target each link and image of the source has. */
 export function targetsOf(document: DocumentNode, source: string): Origins {
-  return new CopiedRanges(rangesOfKinds(tokensOf(document), source, IS_ORIGIN), source)
+  return originsWith(document, source, writtenLabel)
+}
+
+function originsWith(document: DocumentNode, source: string, labelOf: LabelOf): Origins {
+  return new CopiedRanges(rangesOfKinds(tokensOf(document, undefined, undefined, labelOf), source, IS_ORIGIN), source)
 }
 
 class CopiedRanges implements Origins {

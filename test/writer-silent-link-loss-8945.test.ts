@@ -278,6 +278,20 @@ describe('C2-W-117: a reference whose label the source reads as a shortcut refer
     expect(losses).not.toContain('structure-unspellable /children/0/children/2')
   })
 
+  it.each<[string, string, string, string]>([
+    ['whose source shows the text of the lost one', 'a', '![q](u v)', 'q'],
+    ['with a label that starts with a caret', '^a', '', ''],
+    ['with a label that ends in a backslash', 'a\\', '', ''],
+    ['with a label that starts with an angle bracket', '>a', '', ''],
+    ['with a reserved label that holds one', '^a > b', '', ''],
+  ])('is told from a kept one %s', (_, key, lostAlt, keptAlt) => {
+    const document = tree(paragraph(text('![z][a]'), link('legit', reference(key, 'u', image('u v', lostAlt)))),
+      paragraph(reference(key, 'u', image('u v', keptAlt))), definition(key, 'u'), ...(key === 'a' ? [] : [definition('a', 'u')]))
+    const [, losses] = write(document)
+    expect(losses).toEqual(lost('/children/0/children/0', '/children/0/children/1', '/children/0/children/1/children/0',
+      '/children/0/children/1/children/0/children/0', '/children/1/children/0/children/0'))
+  })
+
   it('is not reported behind one that a table cell drops', () => {
     const row = [{ type: 'table_cell' as const, header: false, children: [
       { type: 'cell_paragraph' as const, children: [reference('a', 'u', { type: 'hard_break' })] }] }]

@@ -330,8 +330,11 @@ function addLostFullOnes(keys: readonly string[], document: DocumentNode, source
     const byNode = new Map(fulls.map((pointer) => [pointer.node, pointer]))
     const back = fullOnes(found.byKey.get(key)).map((pointer) => {
       const node = owners.get(pointer)
-      if (node === undefined || (openTexts.has(pointer.text) && byNode.get(node)?.text !== pointer.text)) return pointer
-      return openNodes.has(node) || showsStartOf(byNode.get(node), pointer) ? { ...pointer, node } : pointer
+      const owner = node && byNode.get(node)
+      if (owner === undefined) return pointer
+      const isShown = showsStartOf(owner, pointer)
+      if (!isShown && openTexts.has(pointer.text) && owner.text !== pointer.text) return pointer
+      return isShown || openNodes.has(owner.node) ? { ...pointer, node: owner.node } : pointer
     })
     const { lost, rest } = placedOf(fulls, back)
     const left = lost.filter(({ node }) => openNodes.has(node))
