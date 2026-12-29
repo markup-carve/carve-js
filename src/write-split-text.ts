@@ -18,7 +18,6 @@ import { hasInlineSource } from './write-source-places.ts'
 import { isUnmarked } from './write-split-lines.ts'
 import { withKeptLinks } from './write-lost-links.ts'
 import { unreportedLineEnds } from './write-lost-breaks.ts'
-import { unreportedNames } from './write-lost-names.ts'
 import { lossOf } from './write-state.ts'
 import { ESCAPE_MARK } from './write-tables.ts'
 
@@ -641,14 +640,13 @@ function reportedAround(leaves: readonly SplitLeaf[], reported: ReadonlySet<stri
 
 /**
  * The write of `withKeptLinks`. The reports of a leaf that a text over a blank line splits stand at the nodes that are lost, and
- * each soft break without a source, each node of a heading that loses a line end and each name that does not read back has one.
+ * each soft break without a source and each node of a heading that loses a line end has one.
  */
 export function withLossReports(...args: Parameters<typeof withKeptLinks>): Written {
   const [document] = args
   const written = withSplitTextReports(document, withKeptLinks(...args))
-  const { output, read } = written
-  const lost = new Map([...unreportedNames(document, output.diagnostics, () => read ?? buildSource(output.source, false).document),
-    ...unreportedLineEnds(document, output.diagnostics)])
+  const { output } = written
+  const lost = unreportedLineEnds(document, output.diagnostics)
   return lost.size === 0 ? written
     : { ...written, output: { ...output, diagnostics: withLosses(document, output.diagnostics, lost) } }
 }
