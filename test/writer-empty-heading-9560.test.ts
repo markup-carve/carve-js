@@ -64,6 +64,22 @@ describe('a heading without content', () => {
       .toEqual(['d\n', lost('/0', '/0/0', '/0/0/fallback/0', '/0/0/fallback/0/0')])
   })
 
+  it('is left out in the fallback of an extension whose source cannot be written (C2-X-023)', () => {
+    const refused = (...fallback: Block[]): Block => ({ type: 'block_extension', name: 'a.b', version: '1', children: [],
+      source: { form: 'leaf', name: 'x', body: ']' }, fallback })
+    expect(write(refused(heading(ruby()), d()))).toEqual(['d\n', lost('/0', '/0/fallback/0')])
+    expect(write(heading(ruby()), refused(heading(ruby()), d()))).toEqual(['d\n', lost('/0', '/1', '/1/fallback/0')])
+    expect(write(quote(refused(paragraph(text('c')), heading(ruby()), d()))))
+      .toEqual(['> c\n>\n> d\n', lost('/0/0', '/0/0/fallback/1')])
+    expect(write(note(refused(heading(ruby()))))).toEqual(['[^n]:\n', lost('/0', '/0/0', '/0/0/fallback/0')])
+  })
+
+  it('is left out where the source of an extension in it cannot be written', () => {
+    const inline: Inline = { type: 'inline_extension', name: 'a.b', version: '1', children: [], fallback: [ruby()],
+      source: { form: 'inline', name: 'x', body: ']' } }
+    expect(write(heading(inline), d())).toEqual(['d\n', lost('/0', '/0/0', '/0/0/fallback/0')])
+  })
+
   it('is not one with a ruby beside a text, a comment or a CR', () => {
     expect(write(heading(ruby(), text('a')), d())).toEqual(['= a\n\nd\n', lost('/0/0')])
     expect(write(heading(ruby(), { type: 'comment', form: 'braced', value: 'c' }), d())).toEqual(['= {% c %}\n\nd\n', lost('/0/0')])

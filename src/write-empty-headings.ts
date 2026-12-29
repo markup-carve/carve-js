@@ -3,7 +3,7 @@
 // the fallback of that holds have reports of their own (C2-W-117).
 import { pushAll } from './arrays.ts'
 import { childNodes, type DocumentNode, forEachSlot, isInlineParent, isQualifiedExtension, type Node, nodeAt } from './ast.ts'
-import { isWritten } from './write-empty-bodies.ts'
+import { isWritten, refusedSources } from './write-empty-bodies.ts'
 import { type LeavingOut, MovedLists, owned, withRefused } from './write-moved-lists.ts'
 import { omittedPair, writesFallback } from './write-pairs.ts'
 import { copySlotTree } from './write-slot-copy.ts'
@@ -77,10 +77,11 @@ export function withEmptyHeadings<T extends Written>(document: DocumentNode, opt
   const headings = emptyHeadings(document)
   const written = headings.length === 0 ? write(document, options) : writeEmptied(document, options, headings, write)
   // C2-X-023: a source that gave way to its fallback can leave a heading empty, or bring one in.
-  const refused = [...written.stats.leftOut ?? []].filter((path) => {
+  const leftOut = [...written.stats.leftOut ?? []].filter((path) => {
     const node = nodeAt(document, path)
     return node !== null && isQualifiedExtension(node) && node.source !== undefined
   })
+  const refused = [...new Set([...leftOut, ...refusedSources(document, written.output.diagnostics)])]
   if (refused.length === 0) return written
   const spelled = withoutSources(document, refused)
   if (emptyHeadings(spelled).length === headings.length) return written
