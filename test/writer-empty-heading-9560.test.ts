@@ -96,6 +96,43 @@ describe('a heading without content', () => {
       .toEqual(['d\n', lost('/0', '/0/0', '/0/0/fallback/0')])
   })
 
+  it('has a report for the field of a non-breaking space in it', () => {
+    const prefix: Inline[] = [{ type: 'non_breaking_space', attrs: { id: 'k' } }]
+    const group: Inline = { type: 'citation_group', raw: '', children: [{ type: 'citation', namespace: 'citation', key: 'k', prefix }] }
+    expect(write(heading(group), d())).toEqual(['d\n', [...lost('/0'), 'field /0/0/0/prefix/0/attrs']])
+  })
+
+  describe.each([['a ruby without pairs', (): Block => heading(ruby())], ['no children', (): Block => heading()]])('with %s', (_, empty) => {
+    const code = (): Block => ({ type: 'code_block', value: 'x\n' })
+    const comment = (): Block => ({ type: 'comment', form: 'line', value: 'c' })
+    const list = (...children: Block[]): Block => ({ type: 'list', marker: { kind: 'bullet', char: '-' }, spacing: 'tight',
+      children: [{ type: 'list_item', children }] })
+
+    it('has no place among the blocks of a tight item (C2-W-018)', () => {
+      expect(write(list(d(), empty(), list(d())))).toEqual(['- d\n  - d\n', lost('/0/0/1')])
+      expect(write(list(empty(), d(), list(d())))).toEqual(['- d\n  - d\n', lost('/0/0/0')])
+    })
+
+    it('has no place between a list and a comment line that ends its fence (C2-W-123)', () => {
+      expect(write(list(code()), empty(), comment())).toEqual(['- ```\n  x\n%% c\n', lost('/1')])
+      expect(write(list(code(), empty()), comment())).toEqual(['- ```\n  x\n%% c\n', lost('/0/0/1')])
+    })
+
+    it('leaves no attribute line above a comment in front of it (C2-W-122)', () => {
+      expect(write(list(d()), comment(), { ...empty(), attrs: { id: 'z' } } as Block, d()))
+        .toEqual(['- d\n\n%% c\n\nd\n', lost('/1', '/2')])
+    })
+
+    it('leaves the frontmatter behind it on line 1 (C2-B-161)', () => {
+      expect(write(empty(), { type: 'frontmatter', format: 'yaml', value: 'a: b\n' }, d()))
+        .toEqual(['---\na: b\n---\n\nd\n', lost('/0')])
+    })
+
+    it('moves the reports of the blocks behind it to their own places', () => {
+      expect(write(empty(), quote(empty(), paragraph(ruby(), text('a'))))).toEqual(['> a\n', lost('/0', '/1/0', '/1/1/0')])
+    })
+  })
+
   it('is not one with a ruby beside a text, a comment or a CR', () => {
     expect(write(heading(ruby(), text('a')), d())).toEqual(['= a\n\nd\n', lost('/0/0')])
     expect(write(heading(ruby(), { type: 'comment', form: 'braced', value: 'c' }), d())).toEqual(['= {% c %}\n\nd\n', lost('/0/0')])
