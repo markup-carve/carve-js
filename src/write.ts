@@ -122,6 +122,8 @@ export interface WriterRun {
   stats: WriterStats
   /** The texts and comments whose changes `reportMovedText` has already named. */
   compared?: Set<Node>
+  /** The nodes in a caption below a lost block that only their caption alone names (write-lost-captions.ts). */
+  inCaptions?: Set<Node>
   joined?: Set<Node> // the texts that are written as one with the texts beside them
 }
 
@@ -683,7 +685,7 @@ function writeOnce(document: DocumentNode, options: WriteOptions | undefined, pa
   const source = (w.spanCuts = new SpanCuts()).restoreAfter(() => {
     const written = writeTrimmed(w, run, document, original, apart, tables)
     referenceHrefLosses(w, document, written, linkKeys)
-    if (check) loseChangedTexts(w, document, written, run.compared)
+    if (check) loseChangedTexts(w, document, written, run.compared, run.inCaptions)
     return written
   })
   const diagnostics = writerDiagnostics(document, w, stats, source, budget, check)

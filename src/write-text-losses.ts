@@ -86,10 +86,11 @@ function dropCoveredFields(w: RepairWriter, gone: ReadonlySet<Node>): void {
 /**
  * Reports each written text that holds a line feed, which reads back as two nodes, each node that a line comment takes
  * in, and each soft break that ends its block, except those that read back unchanged and the nodes in `compared` that no
- * delimited table holds. A write without a loss holds none.
+ * delimited table holds. A write without a loss holds none. The lost nodes `inCaptions` still count as nodes that the
+ * source should give, since the comparison goes by number.
  */
 export function loseChangedTexts(w: ReadbackLosses, document: DocumentNode, source: string,
-  compared: ReadonlySet<Node>): void {
+  compared: ReadonlySet<Node>, inCaptions?: ReadonlySet<Node>): void {
   if (w.losses.entries.length === 0 || w.losses.entries.some((entry) => entry.code === 'writer-refused')) return
   const lost = new Set(w.losses.nodes.map((node) => node === null ? null : standIn(node)))
   const fallbacks = writtenFallbacks(w)
@@ -108,10 +109,12 @@ export function loseChangedTexts(w: ReadbackLosses, document: DocumentNode, sour
   const cells = new Set<Node>(tables.flatMap(({ texts }) => texts))
   // A cell that reads back in its own group can still be lost to a block of another one.
   const found = changed.filter(([node]) => !lost.has(node) && (cells.has(node) || !compared.has(node)))
+  const counted = inCaptions === undefined ? lost
+    : new Set([...lost].filter((node) => node === null || !inCaptions.has(node)))
   let parsed: DocumentNode | undefined
   const read = () => writtenNodes(parsed ??= parseWritten(w, source), childSlots, () => false)
   const intact = intactNodes(found.flatMap(([node, field]) => field === null ? [node] : []),
-    () => writtenNodes(document, slots, () => false), lost, read)
+    () => writtenNodes(document, slots, () => false), counted, read)
   const intactCells = found.some(([node]) => cells.has(node)) ? intactCellTexts(tables, lost, read) : new Set<Node>()
   for (const [node, field] of found) if (!intact.has(node) && !intactCells.has(node)) lose(w, node, field)
   loseCrossedMarks(w, document, source)

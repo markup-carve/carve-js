@@ -142,9 +142,17 @@ function reportsAlone(w: Writer, { steps, run, document, mark }: LossyGroup, los
   return reportsOf(reportsBehind(w, mark), (node) => own.has(node))
 }
 
+/** `nodes` with the nodes that `reports` name and `before` does not. */
+function addNew(nodes: ReadonlySet<Node> | undefined, before: Reports, reports: readonly Reports[]): Set<Node> {
+  const known = new Set(before.entries.map(([, node]) => node))
+  const added = reports.flatMap(({ entries }) => entries.map(([, node]) => node))
+    .filter((node) => node !== null && !known.has(node)) as Node[]
+  return new Set([...nodes ?? [], ...added.map(standIn)])
+}
+
 /** Gives each caption below a lost block of the group the reports that it has outside of that block. */
 export function loseCaptions(w: Writer, group: LossyGroup): void {
-  const { steps, document, from, end, mark } = group
+  const { steps, run, document, from, end, mark } = group
   const blocks = document.children.slice(from, end)
   const captions = captionsBelowLost(w, blocks)
   if (captions.length === 0) return
@@ -168,6 +176,7 @@ export function loseCaptions(w: Writer, group: LossyGroup): void {
   resetRewriteCache()
   report(w, reportsOf(before, (node) => !replaced.has(node)))
   for (const reports of alone) report(w, reports)
+  run.inCaptions = addNew(run.inCaptions, before, alone)
   for (const [entry, part] of parts) entry.part = part
   steps.restoreGroup(w, { ...saved, losses: markLosses(w) })
 }
