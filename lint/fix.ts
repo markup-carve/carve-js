@@ -6,6 +6,7 @@ import { parse, type ParseOptions } from '../src/index.ts'
 import { plusForms, plusFormStart, plusFreeSlice } from '../src/plus-free.ts'
 import { type PlusRecord } from '../src/state.ts'
 import { planHeadingIds } from './fix-heading-ids.ts'
+import { RuleLimit } from './fix-limit.ts'
 import { type Edit, type EditMap, type Region } from './fix-map.ts'
 import { KeptLabels, lostUses, ProtectedText, readReferences, type References } from './fix-references.ts'
 import { apply, displaced, editMap, verified, type Batch, type Candidate, type Plan, type SpanIndex, type Verified } from './fix-verify.ts'
@@ -644,13 +645,15 @@ function excludeCause(sites: readonly Site[], excluded: Set<string>, chosen: rea
   return excluded.size > before
 }
 
-interface ClosedPassResult extends PassCounts { settled: boolean, findings: readonly Diagnostic[], batches: readonly Batch[], index: SpanIndex | null }
+interface ClosedPassResult extends PassCounts {
+  settled: boolean
+  findings: readonly Diagnostic[]
+  batches: readonly Batch[]
+  index: SpanIndex | null
+}
 
-/** The attempts that withhold the chosen edits of an incomplete rule. After them the whole rule is, which bounds the attempts. */
-const INCOMPLETE_ROUNDS = 3
-
-/** Whether edits of an incomplete rule are now withheld; `rounds` counts the attempts per rule. */
-function excludeIncomplete(result: RunResult, { keys: excluded, rules }: Withheld, rounds: Map<string, number>): boolean {
+/** Whether edits of an incomplete rule are now withheld. */
+function excludeIncomplete(result: RunResult, { keys: excluded, rules }: Withheld, limit: RuleLimit): boolean {
   const { kept } = result
   const remaining: ReadonlySet<string> = new Set(result.findings.filter(({ code, range }) => range === undefined || kept === null ||
     !meets(kept, code, { start: range.startOffset, end: range.endOffset })).map((finding) => finding.code))
@@ -663,11 +666,7 @@ function excludeIncomplete(result: RunResult, { keys: excluded, rules }: Withhel
     grew = true
   }
   if (!grew) return false
-  for (const rule of incomplete) {
-    const count = (rounds.get(rule) ?? 0) + 1
-    rounds.set(rule, count)
-    if (count >= INCOMPLETE_ROUNDS) rules.add(rule)
-  }
+  for (const rule of limit.exhausted(result.batches[MAX_PASSES - 1]?.chosen, incomplete)) rules.add(rule)
   return true
 }
 
@@ -685,7 +684,7 @@ class ClosedPass {
   #references: References | undefined
   #labels: KeptLabels | undefined
   readonly #withheld: Withheld
-  readonly #incompleteRounds = new Map<string, number>()
+  readonly #limit = new RuleLimit()
   #labelRounds = 0
   #exclusions = 0
 
@@ -709,7 +708,7 @@ class ClosedPass {
       if (lost === null) continue
       // Do not report a rule as fixed when an unfixable occurrence of that rule remains.
       // Withhold all of its edits together; independent rules can still be applied.
-      if (excludeIncomplete(result, this.#withheld, this.#incompleteRounds)) continue
+      if (excludeIncomplete(result, this.#withheld, this.#limit)) continue
       const bad = [...lost, ...this.#addedSites(result)]
       if (bad.length === 0) return { ...result, settled: this.#settled(result) }
       const count = 2 ** Math.max(0, this.#exclusions++ - SINGLE_EXCLUSIONS)

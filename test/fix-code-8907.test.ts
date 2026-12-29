@@ -114,4 +114,10 @@ describe('a rule that ten passes cannot finish', () => {
     expect(fix(`**a** x\n\n${blocks}y\n`, bullets))
       .toMatchObject({ output: `*a* x\n\n${blocks}y\n`, applied: { 'markdown-strong-double-star': 1 } })
   })
+
+  it('still applies a rule that is unfinished only because the bullets are', () => {
+    const blocks = (count: number): string => '+ + ```diff\n    + added\n    ```\n'.repeat(count)
+    const source = `${blocks(1)}_a **b_ c**\n::: |\n{a=} x\n:::\n${blocks(18)}[**N**][]\n\n${blocks(4)}[**N**]\n\n${blocks(7)}**b** and _e_\n`
+    expect(fix(source, bullets).applied).toEqual({ 'markdown-strong-double-star': 1 })
+  })
 })
