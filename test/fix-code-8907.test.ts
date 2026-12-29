@@ -40,9 +40,18 @@ describe('a line that is code once the marks around it are fixed (carve#8907)', 
     expect(fix(source, bullets)).toMatchObject({ output: source.replace('+ +', '- -'), applied: { 'djot-plus-bullet': 2 } })
   })
 
-  it('keeps a heading id whose reference turns into code', () => {
-    const source = '{$v}: 2.4\n\n= H {{ $v }}\n\n+ + ```\n    </#H-2-4>\n    ```\n'
+  it.each([
+    ['the body of a code block', '+ + ```\n    </#H-2-4>\n    ```\n'],
+    ['a fence title', '+ + ```js "</#H-2-4>"\n    x\n    ```\n'],
+  ])('keeps a heading id whose reference turns into %s', (_name, block) => {
+    const source = `{$v}: 2.4\n\n= H {{ $v }}\n\n${block}`
     expect(fix(source, bullets)).toMatchObject({ output: source.replace('+ +', '- -'), applied: { 'djot-plus-bullet': 2 } })
+  })
+
+  it('moves a reference in the caption of a code block', () => {
+    const block = '```js\nx\n```\n^ see </#H-2-4>\n'
+    expect(fix(`{$v}: 2.4\n\n= H {{ $v }}\n\n${block}`, bullets).output)
+      .toBe(`{$v}: 2.4\n\n{#H}\n= H {{ $v }}\n\n${block.replace('H-2-4', 'H')}`)
   })
 
   it('keeps a plus line that an earlier step would attach', () => {

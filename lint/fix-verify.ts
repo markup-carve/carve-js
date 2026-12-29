@@ -88,7 +88,11 @@ function spans(bytes: Uint8Array): Span[] {
     if (typeof node !== 'object' || node === null) continue
     const record = node as Record<string, unknown>
     const pos = record['pos'] as { startOffset: number, endOffset: number } | undefined
-    if (typeof record['type'] === 'string' && pos !== undefined) result.push({ type: record['type'], start: pos.startOffset, end: pos.endOffset })
+    if (typeof record['type'] === 'string' && pos !== undefined) {
+      // The caption of a code block is not code.
+      const caption = record['type'] === 'code_block' ? record['caption'] as { pos?: { startOffset: number } } | undefined : undefined
+      result.push({ type: record['type'], start: pos.startOffset, end: caption?.pos?.startOffset ?? pos.endOffset })
+    }
     for (const value of Object.values(record)) if (Array.isArray(value)) pending.push(...(value as unknown[]))
   }
   return result
@@ -212,16 +216,20 @@ export function displaced(output: Uint8Array, batches: readonly Batch[]): number
   const result: number[] = []
   for (const [pass, batch] of batches.entries()) {
     const later = batches.slice(pass + 1)
-    let own: ReadonlySet<Candidate> | undefined
+    let plus: ReadonlySet<Candidate> | undefined
     const inOwnCode = (candidate: Candidate): boolean =>
-      candidate.rule === 'plus-attach' && (own ??= plusInCode(batch)).has(candidate)
+      candidate.rule === 'plus-attach' && (plus ??= plusInCode(batch)).has(candidate)
     for (const candidate of batch.chosen) {
-      const literal = BLOCKS.has(candidate.plan.node) ? code.block : code.inline
-      const live = (at: number): boolean => !containsSpan(literal, at) || inOwnCode(candidate)
-      const places = finalPlaces(batch.map.before(candidate.plan.at), later)
+      const { plan } = candidate
+      const live = (at: number, literal: SpanGroup): boolean => !containsSpan(literal, at) || inOwnCode(candidate)
+      const places = finalPlaces(batch.map.before(plan.at), later)
+      const own = BLOCKS.has(plan.node) ? code.block : code.inline
       // A heading id also edits the references elsewhere, and a pair its closer.
-      const editLives = ({ start }: Edit): boolean => finalPlaces(batch.map.before(start), later)?.some(live) ?? true
-      if ((places?.some((at) => stands(candidate, at, index) && live(at)) ?? true) && candidate.plan.edits.every(editLives)) continue
+      const editLives = ({ start }: Edit): boolean => {
+        const literal = start === plan.at || plan.node === 'code_block' ? own : code.inline
+        return finalPlaces(batch.map.before(start), later)?.some((at) => live(at, literal)) ?? true
+      }
+      if ((places?.some((at) => stands(candidate, at, index) && live(at, own)) ?? true) && plan.edits.every(editLives)) continue
       result.push(batches.slice(0, pass).reduceRight((at, { map }) => map.source(at), candidate.range.start))
     }
   }
