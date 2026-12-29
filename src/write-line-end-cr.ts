@@ -238,35 +238,53 @@ function addTo<T>(lists: Map<string, T[]>, key: string, item: T): void {
   else list.push(item)
 }
 
+/** A block of a written group. */
+interface WrittenBlock {
+  readonly node: Node
+  /** Whether it stands below a lost block that is not written as its content, whose report covers what is in it. */
+  readonly isCovered: boolean
+}
+
 /** The blocks of `group` and below in document order, without those of a caption or a table. */
-function blocksOf(w: RepairWriter, group: readonly Node[]): Node[] {
-  const found: Node[] = []
-  const pending = [...group].reverse()
-  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
-    found.push(node)
-    if (!isInlineParent(node) && node.type !== 'table') pushReversed(pending, writtenInPlace(w, node) ?? childNodes(node))
+function blocksOf(w: RepairWriter, group: readonly Node[]): WrittenBlock[] {
+  const found: WrittenBlock[] = []
+  const pending = group.map((node): WrittenBlock => ({ node, isCovered: false })).reverse()
+  for (let block = pending.pop(); block !== undefined; block = pending.pop()) {
+    found.push(block)
+    const { node, isCovered } = block
+    if (isInlineParent(node) || node.type === 'table') continue
+    const inPlace = writtenInPlace(w, node)
+    const below = isCovered || (inPlace === null && isLostWhole(w, node))
+    pushReversed(pending, (inPlace ?? childNodes(node)).map((child) => ({ node: child, isCovered: below })))
   }
   return found
 }
 
-/** The paragraphs of `group` whose attribute line stands in front of an empty line, behind the comment lines below it. */
-function paragraphsInFront(w: RepairWriter & Pick<Writer, 'lines'>, group: readonly Node[]): ParagraphNode[] {
+/** The paragraphs of `blocks` whose attribute line stands in front of an empty line, behind the comment lines below it. */
+function paragraphsInFront(lines: readonly string[], blocks: readonly WrittenBlock[]): Set<Node> {
   const written = new Map<string, number[]>()
-  w.lines.forEach((line, at) => {
+  lines.forEach((line, at) => {
     const block = line.endsWith('}') ? /(?:^|[ \t])(\{.*)$/u.exec(line)?.[1] : undefined
     if (block !== undefined) addTo(written, block, at)
   })
   const hosts = new Map<string, Node[]>()
-  for (const node of blocksOf(w, group)) {
+  for (const { node } of blocks) {
     if (node.attrs !== undefined || node.lang !== undefined) addTo(hosts, braceBlock(node), node)
   }
-  return [...hosts].flatMap(([block, nodes]) => {
+  const found = new Set<Node>()
+  for (const [block, nodes] of hosts) {
     const places = written.get(block) ?? []
     // The line of a paragraph is known where each node with this block has one.
-    if (places.length !== nodes.length) return []
-    const paragraphs = nodes.filter((node): node is ParagraphNode => node.type === 'paragraph')
-    return paragraphs.length < nodes.length ? [] : paragraphs.filter((_, at) => isEmptyFrom(w.lines, places[at]! + 1))
-  })
+    if (places.length !== nodes.length || nodes.some(({ type }) => type !== 'paragraph')) continue
+    nodes.forEach((node, at) => { if (isEmptyFrom(lines, places[at]! + 1)) found.add(node) })
+  }
+  return found
+}
+
+/** Whether the paragraph `node` can lose its attributes to an empty line, which has no report yet. */
+function canLoseAttributes(w: RepairWriter, node: Node): node is ParagraphNode {
+  return node.type === 'paragraph' && !isLostWhole(w, node) && hasAttributeLine(node) && !holdsAttributeLoss(w, node) &&
+    losesAttributeLine(node, true)
 }
 
 /**
@@ -274,10 +292,12 @@ function paragraphsInFront(w: RepairWriter & Pick<Writer, 'lines'>, group: reado
  * where it reads as text, with the breaks around each. The comparison does not reach one behind another block that is lost there.
  */
 export function loseAttributeLines(w: RepairWriter & Pick<Writer, 'lines'>, group: readonly Node[]): void {
-  const canLose = (node: Node): boolean => node.type === 'paragraph' && !isLostWhole(w, node) && hasAttributeLine(node) &&
-    !holdsAttributeLoss(w, node) && losesAttributeLine(node, true)
-  if (!blocksOf(w, group).some(canLose)) return
-  for (const node of paragraphsInFront(w, group).filter(canLose)) {
+  const blocks = blocksOf(w, group)
+  const open = blocks.flatMap(({ node, isCovered }) => !isCovered && canLoseAttributes(w, node) ? [node] : [])
+  if (open.length === 0) return
+  const inFront = paragraphsInFront(w.lines, blocks)
+  for (const node of open) {
+    if (!inFront.has(node)) continue
     loseAttributes(w, node)
     loseEdgeBreaks(w, node)
   }
