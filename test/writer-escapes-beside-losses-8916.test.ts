@@ -400,7 +400,8 @@ describe('a block behind a paragraph that is written as blank lines', () => {
     const split = paragraph(text('a'), softBreak, text(''), softBreak, text('b'))
     const [source, reports] = write(documentOf(quote(blank(), blank(), split)))
     expect(source).toBe('>\n>\n>\n>\n> a\n>\n> b\n')
-    expect(reports).toEqual([lost, node('/children/0/children/1/children/0'), node('/children/0/children/2/children/2')])
+    expect(reports).toEqual([lost, node('/children/0/children/1/children/0'), node('/children/0/children/2/children/2'),
+      node('/children/0/children/2/children/3')])
   })
 
   it('reports the child of each such paragraph behind a text that holds a blank line', () => {
