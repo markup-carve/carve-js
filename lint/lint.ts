@@ -334,6 +334,10 @@ function markLeafLines(node: Node, path: string, context: LintContext): void {
   if (pos === undefined) return
   const type = node.type === 'comment' && node.form === 'block' ? 'comment_block' : node.type
   markNodeLines(context.lines, type, path, pos.startLine, pos.endLine)
+  if (node.pos !== undefined) return
+  // The first line of the joined row starts behind its container prefixes, as `markContent` says for a row with a `pos`.
+  const line = context.lines[pos.startLine - 1]
+  if (line !== undefined) line.content = context.chars[context.layouts.get(path)?.startOffset ?? 0] ?? line.start
 }
 
 /** Dispatch source facts only for node kinds that can contribute them. */

@@ -1,4 +1,4 @@
-// C2-W-106: generated from data/lint-rules.json by lint/generate-catalog.ts. Do not edit.
+// C2-W-106: generated from data/lint-rules.json and data/lint-rules-ahead.json by lint/generate-catalog.ts. Do not edit.
 export const CATALOG = {
   "a11y/image-alt": { severity: "warning", default: "on", messages: [
     "image has empty alternative text and is not marked decorative",
@@ -861,6 +861,14 @@ export const CATALOG = {
     [
       "Markdown `**strong**` is literal text in Carve, asterisks included. ",
       "Carve strong is a single `*`.",
+    ].join(''),
+  ], conditions: [
+    "",
+  ] },
+  "markdown-table-separator-row": { severity: "warning", default: "on", messages: [
+    [
+      "A Markdown table separator row is an ordinary row of dashes in Carve",
+      ". Mark the header cells with `|=` and delete this row.",
     ].join(''),
   ], conditions: [
     "",

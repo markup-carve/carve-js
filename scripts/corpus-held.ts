@@ -14,6 +14,8 @@ export const HELD: ReadonlyMap<string, { fields: readonly string[], fix: string 
     [id, { fields: ['html'], fix: 'carve#8723, carve#8743: images behind notes and delimiters that stay open' }] as const),
   ...['CC-8310', 'CC-8311'].map((id) =>
     [id, { fields: ['diagnosticsComplete'], fix: 'carve#8855: the next pin reports the emphasis around math' }] as const),
+  ...['CC-717', 'CC-1819'].map((id) =>
+    [id, { fields: ['diagnostics:deprecated-separator-row'], fix: 'carve#8881: the next pin splits the row over two rules' }] as const),
   ['CC-1233', { fields: ['html'], fix: 'carve#8878: the next pin writes the attributes of a tab on its panel' }],
 ])
 
@@ -79,7 +81,9 @@ export const REFUSED_AT: ReadonlyMap<string, string> = new Map([
  * The rows of the pinned lint catalog this engine does not register or does not pass the catalog check of yet, each with
  * its ticket; one that passes is a stale hold.
  */
-export const HELD_RULES: Holds = new Map()
+export const HELD_RULES: Holds = new Map([
+  ['deprecated-separator-row', 'carve#8881: the next pin gives the rule a trigger with fewer than three hyphens'],
+])
 
 /** The supplied trees of trees/nodes.json the reader still refuses, each with its ticket; one that is accepted is a stale hold. */
 export const HELD_SUPPLIED: Holds = new Map()

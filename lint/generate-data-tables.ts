@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { isMain } from '../scripts/is-main.mjs'
+import { insertById } from './ahead.ts'
 import { modelPattern, type RuleId } from './model-pattern.ts'
 import { hasLinearMatcher, isAttributeBlockPattern } from './linear-patterns.ts'
 type Expr = unknown
@@ -516,13 +517,17 @@ function contains(haystack: unknown, needle: unknown): boolean {
   return typeof haystack === 'string' && typeof needle === 'string' && haystack.includes(needle)
 }
 
-function someFrom(list: unknown, from: number, where: (item: unknown) => boolean): boolean {
+/** What a lookup files a record under, and a test of one item. */
+type Key = (item: unknown) => unknown
+type Where = (item: unknown) => boolean
+
+function someFrom(list: unknown, from: number, where: Where): boolean {
   if (!Array.isArray(list)) return false
   for (let index = from; index < list.length; index++) if (where(list[index])) return true
   return false
 }
 
-function countFrom(list: unknown, from: number, where: (item: unknown) => boolean): number {
+function countFrom(list: unknown, from: number, where: Where): number {
   if (!Array.isArray(list)) return 0
   let found = 0
   for (let index = from; index < list.length; index++) if (where(list[index])) found++
@@ -580,7 +585,7 @@ function recordsOf(over: Over, types: ReadonlySet<string>): readonly Located[] {
 // C2-W-141: the first record of the types whose key equals the value, the last one that starts before the record
 // (side -1) or the first one that starts after it (side 1).
 function lookupIndex(site: number, over: Over, types: ReadonlySet<string> | undefined,
-  key: ((item: unknown) => unknown) | undefined): Map<unknown, Located[]> {
+  key: Key | undefined): Map<unknown, Located[]> {
   let index = lookupSites.get(site)
   if (index === undefined) {
     index = new Map()
@@ -604,13 +609,13 @@ function lookupIndex(site: number, over: Over, types: ReadonlySet<string> | unde
 
 // C2-W-150: with all, every record of the types whose key equals the value, in document order.
 function lookupAll(site: number, over: Over, types: ReadonlySet<string> | undefined,
-  key: ((item: unknown) => unknown) | undefined, value: unknown, filter?: (item: unknown) => boolean): readonly Located[] {
+  key: Key | undefined, value: unknown, filter?: Where): readonly Located[] {
   const list = lookupIndex(site, over, types, key).get(value) ?? []
   return filter === undefined ? list : list.filter(filter)
 }
 
-function lookupAt(site: number, over: Over, types: ReadonlySet<string> | undefined, key: ((item: unknown) => unknown) | undefined,
-  value: unknown, start: number, side: -1 | 0 | 1, filter?: (item: unknown) => boolean): Located | undefined {
+function lookupAt(site: number, over: Over, types: ReadonlySet<string> | undefined, key: Key | undefined,
+  value: unknown, start: number, side: -1 | 0 | 1, filter?: Where): Located | undefined {
   const found = lookupIndex(site, over, types, key).get(value)
   if (found === undefined) return undefined
   if (side === 0) return filter === undefined ? found[0] : found.find(filter)
@@ -629,7 +634,7 @@ function lookupAt(site: number, over: Over, types: ReadonlySet<string> | undefin
   return undefined
 }
 
-function findIn(list: unknown, where: (item: unknown) => boolean): unknown {
+function findIn(list: unknown, where: Where): unknown {
   if (!Array.isArray(list)) return undefined
   for (const item of list) if (where(item)) return item
   return undefined
@@ -709,13 +714,18 @@ function fieldValues(name: string, args: Expr[], field: string, sets: Record<str
 
 /**
  * The pinned model with the rules of `data/lint-model-ahead.json` in place of its own rules of the same ids: rulings of
- * the specification newer than the pin. An id the pin already states that way is stale and has to leave the file.
+ * the specification newer than the pin. The rules of an id the pin lacks stand at their place by id. An id the pin already
+ * states that way is stale and has to leave the file.
  */
 function currentModel(json: string, ahead: string): Model {
   const model = JSON.parse(json) as Model
   const newer = (JSON.parse(ahead) as Pick<Model, 'rules'>).rules
   for (const id of new Set(newer.map((rule) => rule.id))) {
     const own = (rules: readonly DataRule[]): DataRule[] => rules.filter((rule) => rule.id === id)
+    if (own(model.rules).length === 0) {
+      insertById(model.rules, own(newer))
+      continue
+    }
     if (own(newer).length !== own(model.rules).length) throw new Error(`lint-model-ahead: the pin has other rules for ${id}`)
     if (JSON.stringify(own(newer)) === JSON.stringify(own(model.rules))) throw new Error(`lint-model-ahead: the pin already states ${id}`)
     const next = own(newer).values()

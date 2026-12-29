@@ -88,6 +88,8 @@ For `snippet-in-heading-id`, the fixer puts an id line above a heading whose gen
 
 Under `--fix` each rule keeps the state it has under `lint` (C2-T-049, C2-T-031). `markdown-strong-double-star`, `markdown-strikethrough-double-tilde` and `heading-closing-hashes` are on. The `deprecated-` rules and `thematic-break-spelling` are migration notices (C2-W-156): they rewrite only a document that declares a Carve version below 0.2, under `--upgrade`, or when `--rules` turns them on, and `--rules` turning one off keeps it off over both. The `djot-` rules are off unless `--rules` turns them on; `--upgrade` does not. So `carve fix` leaves `a =x= b` in a 0.2 document as written, and `carve fix --upgrade` writes `a {=x=} b`. A rule whose message offers two replacements, such as `deprecated-bare-underline` (braced underline or the slash pair), has no fix.
 
+`carve lint` reports the separator row of a pasted Markdown table, such as `|---|`, as `markdown-table-separator-row` when every cell has three or more hyphens. The rule is on by default and has no fix: mark the header cells with `|=` and delete the row, or convert the table with `carve import --from gfm`. A row with a shorter run gets the migration notice `deprecated-separator-row`.
+
 A fix is applied only when it holds:
 
 - Where two rules report one range with different replacements, the range is left as written. `~t~` is Djot subscript and also the 0.1 strike, so `carve fix --upgrade --rules '{"djot-subscript-tilde":"on"}'` leaves it, `carve fix --upgrade` writes the strike, and `--upgrade --rules '{"djot-subscript-tilde":"on","deprecated-bare-strike":"off"}'` the subscript.
