@@ -81,14 +81,21 @@ interface OpenCaption extends LostCaption {
 
 /** Whether something was lost behind `mark` that stands outside of the content of `captions`: the comparison can have stopped there. */
 function losesOutside(w: Writer, mark: LossMark, blocks: readonly Node[], captions: readonly LostCaption[]): boolean {
+  const lost = w.losses.nodes.slice(mark.entries).map((node) => node === null ? null : standIn(node))
   // One node can stand at several places.
-  const outside = new Map<Node, number>()
+  const outside = new Map(lost.map((node) => [node, 0]))
   const count = (nodes: readonly Node[], by: number): void => {
-    for (const node of writtenNodes(nodes).map(standIn)) outside.set(node, (outside.get(node) ?? 0) + by)
+    for (const node of writtenNodes(nodes)) {
+      const place = standIn(node)
+      const known = outside.get(place)
+      if (known !== undefined) outside.set(place, known + by)
+    }
   }
   count(blocks, 1)
+  // A lost node that stands nowhere in the blocks is one that the writer made.
+  if (lost.some((node) => node === null || outside.get(node) === 0)) return true
   for (const { caption } of captions) count(caption.children, -1)
-  return w.losses.nodes.slice(mark.entries).some((node) => node === null || outside.get(standIn(node)) !== 0)
+  return lost.some((node) => outside.get(node) !== 0)
 }
 
 /** The captions of the group below a lost block, and those in a container that do not read back or whose reading is not known. */
