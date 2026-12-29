@@ -76,9 +76,10 @@ function leadOf(node: Node, labelOf: LabelOf): string {
 /** The mark in front of a name. */
 const NAME_MARK = { mention: '@', tag: '#' }
 
-/** The same, with the mark of a name and the address of an autolink, so that no name is found in another word. */
+/** The same, with the mark of a name and the sources that hold no other token, so that no name is found in one of these. */
 const markedLead: typeof leadOf = (node, labelOf) => {
   if (node.type === 'mention' || node.type === 'tag') return NAME_MARK[node.type] + shownOf(node)
+  if (node.type === 'block_extension') return node.source?.body ?? ''
   return node.type === 'autolink' ? node.text ?? node.href : leadOf(node, labelOf)
 }
 
@@ -338,12 +339,19 @@ function lastRangeAt(ranges: readonly Range[], at: number): Range | undefined {
 /** Where the mentions and tags of a tree stand in its source, read back or not. No node of the tree stands twice. */
 export class NamePlaces {
   private readonly starts = new Map<Node, number>()
+  private readonly taken: ReadonlySet<number>
   private readonly ranges: readonly Range[]
 
   constructor(document: DocumentNode, source: string, formKind: FormKind) {
     const tokens = tokensOf(document, formKind, undefined, writtenLabel, markedLead)
     this.ranges = rangesOf(tokens, source).filter((range) => range !== undefined)
     for (const { node, start } of this.ranges) if (node.type === 'mention' || node.type === 'tag') this.starts.set(node, start)
+    this.taken = new Set(this.starts.values())
+  }
+
+  /** Whether one of them stands at `at`. */
+  isTaken(at: number): boolean {
+    return this.taken.has(at)
   }
 
   startOf(node: Node): number | undefined {

@@ -42,6 +42,8 @@ describe('C2-W-117: a lost mention or tag beside a copied citation (carve#8974)'
     ['in front of one that is kept', [cited('[@bob]'), text(' x'), mention(), text(' '), mention()], [2, 4], '[@bob] x@bob @bob', lost(2)],
     ['in front of the citation', [text('x'), mention(), text(' '), cited('[@bob]')], [1], 'x@bob [@bob]', lost(1)],
     ['behind a text that spells it', [cited('[@k]'), text(' @bob x'), mention()], [2], '[@k] \\@bob x@bob', lost(2)],
+    ['behind one that grew to an equal one', [mention(), text('s '), cited('x'), mention('bobs')], [0, 3], '@bobs x@bobs',
+      [`field-unspellable ${at(0)}/target`, ...lost(3)]],
     ['that no source gives', [cited('[@k]'), text(' '), mention('12')], [2], '[@k] @12', lost(2)],
   ])('is reported %s', (_, children, names, line, reports) => {
     expect(write(tree(paragraph(...children)), names.map(at))).toEqual([`${line}\n`, reports])

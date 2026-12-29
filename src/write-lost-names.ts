@@ -124,10 +124,12 @@ class OwnNames {
     return this.byStart.delete(start)
   }
 
-  /** How many are left of each name. */
+  /** How many are left of each name, without those in the place of one of the tree. */
   left(): Map<string, number> {
     const counts = new Map<string, number>()
-    for (const node of this.byStart.values()) counts.set(keyOf(node), (counts.get(keyOf(node)) ?? 0) + 1)
+    for (const [start, node] of this.byStart) {
+      if (!this.places.isTaken(start)) counts.set(keyOf(node), (counts.get(keyOf(node)) ?? 0) + 1)
+    }
     return counts
   }
 }
