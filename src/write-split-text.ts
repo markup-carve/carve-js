@@ -16,6 +16,7 @@ import { attributeKeys, INLINE_TYPES } from './write-live-constructs.ts'
 import { hasInlineSource } from './write-source-places.ts'
 import { isUnmarked } from './write-split-lines.ts'
 import { withKeptLinks } from './write-lost-links.ts'
+import { unreportedBreaks } from './write-lost-breaks.ts'
 import { lossOf } from './write-state.ts'
 
 const STRUCTURE = 'structure-unspellable'
@@ -508,9 +509,17 @@ function reportedAround(leaves: readonly SplitLeaf[], reported: ReadonlySet<stri
   return around
 }
 
-/** The write of `withKeptLinks`. The reports of a leaf that a text over a blank line splits stand at the nodes that are lost. */
+/**
+ * The write of `withKeptLinks`. The reports of a leaf that a text over a blank line splits stand at the nodes that are lost, and
+ * each soft break without a source has one.
+ */
 export function withLossReports(...args: Parameters<typeof withKeptLinks>): Written {
-  return withSplitTextReports(args[0], withKeptLinks(...args))
+  const [document] = args
+  const written = withSplitTextReports(document, withKeptLinks(...args))
+  const { output } = written
+  const breaks = unreportedBreaks(document, output.diagnostics)
+  return breaks.size === 0 ? written
+    : { ...written, output: { ...output, diagnostics: withLosses(document, output.diagnostics, breaks) } }
 }
 
 function withSplitTextReports(document: DocumentNode, written: Written): Written {
