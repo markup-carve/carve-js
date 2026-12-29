@@ -1,5 +1,6 @@
 // C2-W-094: a bracket in text forms a construct only with what stands behind its pair, so some are left to the read-back.
 import { childNodes, type Node } from './ast.ts'
+import { CODE_LIKE } from './write-tables.ts'
 
 const NODE = '\0'
 
@@ -17,7 +18,6 @@ const holds = (node: Node, char: string): boolean =>
 // The writer gives every bracket in these its backslash (C2-W-094).
 const BRACKETED: ReadonlySet<string> = new Set(['link', 'image', 'span', 'inline_footnote', 'inline_extension'])
 const isBracketed = (node: Node): boolean => BRACKETED.has(node.type) || node.type === 'footnote_ref'
-const VERBATIM: ReadonlySet<string> = new Set(['code', 'math', 'raw_inline'])
 // C2-W-090: `!` and `^` in front of a node that starts with a bracket or a backtick can form a construct with it.
 const GLUES: ReadonlySet<string> = new Set(['link', 'span', 'code'])
 
@@ -85,16 +85,16 @@ function unpaired(text: string): [openers: number, closers: number] {
   return [openers, closers]
 }
 
-/** The number of backticks in the texts of `node`, where a verbatim node counts as `verbatim`. */
-function backticks(node: Node, verbatim: number): number {
-  if (node.type === 'text') return node.value.split('`').length - 1
-  return VERBATIM.has(node.type) ? verbatim : childNodes(node).reduce((sum, child) => sum + backticks(child, verbatim), 0)
-}
+const textHoldsTick = (node: Node): boolean => holds(node, '`')
 
-/** Whether a backtick in the text of one of the `leaves` can take one of a pair, so that a code span opens across two of them. */
+const holdsCode = (node: Node): boolean => CODE_LIKE.has(node.type) || childNodes(node).some(holdsCode)
+
+/** Whether `leaf` can write a backtick, also from a field such as a link destination or an attribute. */
+const writesTick = (leaf: Node): boolean => holdsCode(leaf) || JSON.stringify(leaf).includes('`')
+
+/** Whether a backtick in the text of one of the `leaves` can pair with one of another, so that a code span opens across them. */
 function ticksAcross(leaves: readonly Node[]): boolean {
-  const counts = leaves.map((leaf) => backticks(leaf, 2)).filter((count) => count > 0)
-  return counts.length > 1 && counts.reduce((sum, count) => sum + count, 0) > 2 && leaves.some((leaf) => backticks(leaf, 0) > 0)
+  return leaves.some(textHoldsTick) && leaves.filter(writesTick).length > 1
 }
 
 /**

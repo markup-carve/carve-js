@@ -53,4 +53,21 @@ describe('an item below a first marker that loses its only CR', () => {
   it('keeps a code span below an item whose backtick could take its opener', () => {
     expect(fmt('- \r\r\n- \\`a\\`\n- `c`\n')[0]).toBe('- \r\n- \\`a\\`\n- `c`\n')
   })
+
+  it.each<[string, string, string]>([
+    ['a text', '- \r\r\n- `a\n- b`\n', '- \r\n- \\`a\n- b`\n'],
+    ['a literal span', '- \r\r\n- `a\n- !`b`\n', '- \r\n- \\`a\n- !`b`\n'],
+    ['a link destination', '- \r\r\n- `a\n- [x](u`v)\n', '- \r\n- \\`a\n- [x](u`v)\n'],
+    ['an attribute', '- \r\r\n- `a\n- [x]{t=`}\n', '- \r\n- \\`a\n- [x]{t=`}\n'],
+  ])('escapes a backtick that could pair with one of another item in %s', (_, input, source) => {
+    expect(fmt(input)[0]).toBe(source)
+  })
+
+  it.each<[string, string, string, string[]]>([
+    ['another CR', '- \r\r\n- }\n\n> x\n^ ![a\r\r\n  b](u)\n', '- \r\n- \\}\n\n> x\n^ ![a\r\n  b](u)\n',
+      [...lost(0, 1), 'field-unspellable /children/1/caption/children/0/children/0/alt']],
+    ['a bracket that waits for the read-back', '- \r\r\n- }\n\n> x\n^ [b]{\n', '- \r\n- \\}\n\n> x\n^ [b]{\n', lost(0, 1)],
+  ])('escapes as usual where a caption holds %s', (_, input, source, losses) => {
+    expect(fmt(input)).toEqual([source, losses])
+  })
 })

@@ -1,7 +1,7 @@
 // C2-W-016: a line of one CR reads back as a blank line, which starts no paragraph and holds no text. So does a soft break
 // that is alone in its paragraph.
 import { pushAll } from './arrays.ts'
-import { childNodes, isInlineParent, type Node, type TextNode } from './ast.ts'
+import { captionOf, childNodes, isInlineParent, type Node, type TextNode } from './ast.ts'
 import { braceBlock } from './write-attributes.ts'
 import type { Check } from './write-check-state.ts'
 import { hasLineEndCrs, lineEndCrs } from './write-line-end-cr.ts'
@@ -83,13 +83,15 @@ function inlinesOf(leaf: Node): Node[] {
 
 const MARKER_OWNERS: ReadonlySet<string> = new Set(['list_item', 'footnote', 'definition_description'])
 
-/** The blocks below `roots` and the roots themselves, without the inline content. */
+/** The blocks below `roots`, their captions and the roots themselves, without the inline content. */
 function blocksOf(roots: readonly Node[]): Node[] {
   const found: Node[] = []
   const pending = [...roots]
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     found.push(node)
     if (!isInlineParent(node)) pushAll(pending, childNodes(node))
+    const caption = captionOf(node)
+    if (caption) pending.push(caption)
   }
   return found
 }
