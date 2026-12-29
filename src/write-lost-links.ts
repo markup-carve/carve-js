@@ -12,6 +12,7 @@ import { NO_COPIES, type Origins, originsOf, targetsOf } from './write-copied-ra
 import { CODE_LIKE } from './write-tables.ts'
 import { CONTEXT, lettersOf, pointerKey, shownOf } from './write-live-constructs.ts'
 import { lossOf } from './write-state.ts'
+import { copyOccurrences } from './write-writable.ts'
 import type { WriteOptions, WriteOutput, WriterStats } from './write.ts'
 
 /** The fields whose loss takes the target of a node. */
@@ -287,21 +288,54 @@ function shortKeys(wanted: Pointers, found: Pointers): string[] {
     fullOnes(pointers).length > fullOnes(found.byKey.get(key)).length ? [key] : [])
 }
 
+/** The full references of the source, each with the one of the tree whose target it has. */
+function fullOwners(keys: readonly string[], found: Pointers, origins: Origins): Map<Pointer, Node> {
+  const owners = new Map<Pointer, Node>()
+  // A step back in the source costs time, so the nodes come in its order and not key by key.
+  const inOrder = keys.flatMap((key) => fullOnes(found.byKey.get(key)))
+    .sort((a, b) => (a.full?.pos?.startOffset ?? 0) - (b.full?.pos?.startOffset ?? 0))
+  for (const pointer of inOrder) {
+    const owner = pointer.full && origins.ownerOf(pointer.full)
+    if (owner !== undefined) owners.set(pointer, owner)
+  }
+  return owners
+}
+
+/**
+ * Whether `found` shows the first word of `reported`. The target of a reference that the source drops with its table cell can be
+ * found in a later one, which does not.
+ */
+function showsStartOf(reported: Pointer | undefined, found: Pointer): boolean {
+  const word = /[\p{L}\p{N}]+/u.exec(reported?.text ?? '')?.[0]
+  return word !== undefined && found.text?.includes(word) === true
+}
+
 /**
  * Adds to `silent` the full references with one of `keys` that the source has no full reference for and no report covers. The
  * writer never spells one in a shorter form, so a shortcut reference to the same key is the label of a lost one.
  */
-function addLostFullOnes(keys: readonly string[], wanted: Pointers, found: Pointers, originsIn: () => Origins, coverage: Covered,
+function addLostFullOnes(keys: readonly string[], document: DocumentNode, source: string, found: Pointers, coverage: Covered,
   silent: Set<string>): void {
   if (keys.length === 0) return
-  const origins = originsIn()
+  // A node that stands twice has no target of its own.
+  const copy = copyOccurrences(document)
+  const wanted = pointersOf(copy, true)
+  const owners = fullOwners(keys, found, targetsOf(copy, source))
   for (const key of keys) {
-    const back = fullOnes(found.byKey.get(key)).map((pointer) =>
-      ({ ...pointer, node: (pointer.full && origins.ownerOf(pointer.full)) ?? pointer.node }))
-    const { lost, rest } = placedOf(fullOnes(wanted.byKey.get(key)), back)
+    const fulls = fullOnes(wanted.byKey.get(key))
     // A node with a report is the lost one, so the others come first.
-    const open = lost.filter((pointer) => !silent.has(pointer.path) && !isCovered(pointer, coverage))
-    for (const { path } of matched(open, wanted.letters, rest, found.letters).lost) silent.add(path)
+    const open = fulls.filter((pointer) => !silent.has(pointer.path) && !isCovered(pointer, coverage))
+    const openNodes = new Set(open.map(({ node }) => node))
+    const openTexts = new Set(open.map(({ text }) => text))
+    const byNode = new Map(fulls.map((pointer) => [pointer.node, pointer]))
+    const back = fullOnes(found.byKey.get(key)).map((pointer) => {
+      const node = owners.get(pointer)
+      if (node === undefined || (openTexts.has(pointer.text) && byNode.get(node)?.text !== pointer.text)) return pointer
+      return openNodes.has(node) || showsStartOf(byNode.get(node), pointer) ? { ...pointer, node } : pointer
+    })
+    const { lost, rest } = placedOf(fulls, back)
+    const left = lost.filter(({ node }) => openNodes.has(node))
+    for (const { path } of matched(left, wanted.letters, rest, found.letters).lost) silent.add(path)
   }
 }
 
@@ -338,7 +372,7 @@ function lostLinks(document: DocumentNode, { output: { source, diagnostics }, re
   }
   // A node with another text because a node in it is lost is no loss of its own.
   for (const { path } of unlike) if (!above.has(path)) silent.add(path)
-  addLostFullOnes(short, wanted, found, () => targetsOf(document, source), coverage, silent)
+  addLostFullOnes(short, document, source, found, coverage, silent)
   return { count: paths.size, silent, paths, origins }
 }
 

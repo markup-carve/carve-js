@@ -277,6 +277,23 @@ describe('C2-W-117: a reference whose label the source reads as a shortcut refer
     expect(losses).toContain('structure-unspellable /children/0/children/0/children/1')
     expect(losses).not.toContain('structure-unspellable /children/0/children/2')
   })
+
+  it('is not reported behind one that a table cell drops', () => {
+    const row = [{ type: 'table_cell' as const, header: false, children: [
+      { type: 'cell_paragraph' as const, children: [reference('a', 'u', { type: 'hard_break' })] }] }]
+    const table: Block = { type: 'table', columns: [{ type: 'table_column' }],
+      children: [{ type: 'table_body', children: [{ type: 'table_row', children: row }] }] }
+    expect(write(tree(table, paragraph(reference('a', 'u', text('two'))), definition('a', 'u')))).toEqual(
+      [`| \\  |\n\n[two][a]${second}`, lost(`${'/children/0'.repeat(6)}`)])
+  })
+
+  it('is reported at its own place where one node stands at several', () => {
+    const node = reference('a', 'u', picture)
+    const document = tree(paragraph(text('![z][a]'), link('l', node), link('l', node), node), definition('a', 'u'))
+    const [, losses] = write(document)
+    expect(losses).toContain('structure-unspellable /children/0/children/1/children/0')
+    expect(losses).not.toContain('structure-unspellable /children/0/children/2/children/0')
+  })
 })
 
 it('reports each link of generated trees that the source lacks', () => {
