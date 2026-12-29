@@ -17,6 +17,7 @@ Releases up to 0.1.6 are in [CHANGELOG-0.1.md](CHANGELOG-0.1.md).
 - The writer reports a lost full reference whose label reads back as a shortcut reference, also beside a lost image in it (#7019).
 - `deprecated-separator-row` no longer reports a row below a head, a colon between hyphens or a no-break space, and it reads a row with an attribute block, and a comment or continuation row above it. A wide row of hyphens with one other cell no longer takes exponential time ([carve#8881](https://github.com/markup-carve/carve/issues/8881)).
 - `comment-splits-table-row` also reports a comment below the first line of a table that starts a list item, a description or a footnote ([carve#8881](https://github.com/markup-carve/carve/issues/8881)).
+- `carve fix` leaves a line as written when another fix turns the text around it into code, such as `+ added` in a code block of a `+` list item (#7048).
 
 ### Improvements
 
