@@ -14,14 +14,18 @@ import { childNodes, inlineTitleOf, isBreak, isInlineParent, type RubyNode, writ
 import { BRACED_MARKS } from './inline-tables.ts'
 import { codePointBefore, isAsciiAlphanumeric } from './unicode.ts'
 import { braceBlock } from './write-attributes.ts'
+import { writesFallback } from './write-pairs.ts'
 import { closesPlace } from './write-source-places.ts'
 import { usesHardBreakOpener } from './write-hard-break-div.ts'
 import { BRACKETED, type Check, CLOSING_MARKS, contentClosers, escapeAt, isEscaped } from './write-check.ts'
 
 /** One leaf of the inline content of a block: a text node, a break, or the markup of another inline node. */
-// `last` is the character that a bare name shows toward the text behind it.
+// `last` is the character that a bare name shows toward the text behind it, `unspelled` a node without a source form here.
 type Leaf = { text: TextNode, lineStart: boolean }
-  | { text: null, kind: 'break' | 'markup' | 'space', dash?: boolean, mark?: string, backslash?: boolean, last?: number }
+  | {
+    text: null, kind: 'break' | 'markup' | 'space',
+    dash?: boolean, mark?: string, backslash?: boolean, last?: number, unspelled?: boolean,
+  }
 
 interface KindBlock {
   leaves: Leaf[]
@@ -40,6 +44,7 @@ interface KindBlock {
 function addKindBlock(owners: Map<TextNode, KindBlock>, nodes: readonly Node[], bareBreaks: boolean, switches: ModeSwitches): void {
   const block: KindBlock = { leaves: [], reference: hasReference(nodes), switches }
   flatten(nodes, block.leaves, bareBreaks)
+  keepUnspelledReports(block.leaves)
   block.places = new Map()
   block.leaves.forEach((leaf, index) => {
     if (leaf.text === null) return
@@ -93,6 +98,12 @@ function groupKindBlocks(check: Check, group: readonly Node[]): Map<TextNode, Ki
   return owners
 }
 
+/** A block with a node that Carve source cannot spell reports a loss, so each name in it counts as other markup. */
+function keepUnspelledReports(leaves: readonly Leaf[]): void {
+  if (!leaves.some((leaf) => leaf.text === null && leaf.unspelled === true)) return
+  for (const leaf of leaves) if (leaf.text === null) delete leaf.last
+}
+
 function flatten(nodes: readonly Node[], out: Leaf[], bareBreaks: boolean): void {
   // C2-I-090: whether the character in front of the next node is a word character, which lets no sigil start a name.
   let word = false
@@ -117,7 +128,14 @@ function flattenMarkup(node: Node, out: Leaf[], bareBreaks: boolean, behindWord:
   // The closer of a paired node starts with its mark in either form, so a text brace before it reads as `{` and that mark.
   const mark = BRACKETED.has(node.type) ? undefined : CLOSING_MARKS.get(node.type)
   const last = behindWord ? undefined : nameEnd(node)
-  out.push({ text: null, kind: 'markup', dash, ...(mark === undefined ? {} : { mark }), ...(last === undefined ? {} : { last }) })
+  out.push({ text: null, kind: 'markup', dash, ...(mark === undefined ? {} : { mark }), ...(last === undefined ? {} : { last }),
+    ...(isUnspelled(node, last) ? { unspelled: true } : {}) })
+}
+
+/** Whether `node` has no source form at its place. `last` is its `nameEnd` there. */
+function isUnspelled(node: Node, last: number | undefined): boolean {
+  if (node.type === 'mention' || node.type === 'tag') return last === undefined
+  return node.type === 'ruby' || node.type === 'small_caps' || (node.type === 'inline_extension' && writesFallback(node))
 }
 
 /** C2-I-092: a letter somewhere, runs joined by single dots, and no hyphen at the end. */
@@ -133,19 +151,14 @@ function nameEnd(node: Node): number | undefined {
   return node.type === 'abbreviation' && node.key !== '' && braceBlock(node) === '' ? codePointBefore(node.key, node.key.length) : undefined
 }
 
-/**
- * The parentheses around an annotation are written, so no run crosses them (C2-A-175). A ruby has no source form, so a
- * name in it counts as other markup: it stands in a form that already reports a loss.
- */
+/** The parentheses around an annotation are written, so no run crosses them (C2-A-175). */
 function flattenPairs({ pairs }: RubyNode, out: Leaf[], bareBreaks: boolean): void {
-  const start = out.length
   for (const { base, annotation } of pairs) {
     for (const list of [base, annotation]) {
       flatten(list, out, bareBreaks)
       out.push({ text: null, kind: 'markup' })
     }
   }
-  for (const leaf of out.slice(start)) if (leaf.text === null) delete leaf.last
 }
 
 /** C2-I-047: the backslash of a written hard break is no whitespace, so a delimiter before it can open. */

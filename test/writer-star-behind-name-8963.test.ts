@@ -52,4 +52,19 @@ describe('a delimiter directly behind a bare name', () => {
     expect(write(ruby, text(' '), tag('é'))).toEqual(
       ['#t/\\*)*\\/(*@b*/*) #é\n', ['/children/0/children/0', '/children/0/children/2']])
   })
+
+  it('reports only the lost name where another name does not form', () => {
+    const strong: Inline = { type: 'strong', children: [mention('bob'), text('*, c'), mention('jim')] }
+    expect(write(text('*a '), strong)).toEqual(['\\*a *@bob\\*\\, c@jim*\n', ['/children/0/children/1/children/2']])
+  })
+
+  it('keeps the report of a mention in small caps behind a letter', () => {
+    const caps: Inline = { type: 'small_caps', children: [mention('b'), text('*} c')] }
+    expect(write(text('*a'), caps)).toEqual(
+      ['\\*a@b*} c\n', ['/children/0/children/1', '/children/0/children/1/children/0']])
+  })
+
+  it.each(['\\*a {*@bob\\*, c*}\n', '\\/a {/@bob\\/, c/}\n'])('keeps the braces of a pair as behind a letter: %s', (source) => {
+    expect(format(source)).toBe(source)
+  })
 })
