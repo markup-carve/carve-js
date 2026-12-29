@@ -1,12 +1,16 @@
 // C2-W-016: a CR at the end of a written line is read as part of the line ending, so no spelling keeps it.
 import { pushAll, pushReversed } from './arrays.ts'
-import { captionOf, childNodes, type CommentNode, type HeadingNode, type Node, type ParagraphNode, type TextNode } from './ast.ts'
+import {
+  captionOf, childNodes, type CommentNode, type HeadingNode, isInlineParent, type Node, type ParagraphNode, type TextNode,
+} from './ast.ts'
+import { braceBlock } from './write-attributes.ts'
 import { edgeBreaks, hasAttributeLine, losesAttributeLine } from './write-blank-content.ts'
 import { isLostWhole, lose, type RepairWriter, type Writer } from './write-state.ts'
+import { LINE_COMMENT } from './write-tables.ts'
 import { countCrEnds } from './write-trim.ts'
 
 // C2-N-081, C2-X-023: these write their source instead of their children.
-function writesSource(node: Node): boolean {
+export function writesSource(node: Node): boolean {
   return node.type === 'include' || node.type === 'block_extension' || (node.type === 'inline_extension' && node.source !== undefined)
 }
 
@@ -161,7 +165,7 @@ function loseLineEndCrs(w: RepairWriter & Pick<Writer, 'lines'>, group: readonly
 }
 
 /** The blocks written in the place of `node`, which is lost, or null where it is written itself. */
-function writtenInPlace(w: RepairWriter, node: Node): readonly Node[] | null {
+export function writtenInPlace(w: RepairWriter, node: Node): readonly Node[] | null {
   if (node.type === 'section') return node.children
   return node.type === 'block_extension' && isLostWhole(w, node) ? node.fallback : null
 }
@@ -171,10 +175,14 @@ function loseAttributes(w: RepairWriter, node: ParagraphNode): void {
   if (node.lang !== undefined) lose(w, node, 'lang')
 }
 
+/** Whether the attributes and the language that the paragraph `node` has are reported. */
+function holdsAttributeLoss(w: RepairWriter, node: ParagraphNode): boolean {
+  return (node.attrs === undefined || w.lost.holds(node, 'attrs')) && (node.lang === undefined || w.lost.holds(node, 'lang'))
+}
+
 /** Whether the paragraph `node` of one text, so without a soft break, has its attributes reported. */
 function isReported(w: RepairWriter, node: ParagraphNode): boolean {
-  return node.children.length === 1 && node.children[0]!.type === 'text' && (node.attrs === undefined || w.lost.holds(node, 'attrs')) &&
-    (node.lang === undefined || w.lost.holds(node, 'lang'))
+  return node.children.length === 1 && node.children[0]!.type === 'text' && holdsAttributeLoss(w, node)
 }
 
 /** Reports the soft breaks in the blank lines that start and end the paragraph `node`. */
@@ -210,5 +218,67 @@ function loseEdges(w: RepairWriter, group: readonly Node[]): void {
     if (node.type === 'table' || (inPlace === null && writesSource(node))) continue
     if (!inLost && inPlace !== null) lostFrom = pending.length
     pushAll(pending, inPlace ?? childNodes(node))
+  }
+}
+
+/** A line without the indent and the quote marks in front of it. */
+export const contentOfLine = (line: string): string => line.replace(/^[ \t>]+/u, '')
+
+/** Whether the first line of `lines` from `at` on that is no comment line is empty. Its line ending takes one CR. */
+function isEmptyFrom(lines: readonly string[], at: number): boolean {
+  let line = contentOfLine(lines[at] ?? '')
+  while (line.startsWith(LINE_COMMENT)) line = contentOfLine(lines[++at] ?? '')
+  return /^[ \t]*\r?$/u.test(line)
+}
+
+/** Adds `item` to the list of `key`. */
+function addTo<T>(lists: Map<string, T[]>, key: string, item: T): void {
+  const list = lists.get(key)
+  if (list === undefined) lists.set(key, [item])
+  else list.push(item)
+}
+
+/** The blocks of `group` and below in document order, without those of a caption or a table. */
+function blocksOf(w: RepairWriter, group: readonly Node[]): Node[] {
+  const found: Node[] = []
+  const pending = [...group].reverse()
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    found.push(node)
+    if (!isInlineParent(node) && node.type !== 'table') pushReversed(pending, writtenInPlace(w, node) ?? childNodes(node))
+  }
+  return found
+}
+
+/** The paragraphs of `group` whose attribute line stands in front of an empty line, behind the comment lines below it. */
+function paragraphsInFront(w: RepairWriter & Pick<Writer, 'lines'>, group: readonly Node[]): ParagraphNode[] {
+  const written = new Map<string, number[]>()
+  w.lines.forEach((line, at) => {
+    const block = line.endsWith('}') ? /(?:^|[ \t])(\{.*)$/u.exec(line)?.[1] : undefined
+    if (block !== undefined) addTo(written, block, at)
+  })
+  const hosts = new Map<string, Node[]>()
+  for (const node of blocksOf(w, group)) {
+    if (node.attrs !== undefined || node.lang !== undefined) addTo(hosts, braceBlock(node), node)
+  }
+  return [...hosts].flatMap(([block, nodes]) => {
+    const places = written.get(block) ?? []
+    // The line of a paragraph is known where each node with this block has one.
+    if (places.length !== nodes.length) return []
+    const paragraphs = nodes.filter((node): node is ParagraphNode => node.type === 'paragraph')
+    return paragraphs.length < nodes.length ? [] : paragraphs.filter((_, at) => isEmptyFrom(w.lines, places[at]! + 1))
+  })
+}
+
+/**
+ * C2-W-117: reports the attributes of the paragraphs of the written `group` whose attribute line stands in front of an empty line,
+ * where it reads as text, with the breaks around each. The comparison does not reach one behind another block that is lost there.
+ */
+export function loseAttributeLines(w: RepairWriter & Pick<Writer, 'lines'>, group: readonly Node[]): void {
+  const canLose = (node: Node): boolean => node.type === 'paragraph' && !isLostWhole(w, node) && hasAttributeLine(node) &&
+    !holdsAttributeLoss(w, node) && losesAttributeLine(node, true)
+  if (!blocksOf(w, group).some(canLose)) return
+  for (const node of paragraphsInFront(w, group).filter(canLose)) {
+    loseAttributes(w, node)
+    loseEdgeBreaks(w, node)
   }
 }

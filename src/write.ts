@@ -49,7 +49,7 @@ import { addSpanMarks } from './write-spans.ts'
 import { withoutLineComments } from './write-line-block-comments.ts'
 import { hasNestedBracketText } from './write-pairs.ts'
 import { splitLineBlocks } from './write-split-lines.ts'
-import { type AuthoredSource, createWriter, lose, type ReadbackWriter, type Writer, type WriterFacts } from './write-state.ts'
+import { type AuthoredSource, createWriter, lose, markLosses, type ReadbackWriter, type Writer, type WriterFacts } from './write-state.ts'
 import { tableFormat } from './write-table.ts'
 import { TableRepair, writtenChildren } from './write-table-repair.ts'
 import { joinOf, loseChangedTexts, loseLineEnds, losePartsAsOne, placesNamed } from './write-text-losses.ts'
@@ -58,6 +58,8 @@ import { escapeLiveText, withoutLiveText } from './write-live-text.ts'
 import { withoutStrayCode } from './write-stray-code.ts'
 import { type LineEndLosses, trimLineEnds } from './write-trim.ts'
 import { writableTree } from './write-writable.ts'
+import { loseAttributeLines } from './write-line-end-cr.ts'
+import { loseCaptions } from './write-lost-captions.ts'
 import { withFilledBodies } from './write-empty-bodies.ts'
 import { withoutLostTitles } from './write-lost-titles.ts'
 import { type GroupSteps, writeGroupBesideLosses } from './write-without-losses.ts'
@@ -234,6 +236,17 @@ function reuseRepeated(w: Writer, run: WriterRun, known: RepeatedGroup): boolean
   return true
 }
 
+function writeGroupWithReports(w: Writer, run: WriterRun, document: DocumentNode, from: number, first: boolean): number {
+  const steps = groupSteps()
+  const mark = markLosses(w)
+  const end = writeGroupBesideLosses(w, { steps, run, document, from, first })
+  if (run.check && w.losses.entries.length > mark.entries && !refused(w)) {
+    loseAttributeLines(w, document.children.slice(from, end))
+    loseCaptions(w, { steps, run, document, from, end, mark })
+  }
+  return end
+}
+
 function writeRepeatedGroup(w: Writer, run: WriterRun, document: DocumentNode, from: number,
   repeated: Map<string, RepeatedGroup>): number {
   const end = groupEnd(w, document.children, from)
@@ -248,7 +261,7 @@ function writeRepeatedGroup(w: Writer, run: WriterRun, document: DocumentNode, f
   const losses = w.losses.entries.length
   const parseVersion = w.parseCache.version
   const readVersion = w.readTreeVersion
-  const result = writeGroupBesideLosses(w, { steps: groupSteps(), run, document, from, first: false })
+  const result = writeGroupWithReports(w, run, document, from, false)
   // A new kept source can change the charge of a later repair even when the group source is the same.
   if (w.parseCache.version !== parseVersion || w.readTreeVersion !== readVersion) repeated.clear()
   if (result === end && losses === w.losses.entries.length && !w.blankFirst &&
@@ -276,7 +289,7 @@ function writeDocumentGroup(w: Writer, run: WriterRun, document: DocumentNode, f
   if (run.path !== 'plan' || nodes.length < 3 || from === 0 || nodes[from]?.type !== 'paragraph' ||
     start === undefined || start <= lastSourceStart) {
     repeated.clear()
-    return writeGroupBesideLosses(w, { steps: groupSteps(), run, document, from, first })
+    return writeGroupWithReports(w, run, document, from, first)
   }
   return writeRepeatedGroup(w, run, document, from, repeated)
 }
