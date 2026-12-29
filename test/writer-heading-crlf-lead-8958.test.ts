@@ -71,6 +71,15 @@ describe('a line ending in front of the content of a heading', () => {
       .toEqual(['structure /0/0', 'structure /0/1', 'field /0/2/value', 'field /0/3/value'])
   })
 
+  it('names the nodes behind the opening break where texts make a blank line', () => {
+    const [code, raw]: Inline[] = [{ type: 'code', value: 'a' }, { type: 'raw_inline', format: 'html', value: 'b' }]
+    expect(write(heading(soft, code!, text(''), raw!, text('c\n\nd')))[1]).toEqual(['structure /0/0', 'structure /0/1', 'field /0/4/value'])
+    expect(write(heading(caps(soft), text('b'), text('\n'), text('\n'), text('a'))))
+      .toEqual(['== b\n\n   a\n', ['structure /0/0', 'field /0/2/value', 'field /0/3/value']])
+    expect(write(heading(caps(soft), text('a\n'), soft, text(' \r'), text('b'))))
+      .toEqual(['== a\n\n    \rb\n', ['structure /0/0', 'field /0/1/value', 'field /0/3/value']])
+  })
+
   it('keeps a CR that content follows, and a line ending behind content', () => {
     expect(write(heading(caps(text('\r')), text('a')))).toEqual(['== \ra\n', ['structure /0/0']])
     expect(write(heading(soft, caps(text('\r')), text('a')))).toEqual(['== \ra\n', ['structure /0/0', 'structure /0/1']])

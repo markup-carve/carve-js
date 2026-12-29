@@ -13,7 +13,7 @@ import { writesSlotOf } from './write-code-runs.ts'
 import { type NodeRange, NodeRanges } from './write-copied-ranges.ts'
 import { formKindOf, leftOutOf } from './write-live-copied.ts'
 import { attributeKeys, holdsCommentOpener, INLINE_TYPES } from './write-live-constructs.ts'
-import { omittedPair, writesFallback } from './write-pairs.ts'
+import { holdsNothing, omittedPair, writesFallback } from './write-pairs.ts'
 import { hasInlineSource } from './write-source-places.ts'
 import { isUnmarked } from './write-split-lines.ts'
 import { withKeptLinks } from './write-lost-links.ts'
@@ -99,6 +99,14 @@ function isBrokenAt(nodes: readonly Node[], at: number): boolean {
   return isInner && isBreak(nodes[at]) && !followsBreak(nodes, at) && (startsWithBlank(nodes, at) || endsInBlank(nodes, at))
 }
 
+/** Whether the text `nodes[at]` of the heading `parent` makes a blank line with a text beside it. */
+function isBrokenByText(parent: Node, nodes: readonly Node[], at: number): boolean {
+  if (nodes.length < 2 || parent.type !== 'heading') return false
+  const breaks = (first: Node | undefined, second: Node | undefined): boolean =>
+    first?.type === 'text' && second?.type === 'text' && ENDS_IN_FEED.test(first.value) && STARTS_WITH_FEED.test(second.value)
+  return breaks(nodes[at - 1], nodes[at]) || breaks(nodes[at], nodes[at + 1])
+}
+
 /** Whether `node` ends the line of a line block that holds it. */
 function endsLine(node: Node): boolean {
   return node.type === 'text' && node.value.includes('\n')
@@ -120,7 +128,7 @@ function placedBelow(document: DocumentNode, root: Placed): Placed[] {
       const above = step === 'children' ? next : undefined
       children.forEach((child, at) => {
         below.push({ node: child, path: single ? `${path}/${step}` : `${path}/${step}/${at}`, above, inCell, inLine, inMark,
-          isBroken: inLine ? endsLine(child) : !inCell && isBrokenAt(children, at),
+          isBroken: inLine ? endsLine(child) : !inCell && (isBrokenAt(children, at) || isBrokenByText(node, children, at)),
           isSecond: child.type === 'soft_break' && followsBreak(children, at) })
       })
     }, undefined, document.extensions)
@@ -420,6 +428,7 @@ class SplitReports {
     const isLast = (placed: Placed, at: number): boolean => placed.above?.node === leaf.node && at === last
     const hasLineComment = leaf.nodes.some(({ node }) => node.type === 'comment' && node.form === 'line')
     const start = contentStart(leaf)
+    let next: Node | undefined
     for (let at = leaf.nodes.length - 1; at >= 0; at--) {
       const placed = leaf.nodes[at]
       if (placed === undefined || (at < start && placed.node.type === 'soft_break')) continue
@@ -427,12 +436,20 @@ class SplitReports {
       if (node.type === 'text') this.settleText(node, leaf, at, isLast(placed, at))
       else if (leaf.around.has(placed) || writesNothing(node, isLast(placed, at))) this.add(path)
       else if (isBreak(node)) this.settleBreak(placed, isLast(placed, at))
-      else if (node.type === 'code') this.settleCode(node, path, leaf.nodes[at + 1]?.node)
-      else if (node.type === 'citation_group') this.settleCitations(node, path)
-      else if (node.type === 'comment') this.settleComment(node, path, hasLineComment)
-      else if (!NAMED_ELSEWHERE.has(node.type)) this.settleNode(placed)
+      else this.settleOwn(placed, next, hasLineComment)
+      // Small caps and nodes that write nothing keep no two spans apart.
+      if (!isUnmarked(node) && !holdsNothing(node)) next = node
     }
     if (this.isStanding(leaf.node)) this.dropped.add(leaf.path)
+  }
+
+  /** Settles a node that is no text and no break, with the node that writes something behind it. */
+  private settleOwn(placed: Placed, next: Node | undefined, hasLineComment: boolean): void {
+    const { node, path } = placed
+    if (node.type === 'code') this.settleCode(node, path, next)
+    else if (node.type === 'citation_group') this.settleCitations(node, path)
+    else if (node.type === 'comment') this.settleComment(node, path, hasLineComment)
+    else if (!NAMED_ELSEWHERE.has(node.type)) this.settleNode(placed)
   }
 
   /** Takes back the reports of the texts in `leaf`, which no text splits, that the source holds as they are. */
@@ -678,7 +695,7 @@ function holdsBlankText(root: DocumentNode): boolean {
     if (isBlankText(node) || (inLine && endsLine(node))) return true
     let isBroken = false
     forEachSlot(node, (nodes) => {
-      isBroken ||= nodes.some((child, at) => child.type === 'text' && isBrokenAt(nodes, at))
+      isBroken ||= nodes.some((child, at) => child.type === 'text' && (isBrokenAt(nodes, at) || isBrokenByText(node, nodes, at)))
       for (const child of nodes) pending.push([child, inLine])
     }, undefined, root.extensions)
     if (isBroken) return true
