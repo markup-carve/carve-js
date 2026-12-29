@@ -1,14 +1,14 @@
 // carve-js#7015: parse5 8 indexes its stack of open elements from 64 elements on, and a slot in it can be empty.
-import { defaultTreeAdapter, html, serialize, type DefaultTreeAdapterTypes } from 'parse5'
-import { describe, expect, it } from 'vitest'
+import { defaultTreeAdapter, html, Parser, serialize, type DefaultTreeAdapterMap, type DefaultTreeAdapterTypes } from 'parse5'
+import { describe, expect, it, vi } from 'vitest'
 import { importDocument } from '../src/index.ts'
 import { htmlFragmentParser } from '../src/html-parser.ts'
 import { rawHtmlElements } from '../src/raw-html-elements.ts'
 
 const read = (input: string): ReturnType<typeof importDocument> => importDocument(input, { from: 'html' })
 
-function parsed(input: string): string {
-  const parser = htmlFragmentParser(defaultTreeAdapter.createElement('body', html.NS.HTML, []), false)
+function parsed(input: string, context = 'body'): string {
+  const parser = htmlFragmentParser(defaultTreeAdapter.createElement(context, html.NS.HTML, []), false)
   parser.tokenizer.write(input, true)
   return serialize(parser.document.childNodes[0] as DefaultTreeAdapterTypes.Element)
 }
@@ -44,7 +44,32 @@ describe('the select rules at any depth', () => {
   }
 })
 
+it('keeps the elements of an option in a select as the context', () => {
+  const input = '<option>foo<b>bold</b></option>'
+  expect(parsed(input, 'select')).toBe(input)
+})
+
 describe('open elements that leave the middle of the stack', () => {
+  it('keeps no slots of the outer elements it drops', () => {
+    const slots = vi.spyOn(Parser.prototype, 'onStartTag')
+    try {
+      rawHtmlElements('<div>'.repeat(20_000))
+      const { openElements } = slots.mock.contexts[0] as Parser<DefaultTreeAdapterMap>
+      expect(openElements.items.length).toBeLessThan(2_000)
+    } finally {
+      slots.mockRestore()
+    }
+  })
+
+  it('reads tables, templates and SVG as before after the stack was rebuilt', () => {
+    const outer = `<table><tr><td>${'<div>'.repeat(3_000)}`
+    const inner = '<svg><desc><p id=a><b id=b></desc></svg><template><i id=no></template></td><td id=c><tr id=d>'
+    for (const count of [1, 3]) {
+      const ids = rawHtmlElements(`${outer.repeat(count)}${inner}`).map(({ attrs }) => attrs[0]?.value)
+      expect(ids).toEqual(['a', 'b', 'c', 'd'])
+    }
+  })
+
   it('passes the depth check with empty slots', () => {
     const input = `<div>${'<div>'.repeat(300)}<form>${'<div>'.repeat(5)}</form>${'<div>'.repeat(400)}`
     expect(() => read(`${input}x`)).toThrow('Foreign input exceeds the engine tree depth limit of 616')

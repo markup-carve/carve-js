@@ -1,6 +1,7 @@
 // The elements of raw HTML whose ids and URLs an import checks.
 import { defaultTreeAdapter, html, Parser, type DefaultTreeAdapterMap, type DefaultTreeAdapterTypes as Html, type Token } from 'parse5'
 import { MAX_TREE_DEPTH } from '../../src/ast-validate-schema.ts'
+import type { StackClass } from './html-open-elements.ts'
 
 export type RawHtmlElement = Pick<Html.Element, 'tagName' | 'attrs'>
 
@@ -65,8 +66,8 @@ class ElementReader extends Parser<DefaultTreeAdapterMap> {
     const open = slots.map((slot) => stack.items[slot]!)
     for (let at = 1; at < open.length; at++) {
       const item = open[at]!
-      if (at < open.length - KEPT && !isKeptHtml(item) && !isForeignBoundary(open, at)) {
-        this.close(item as Html.Element, slots[at]!)
+      if (at < open.length - KEPT && defaultTreeAdapter.isElementNode(item) && !isKeptHtml(item) && !isForeignBoundary(open, at)) {
+        this.close(item, slots[at]!)
         continue
       }
       // The tree is not read any more; without these links it does not outlive the open elements.
@@ -74,6 +75,18 @@ class ElementReader extends Parser<DefaultTreeAdapterMap> {
       if ('parentNode' in item) item.parentNode = null
     }
     this.settled = stack.depth - KEPT
+    if (stack.stackTop > 2 * stack.depth) this.compact()
+  }
+
+  /** An element that leaves the middle of the stack leaves an empty slot; a new stack has none. */
+  private compact(): void {
+    const { items, tagIDs, stackTop } = this.openElements
+    const Stack = this.openElements.constructor as StackClass
+    this.openElements = new Stack(this.document, defaultTreeAdapter, this)
+    for (let slot = 0; slot <= stackTop; slot++) {
+      const item = items[slot]
+      if (item && defaultTreeAdapter.isElementNode(item)) this.openElements.push(item, tagIDs[slot]!)
+    }
   }
 
   private close(element: Html.Element, slot: number): void {

@@ -145,6 +145,11 @@ class SelectParser extends Parser<DefaultTreeAdapterMap> {
     if (select) this.framesetOk = false
   }
 
+  /** An open select selects no mode, so only a select as the fragment context comes here. */
+  override _resetInsertionModeForSelect(): void {
+    this.insertionMode = InsertionMode.IN_BODY
+  }
+
   /** The steps a start tag takes while a select is in scope; true when the token is consumed. */
   private closedBySelect(token: TagToken): boolean {
     const stack = this.openElements

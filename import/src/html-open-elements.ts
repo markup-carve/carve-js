@@ -5,7 +5,9 @@ const $ = html.TAG_ID
 const HEADINGS: readonly html.TAG_ID[] = [$.H1, $.H2, $.H3, $.H4, $.H5, $.H6]
 
 export type Stack = Parser<DefaultTreeAdapterMap>['openElements']
-type StackClass = new (document: Html.ParentNode, adapter: typeof defaultTreeAdapter, handler: Parser<DefaultTreeAdapterMap>) => Stack
+export type StackClass = new (
+  document: Html.ParentNode, adapter: typeof defaultTreeAdapter, handler: Parser<DefaultTreeAdapterMap>,
+) => Stack
 let stackClass: StackClass | undefined
 
 /** Built once from the class of `base`, which parse5 does not export. */
