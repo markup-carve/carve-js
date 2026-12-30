@@ -49,6 +49,18 @@ describe('carve-js#7004: fixEdits reads the options of fix', () => {
     expect(fixEdits(link, finding, {})).toBeNull()
   })
 
+  it('refuses a heading mode that is not a string for a finding that has no fix', () => {
+    const link = '[x](#foo)\n'
+    const finding = lint(link).find(({ code }) => code === 'broken-fragment-link')!
+    for (const headingIds of [['lower'], null, 1, 'nope']) {
+      const options = { headingIds } as unknown as FixOptions
+      expect(() => fix(link, options), String(headingIds)).toThrow(CarveOptionError)
+      expect(() => fixEdits(link, finding, options), String(headingIds)).toThrow(CarveOptionError)
+      expect(() => lint(link, options), String(headingIds)).toThrow(CarveOptionError)
+    }
+    expect(fixEdits(link, finding, { headingIds: 'lower' })).toBeNull()
+  })
+
   it('refuses the options fix refuses', () => {
     const finding = heading(source, {})
     for (const options of [{ includes: null }, { headingIds: 'nope' }, { other: 1 }, null] as unknown[]) {

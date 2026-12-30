@@ -10,7 +10,7 @@ import { hasIncludeResolver, parseOptions } from './parse-options.ts'
 import { copyDiagnostic } from './copy-diagnostic.ts'
 import { isCompactEmptyCell } from '../src/ast-table.ts'
 import { type Diagnostic } from '../src/diagnostics.ts'
-import { CarveOptionError, unreadOption } from '../src/options.ts'
+import { CarveOptionError, enumValue, unreadOption } from '../src/options.ts'
 import { optionsReadBy } from '../src/call-stages.ts'
 import { CATALOG, type RuleId } from './catalog.ts'
 import { LINE_RULES } from './spelling.ts'
@@ -56,9 +56,7 @@ export function validateOptions(options: unknown): asserts options is LintOption
   }
   validateRuleSettings(options['rules'])
   if (options['upgrade'] !== undefined && typeof options['upgrade'] !== 'boolean') throw new CarveOptionError('upgrade', 'not a boolean')
-  if (options['headingIds'] !== undefined && !['off', 'keep-case', 'lower', 'ascii', 'ascii-lower', 'ascii-strict', 'ascii-strict-lower'].includes(String(options['headingIds']))) {
-    throw new CarveOptionError('headingIds', 'unknown value')
-  }
+  enumValue(options, 'headingIds')
 }
 
 const VERSION_KEY = /^[ \t]*(?:carve|carve-version):[ \t]*(\S+)[ \t]*$/
