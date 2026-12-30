@@ -37,7 +37,7 @@ export interface Control {
 
 export interface ColonContainer { width: number, line: number, column: number, kind: string, start: number }
 
-/** A bare colon run that does not close the innermost of the containers open at it, and whether its own div has a closer. */
+/** A bare colon run of another width than the innermost open container: that one, the narrowest outer one, and its own closer. */
 export interface ColonRun { open: ColonContainer[], ownCloser: boolean }
 
 /** What lint reads from the source before a claim can drop, move or repeat it. Plain values only: a node would keep the tree alive. */

@@ -1274,8 +1274,12 @@ export function colonRuns(walked: readonly Walked[], context: LintContext): Map<
   const runs = new Map<number, ColonRun>()
   for (const line of buildModel(walked, context, () => []).lines.all()) {
     if (line.shape !== 'div_bare_run' || VERBATIM_LEAVES.has(line.leaf)) continue
-    const open = line.open_colon
-    if (open[0] !== undefined && open[0].width !== line.body.length) runs.set(line.number, { open, ownCloser: line.own_closer })
+    const [inner, ...outer] = line.open_colon
+    if (inner === undefined || inner.width === line.body.length) continue
+    // The rule asks only whether an outer container is narrow enough, so the narrowest one stands for all of them.
+    const narrowest = outer.reduce<ColonContainer | undefined>(
+      (least, next) => least !== undefined && least.width <= next.width ? least : next, undefined)
+    runs.set(line.number, { open: narrowest === undefined ? [inner] : [inner, narrowest], ownCloser: line.own_closer })
   }
   return runs
 }

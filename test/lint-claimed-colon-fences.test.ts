@@ -173,6 +173,17 @@ describe('the facts of the authored source', () => {
       value instanceof Map || value instanceof Set ? [...value] : value).length).toBeLessThan(400)
   })
 
+  it('hold two containers of a run at most, however deep it stands', () => {
+    const source = `${':::: b\n'.repeat(40)}:::\n:::\n${'::::\n'.repeat(40)}`
+    let facts: AuthoredFacts | undefined
+    parseWithLayoutForLint(source, { extensions: [extension('b', 'nothing')] }, false, true, true, (document, layout) => {
+      facts = authoredFacts(source, document, layout)
+    })
+    const runs = [...facts!.colonRuns.values()]
+    expect(runs.length).toBeGreaterThan(0)
+    expect(Math.max(...runs.map((run) => run.open.length))).toBe(2)
+  })
+
   it('are read once, in a lint parse with a claimable node only', () => {
     const read: [DocumentNode, SourceLayout][] = []
     const reader = (document: DocumentNode, layout: SourceLayout): void => { read.push([document, layout]) }
