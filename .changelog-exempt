@@ -206,3 +206,12 @@
 6661: release bookkeeping for 0.2.3; cites the merges since 0.2.2 in the changelog, no consumer change.
 6649: release bookkeeping for 0.2.3; synchronizes package and Action versions without a separate consumer change.
 6662: release bookkeeping for 0.2.3; moves the spec pin to the published 0.2.3 tag, no consumer change.
+6672: 0.2.4 - test-only measurement switch in the writer; the default output is unchanged.
+6777: 0.2.4 - moves the spec pin and splits its case files; engine behavior changes have entries of their own.
+6885: 0.2.4 - moves the spec pin; no engine behavior changed.
+6910: 0.2.4 - moves the spec pin; no engine behavior changed.
+6838: 0.2.4 - CI jobs and shared CLI test bundling; no consumer change.
+6845: 0.2.4 - nightly coverage job and its dev dependency; no consumer change.
+6849: 0.2.4 - replaces non-null assertions; no output changed.
+6999: 0.2.4 - repository scripts started through a symlink; no consumer change.
+7067: release bookkeeping for 0.2.4; versions and the changelog, no consumer change.
