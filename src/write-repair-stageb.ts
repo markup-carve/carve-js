@@ -506,10 +506,12 @@ function withoutEscape(w: Writer, places: readonly PairedBacktick[]): PairedBack
 
 /**
  * Which paired backticks are escaped, one choice after the other. An escape can free a backtick of a destination, which
- * takes none, so those come first that leave a run its length as a closer, and those for the row attribute last.
+ * takes none, so those come first that the line needs, then those that leave a run its length as a closer, and those for
+ * the row attribute last.
  */
 const PAIR_ROUNDS: readonly ((place: PairedBacktick) => boolean)[] = [
-  ([node, at, inCells]) => inCells && node.value[at - 1] !== CODE_MARK, ([, , inCells]) => inCells, () => true,
+  ([, , by]) => by === 'crossing', ([node, at, by]) => by === 'cells' && node.value[at - 1] !== CODE_MARK,
+  ([, , by]) => by === 'cells', () => true,
 ]
 
 /** The steps of the plain fallback; each adds escapes or forms to the one before, and is null where the budget is spent. */

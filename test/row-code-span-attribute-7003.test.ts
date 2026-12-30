@@ -135,6 +135,7 @@ it.each([
   ['a backtick in each cell', '|{k="a\\`"} < | [a](x "\\`|"){k=`} | [a](x`y) |{title=z}', 'c`d'],
   ['a run of two backticks that closes one in the destination', '| \\` [a](x``) `` | ` ``|` |{title=z}', 'c`|d'],
   ['a run of three backticks that closes one in the destination', '| \\` [a](x```) ``` | ` ```|` |{title=z}', 'c`|d'],
+  ['a run that pairs with nothing beside it', '|= \\` [a](x``) `` |={k="\\`"} ``` |{k="p\\|q"} [a](x``){t=``} |{title=z}', '``|'],
 ])('C2-B-169, C2-W-088: a text keeps the backtick that closes in a destination of its cell, with %s', (_name, line, value) => {
   const tree = JSON.parse(JSON.stringify(parse(`${line}\n`))
     .replace('["title","z"]', () => JSON.stringify(['title', value]))) as DocumentNode
