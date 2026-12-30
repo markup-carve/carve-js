@@ -17,18 +17,14 @@ import { LINE_RULES } from './spelling.ts'
 import { finishStructure, NODE_RULES } from './structure.ts'
 import { findingKey, lintIncludes } from './includes.ts'
 import { markNodeLines, sourceLines } from './source.ts'
-import { type Line, type LintContext, type LintOptions, type LintResult, type Rule } from './types.ts'
+import { type AuthoredFacts, type Control, type Line, type LintContext, type LintOptions, type LintResult, type Rule } from './types.ts'
 import { DATA_RULE_IDS, runDataRules, startDataWalk } from './data-rules.ts'
+import { colonRuns, DataWalk } from './data-model.ts'
 import { DATA_RULES } from './data-tables.ts'
 import { RULE_SCOPES } from './rule-scopes.ts'
 import { active } from './active.ts'
 import { joinedRowLines } from './joined-rows.ts'
 import { sourceOrder } from './entry-order.ts'
-
-interface Control {
-  kind: 'disable-line' | 'disable-next-line' | 'disable' | 'enable'
-  ids: string[]
-}
 
 function plainRecord(value: unknown): value is Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
@@ -446,7 +442,7 @@ export interface PreparedLint {
   readonly suppressedDiagnostics: number
 }
 
-type LintParse = ReturnType<typeof parseWithLayoutForLint>
+type LintParse = ReturnType<typeof parseWithLayoutForLint> & { authored?: AuthoredFacts }
 type PreparedState = { source: string, options: LintOptions, parsed: LintParse, cached?: never, layout?: never }
   | { source: string, options: LintOptions, cached: LintResult, layout: SourceLayout, parsed?: never }
 const preparedLint = new WeakMap<object, PreparedState>()
@@ -471,7 +467,7 @@ export function preparedLayout(input: PreparedLint): SourceLayout | undefined {
 
 export function prepareLint(source: string, options: LintOptions = {}): PreparedLint {
   validateOptions(options)
-  const parsed = parseWithLayoutForLint(source, parseOptions(options), hasIncludeResolver(options), false)
+  const parsed = parseForLint(source, options, hasIncludeResolver(options), false)
   // The public parse record has only the selected extension view. Lint also reads the other view.
   const document = parsed.tree.extensions === undefined ? parsed.tree : cloneTree(parsed.tree)
   if (document !== parsed.tree) {
@@ -519,7 +515,7 @@ function lintWithIncludes(source: string, options: LintOptions, facts: SourceFac
   // C2-N-020, C2-N-086: parse the slice with the same frontmatter eligibility as expansion.
   const all = lintIncludes(source, options.includes, { diagnostics: own, suppressedDiagnostics },
     (text, leading) => {
-      const parsed = parseWithLayoutForLint(text, parseOptions(rest), true, true, leading)
+      const parsed = parseForLint(text, rest, true, true, leading)
       return lintSource(text, rest, undefined, parsed, undefined, leading)
     },
     (text, node, path) => lintPayload(text, node, path, rest), expands)
@@ -570,11 +566,32 @@ export function lintPayload(text: string, node: Node, path: string, options: Lin
   return context.diagnostics
 }
 
+function controlRows(context: LintContext): Control[][] {
+  return Array.from({ length: context.lines.length + 1 }, () => [])
+}
+
+export function authoredFacts(source: string, document: DocumentNode, layout: SourceLayout): AuthoredFacts {
+  const context = createContext(source, {}, new Map(layout.nodes.map((entry) => [entry.path, entry])))
+  const walk = new DataWalk(document, new Set(), context)
+  context.dataWalk = walk
+  const controls = controlRows(context)
+  visit(document, '', context, controls, 0, false, false)
+  return { colonRuns: colonRuns(walk.walked, context), containerClosers: context.state.containerClosers, controls }
+}
+
+function parseForLint(source: string, options: LintOptions, suppressNoResolver: boolean, compactTables = true, leading = true): LintParse {
+  let authored: AuthoredFacts | undefined
+  const reads = (options.extensions?.length ?? 0) > 0 && (source.includes(':::') || source.includes('carve-lint-'))
+  const parsed = parseWithLayoutForLint(source, parseOptions(options), suppressNoResolver, compactTables, leading,
+    reads ? (document, layout) => { authored = authoredFacts(source, document, layout) } : undefined)
+  return authored === undefined ? parsed : { ...parsed, authored }
+}
+
 interface SourceFacts { includes: boolean, suppressedDiagnostics: number }
 
 function lintSource(source: string, options: LintOptions, facts?: SourceFacts, prepared?: LintParse,
   reuse?: LintReuse, leading = true): Diagnostic[] {
-  const parsed = prepared ?? parseWithLayoutForLint(source, parseOptions(options), hasIncludeResolver(options))
+  const parsed = prepared ?? parseForLint(source, options, hasIncludeResolver(options))
   if (facts !== undefined) {
     facts.includes = parsed.includes
     facts.suppressedDiagnostics = parsed.suppressedDiagnostics
@@ -585,13 +602,18 @@ function lintSource(source: string, options: LintOptions, facts?: SourceFacts, p
   context.resolved = parsed.resolved
   context.joined = parsed.joined
   context.contentLines = parsed.contentLines
-  const controls: Control[][] = Array.from({ length: context.lines.length + 1 }, () => [])
-  runRules(parsed, context, controls, reuse)
+  const { authored } = parsed
+  if (authored !== undefined) {
+    context.authored = authored
+    for (const line of authored.containerClosers) context.state.containerClosers.add(line)
+  }
+  const seen = controlRows(context)
+  runRules(parsed, context, seen, reuse)
   // C2-T-031: a parse also writes the render losses of a failed claim (C2-X-050); lint returns its parse channel only.
   const parseFindings = parsed.diagnostics.filter((entry) => entry.channel === 'parse' &&
     (!hasIncludeResolver(options) || entry.code !== 'include-no-resolver'))
   return reconcileSnippetFootnotes(source, parsed.tree,
-    sourceOrder([...parseFindings, ...filterControls(context, controls)]))
+    sourceOrder([...parseFindings, ...filterControls(context, authored?.controls ?? seen)]))
 }
 
 function runRules(parsed: LintParse, context: LintContext, controls: Control[][], reuse?: LintReuse): void {
