@@ -741,6 +741,7 @@ export const EXTENSION_SLOT_ORDER: ReadonlyMap<string, readonly string[]> = new 
   ["carve.spoilerBlock", ["title","body"]],
   ["carve.tab", ["title","body"]],
   ["carve.tabNormalize", []],
+  ["carve.tableChart", ["table"]],
   ["carve.tabs", ["tabs"]],
   ["carve.term", ["text"]],
   ["carve.toc", ["list"]],

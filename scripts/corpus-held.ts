@@ -12,11 +12,20 @@ export const HELD: ReadonlyMap<string, { fields: readonly string[], fix: string 
   new Map<string, { fields: readonly string[], fix: string }>([
   ...['CC-9087', 'CC-9088', 'CC-9089'].map((id) =>
     [id, { fields: ['html'], fix: 'carve#8723, carve#8743: images behind notes and delimiters that stay open' }] as const),
-  ...['CC-8310', 'CC-8311'].map((id) =>
-    [id, { fields: ['diagnosticsComplete'], fix: 'carve#8855: the next pin reports the emphasis around math' }] as const),
-  ...['CC-717', 'CC-1819'].map((id) =>
-    [id, { fields: ['diagnostics:deprecated-separator-row'], fix: 'carve#8881: the next pin splits the row over two rules' }] as const),
-  ['CC-1233', { fields: ['html'], fix: 'carve#8878: the next pin writes the attributes of a tab on its panel' }],
+  ['CC-9192', { fields: ['diagnostics:carrier-attribute-dropped', 'diagnosticsOrdered'],
+    fix: 'carve-js#6847: maxLosses drops the report of a paragraph attribute before that of a snippet copy' }],
+  ['CC-9308', { fields: ['diagnostics:field-unspellable'],
+    fix: 'carve-js#6847: one of the texts behind a line comment of a cell has no report' }],
+  ...['CC-9379', 'CC-9435'].map((id) =>
+    [id, { fields: ['diagnosticsComplete', 'diagnosticsOrdered'], fix: 'carve-js#6847: a kept node is reported as lost' }] as const),
+  ...['CC-9340', 'CC-9341', 'CC-9402', 'CC-9404', 'CC-9405', 'CC-9406'].map((id) =>
+    [id, { fields: ['carve'], fix: 'carve#8736: a span beside a loss keeps too few escapes' }] as const),
+  ['CC-9401', { fields: ['carve', 'diagnosticsComplete', 'diagnosticsOrdered'],
+    fix: 'carve#8736: a span beside a loss keeps too few escapes' }],
+  ['CC-9403', { fields: ['carve', 'diagnosticsComplete'], fix: 'carve#8736: a span beside a loss keeps too few escapes' }],
+  ...['CC-9344', 'CC-9345', 'CC-9407', 'CC-9408'].map((id) =>
+    [id, { fields: ['carve'], fix: 'carve#8736: a no-break space at a line end is written as an escape' }] as const),
+  ['CC-9390', { fields: ['carve'], fix: 'carve#8736: a percent comment in a span takes the longer spelling' }],
 ])
 
 /** The field each refused tree is refused at: the field its clauses decide. */
@@ -81,9 +90,7 @@ export const REFUSED_AT: ReadonlyMap<string, string> = new Map([
  * The rows of the pinned lint catalog this engine does not register or does not pass the catalog check of yet, each with
  * its ticket; one that passes is a stale hold.
  */
-export const HELD_RULES: Holds = new Map([
-  ['deprecated-separator-row', 'carve#8881: the next pin gives the rule a trigger with fewer than three hyphens'],
-])
+export const HELD_RULES: Holds = new Map()
 
 /** The supplied trees of trees/nodes.json the reader still refuses, each with its ticket; one that is accepted is a stale hold. */
 export const HELD_SUPPLIED: Holds = new Map()
@@ -101,4 +108,5 @@ export const WRITER_PLAN_HELD: Holds = new Map([
   ['CC-8932', 'C2-W-097: the repair path leaves a bracket of an alt text bare that the plan escapes as pinned (carve#8690)'],
   ['CC-9078', 'C2-W-097: the plan parses to check the backslash of a lone closing bracket of alt text (carve#8700)'],
   ['CC-9079', 'C2-W-097: the plan parses to check that paired brackets of alt text stay bare (carve#8700)'],
+  ['CC-9593', 'C2-W-097: the plan parses to check that paired brackets of alt text in a note stay bare (carve#8980)'],
 ])

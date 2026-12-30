@@ -40,6 +40,7 @@ export const PLAIN_CATALOG_EXTENSIONS: ReadonlySet<string> = new Set([
   "carve.spoilerBlock",
   "carve.tab",
   "carve.tabNormalize",
+  "carve.tableChart",
   "carve.term",
   "carve.toc",
   "carve.tocPlacement",

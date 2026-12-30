@@ -390,7 +390,8 @@ function run(entry) {
   }
   if (kind === 'export') {
     // C2-T-003, C2-H-209: the export runs on the tree of the input.
-    const result = exportTo(entry.to, engine.parse(input, parseOptions(options)), options)
+    const { includes: _expanded, ...exportOptions } = options
+    const result = exportTo(entry.to, engine.parse(input, parseOptions(options)), exportOptions)
     return [...(expected.output !== undefined && result.output !== expected.output ? ['output'] : []),
       ...diagnosticFields(result.diagnostics, expected, input, entry.files)]
   }

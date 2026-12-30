@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import cases from '../data/conformance/diff-render.json'
+import { listTable } from '../extensions/blocks/list-table.ts'
 import { glossary } from '../src/extensions/glossary.ts'
 import {
   element, fragment, type OutputNode, parse, type ParseOptions, type Profile, render, renderDiff, type RenderOptions, text,
@@ -10,13 +11,17 @@ interface Case {
   id: string
   before: string
   after: string
-  options: Omit<RenderOptions, 'extensions' | 'renderers'> & { extensions?: string[], renderers?: Record<string, string> }
+  options?: Omit<RenderOptions, 'extensions' | 'renderers'> & { extensions?: string[], renderers?: Record<string, string> }
   expected: { html: string }
 }
 
-/** The options of a case, with the glossary bundle for the names that `extensions` and `renderers` select it by. */
-function optionsOf({ options: { extensions, renderers, ...options } }: Case): RenderOptions {
+/** The options of a case, with the bundle that `extensions` and `renderers` name: the glossary or the list table. */
+function optionsOf({ options: { extensions, renderers, ...options } = {} }: Case): RenderOptions {
   if (extensions === undefined && renderers === undefined) return options
+  if (renderers === undefined) {
+    expect(extensions).toEqual(['carve.listTable'])
+    return { ...options, extensions: listTable().extensions }
+  }
   expect({ extensions, renderers }).toEqual({
     extensions: ['carve.glossary'], renderers: { 'carve.glossary': 'standard', 'carve.term': 'standard' },
   })
