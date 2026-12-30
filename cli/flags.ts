@@ -1,6 +1,6 @@
 // The commands and flags of spec/0.2/tooling.md, read from data/cli.json, and the engine's own (C2-T-003).
 import cli from '../data/cli.json' with { type: 'json' }
-import { resolve } from 'node:path'
+import { reportReplaces } from './same-file.ts'
 
 export type Command = 'render' | 'ast' | 'fmt' | 'diagnostics' | 'upgrade' | 'migrate-ast' | 'import' | 'lint' | 'fix' | 'flatten' | 'diff' | 'merge'
 export type ValueKind = 'switch' | 'enum' | 'json' | 'path' | 'file' | 'code' | 'count' | 'string'
@@ -224,9 +224,23 @@ function checkEngineCombinations(parsed: ParsedArgs): void {
   if (parsed.command === 'fmt' && (values['write'] === true || values['check'] === true || values['diff'] === true)) {
     throw new UsageError('--output cannot be combined with --write, --check or --diff')
   }
-  for (const report of ['report-losses', 'report-includes']) {
-    const path = values[report]
-    if (typeof path === 'string' && path !== '-' && resolve(path) === resolve(output)) throw new UsageError('--output and a report cannot write the same path')
+}
+
+/** C2-T-015, C2-T-053: a report never replaces an input, the output or the other report. */
+function checkReportPaths(values: ParsedArgs['values'], files: readonly string[]): void {
+  const reports = [values['report-losses'], values['report-includes']]
+    .filter((path): path is string => typeof path === 'string' && path !== '-')
+  const [first, second] = reports
+  if (first !== undefined && second !== undefined && reportReplaces(first, second, 'written')) {
+    throw new UsageError('two reports cannot write the same path')
+  }
+  const output = values['output']
+  for (const report of reports) {
+    if (typeof output === 'string' && reportReplaces(report, output, 'written')) {
+      throw new UsageError('--output and a report cannot write the same path')
+    }
+    const input = files.find((file) => file !== '-' && reportReplaces(report, file, 'input'))
+    if (input !== undefined) throw new UsageError(`a report cannot replace the input ${input}`)
   }
 }
 
@@ -256,10 +270,7 @@ function checkCombinations(parsed: ParsedArgs, files: readonly string[]): void {
   const values = parsed.values
   if (values['color'] !== undefined && values['to'] !== 'ansi') throw new UsageError('--color needs --to ansi')
   if (values['from-ast'] === true && values['normalize'] === true) throw new UsageError('--normalize needs source input')
-  const losses = values['report-losses']
-  const includes = values['report-includes']
-  if (typeof losses === 'string' && typeof includes === 'string' && losses !== '-' && includes !== '-' &&
-    resolve(losses) === resolve(includes)) throw new UsageError('two reports cannot write the same path')
+  checkReportPaths(values, files)
   if (values['write'] === true && files.includes('-')) throw new UsageError('--write cannot replace standard input')
   if (parsed.command === 'import' && values['from'] === undefined) throw new UsageError('import requires --from')
 }
