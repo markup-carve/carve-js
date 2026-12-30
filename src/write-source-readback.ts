@@ -7,7 +7,7 @@ import { braceBlock } from './write-attributes.ts'
 import { hasInlineSource, isWrittenBelow, placedForm, sourceForm } from './write-source-places.ts'
 import { holdsFallback } from './write-state.ts'
 import { sameStructure } from './write-structure.ts'
-import { ESCAPED_PIPE } from './write-tables.ts'
+import { CODE_MARK, ESCAPED_PIPE } from './write-tables.ts'
 import type { WriteOutput } from './write.ts'
 
 export interface SourceForms {
@@ -38,6 +38,13 @@ function writtenForm(node: InlineExtensionNode, inCell: boolean): string {
   return formKey(form + braceBlock(node, inCell ? { pipes: true } : undefined), inCell)
 }
 
+/** C2-B-169: `form`, read in a cell whose attribute blocks escape their backticks, as a cell without that need writes it. */
+function withBareTicks(form: string, node: InlineExtensionNode): string {
+  if (!form.includes(CODE_MARK)) return form
+  const ticked = braceBlock(node, { pipes: true, ticks: true })
+  return form.endsWith(ticked) ? form.slice(0, form.length - ticked.length) + braceBlock(node, { pipes: true }) : form
+}
+
 /** The inline extensions that `text` holds, by the form they are written in there. */
 function formsIn(text: string): Map<string, Node[]> {
   const forms = new Map<string, Node[]>()
@@ -46,7 +53,9 @@ function formsIn(text: string): Map<string, Node[]> {
   walkPlaces(readCore(text), (frame) => {
     const { node } = frame
     if (node.type === 'inline_extension' && node.pos !== undefined) {
-      const form = formKey(decoder.decode(bytes.subarray(node.pos.startOffset, node.pos.endOffset)), isInCell(frame))
+      const inCell = isInCell(frame)
+      const written = decoder.decode(bytes.subarray(node.pos.startOffset, node.pos.endOffset))
+      const form = formKey(inCell ? withBareTicks(written, node) : written, inCell)
       const nodes = forms.get(form)
       if (nodes === undefined) forms.set(form, [node])
       else nodes.push(node)

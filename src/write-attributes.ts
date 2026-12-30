@@ -54,11 +54,11 @@ export function spelledValue(value: string): string {
 }
 
 /** C2-W-049, C2-W-050: one key with its value. */
-function keyPart(key: string, value: string, pipes: boolean): string {
+function keyPart(key: string, value: string, pipes: boolean, ticks: boolean): string {
   // C2-I-031: a bare key does not start with `_`.
   if (value === '') return key.length > 0 && NONBARE_KEY_STARTS.includes(key[0]!) ? `${key}=""` : key
   const spelled = spelledValue(value)
-  return `${key}=${isUnquoted(spelled) ? spelled : quoted(spelled, pipes)}`
+  return `${key}=${isUnquoted(spelled) && !(ticks && spelled.includes(CODE_MARK)) ? spelled : quoted(spelled, pipes, ticks)}`
 }
 
 export interface BlockParts {
@@ -74,6 +74,8 @@ export interface BlockParts {
   skipKeys?: readonly string[]
   /** C2-B-166, C2-B-169: the block stands in a table row, where a bare pipe would close the row or split a cell. */
   pipes?: boolean
+  /** C2-B-169: a bare backtick of the block would pair with one behind a pipe of its row. */
+  ticks?: boolean
 }
 
 const NONE: readonly never[] = []
@@ -84,20 +86,21 @@ function classParts(classes: readonly string[], parts: string[], extra: BlockPar
     if (skip.includes(at)) continue
     const name = classes[at]!
     // C2-W-048: a class the `.name` form cannot hold is a quoted `class` key at its place.
-    parts.push(isName(name) ? `.${name}` : `class=${quoted(name, extra?.pipes)}`)
+    parts.push(isName(name) ? `.${name}` : `class=${quoted(name, extra?.pipes, extra?.ticks)}`)
   }
 }
 
 function keyParts(keyValues: readonly [string, string][], parts: string[], extra: BlockParts | undefined): void {
   const pipes = extra?.pipes === true
-  for (const [key, value] of extra?.keys ?? NONE) parts.push(keyPart(key, value, pipes))
+  const ticks = extra?.ticks === true
+  for (const [key, value] of extra?.keys ?? NONE) parts.push(keyPart(key, value, pipes, ticks))
   const skip = extra?.skipKeys ?? NONE
-  for (const [key, value] of keyValues) if (isKey(key) && !skip.includes(key)) parts.push(keyPart(key, value, pipes))
-  for (const [key, value] of extra?.keysAfterAttrs ?? NONE) parts.push(keyPart(key, value, pipes))
+  for (const [key, value] of keyValues) if (isKey(key) && !skip.includes(key)) parts.push(keyPart(key, value, pipes, ticks))
+  for (const [key, value] of extra?.keysAfterAttrs ?? NONE) parts.push(keyPart(key, value, pipes, ticks))
 }
 
-function idPart(id: string | undefined, parts: string[], pipes: boolean): void {
-  if (id !== undefined) parts.push(isName(id) ? `#${id}` : `id=${quoted(id, pipes)}`)
+function idPart(id: string | undefined, parts: string[], extra: BlockParts | undefined): void {
+  if (id !== undefined) parts.push(isName(id) ? `#${id}` : `id=${quoted(id, extra?.pipes, extra?.ticks)}`)
 }
 
 /** C2-W-048: the brace block of `node`, or the empty string when it has nothing to write. */
@@ -126,7 +129,7 @@ function partsBlock(supplied: Node, extra: BlockParts | undefined): string {
   const node = isQualifiedExtension(supplied) ? onOneLine(supplied) : supplied
   const attrs = node.attrs
   const parts: string[] = []
-  if (attrs !== undefined) idPart(attrs.id, parts, extra?.pipes === true)
+  if (attrs !== undefined) idPart(attrs.id, parts, extra)
   classParts(attrs?.classes ?? NONE, parts, extra)
   const lang = node.lang
   if (lang !== undefined) parts.push(`:${lang}`)
@@ -143,7 +146,7 @@ function keysOnly(node: Node): boolean {
 /** `braceBlock` of a node with keys only. */
 function keysBlock(keyValues: readonly [string, string][]): string {
   let block = ''
-  for (const [key, value] of keyValues) if (isKey(key)) block += `${block === '' ? OPEN_BRACE : ' '}${keyPart(key, value, false)}`
+  for (const [key, value] of keyValues) if (isKey(key)) block += `${block === '' ? OPEN_BRACE : ' '}${keyPart(key, value, false, false)}`
   return block === '' ? '' : `${block}${CLOSE_BRACE}`
 }
 

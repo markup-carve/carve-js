@@ -1,5 +1,6 @@
 import { pushAll, pushReversed } from './arrays.ts'
 import { childNodes, type Node, type TableCellNode, type TableRowNode, type TextNode } from './ast.ts'
+import { braceBlock } from './write-attributes.ts'
 import { codeSpan } from './write-code-span.ts'
 import type { Writer } from './write-state.ts'
 
@@ -119,12 +120,16 @@ function rowRuns(w: Writer, row: TableRowNode, linesOf: FragmentLines): Map<numb
       else pushAll(found, runs)
     }
   }
+  // The row attribute stands behind the first line, and its runs close as those of a later cell do.
+  const closes = Array.from(braceBlock(row).matchAll(/`+/g), ([found]) => found.length)
+  if (closes.length > 0) lines.set(0, [...lines.get(0) ?? [], { node: null, offsets: [], closes, opens: [] }])
   return lines
 }
 
 /**
- * The backticks of `row` that stand in a run which a later run of its line would close, in its cell or a later one: a
- * code span holds the pipe between them (C2-B-169). Every backtick of such a run is escaped, so it closes only one.
+ * The backticks of `row` that stand in a run which a later run of its line would close, in its cell, a later one or
+ * the row attribute: a code span holds the pipe between them (C2-B-169). Every backtick of such a run is escaped, so it
+ * closes only one.
  */
 export function pairedBackticks(w: Writer, row: TableRowNode, linesOf: FragmentLines): [TextNode, number][] {
   return [...rowRuns(w, row, linesOf).values()].flatMap((runs) => {
