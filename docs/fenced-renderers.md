@@ -98,8 +98,8 @@ chart type. A panel of a figure group stays a table without a diagnostic. Static
 table.
 
 The extension is `carve.tableChart`, a document transform like that of `codeCallouts` below. The parsed tree, the written
-Carve and the Markdown, plain text and ANSI exports stay as they are. It is a library extension: `carve render --extensions`
-takes the names of the pinned catalog, which does not list it yet.
+Carve and the Markdown, plain text and ANSI exports stay as they are. On the command line,
+`carve render --extensions '["carve.tableChart"]'` registers it.
 
 ## Display math: `mathBlock`
 

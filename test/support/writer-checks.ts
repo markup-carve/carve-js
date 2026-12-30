@@ -1177,6 +1177,10 @@ export const WRITER_GATE_HELD: ReadonlyMap<string, string> = new Map([
   ['CC-9125', 'C2-W-016: the terminal CR has no canonical spelling (carve#8741)'],
   ['CC-9126', 'C2-W-016: the terminal CR has no canonical spelling (carve#8741)'],
   ['CC-9145', 'C2-W-016: the terminal CR has no canonical spelling (carve#8783)'],
+  ['CC-9214', 'carve#8807: passes with the sidecar; without it the line breaks of the cell are a reported loss (C2-W-117)'],
+  ['CC-9587', 'carve#8881: passes with the sidecar; without it the comment of the joined cell is a reported loss (C2-W-117)'],
+  ['CC-9589', 'carve#8977: passes with the sidecar; without it the lazy line is a reported loss (C2-W-117)'],
+  ['CC-9590', 'carve#8979: the reference procedure leaves brackets of the text note bare that the case escapes (C2-W-166)'],
 ])
 
 /** The result of the checks on one source: null, a failure, or `refused` (C2-W-016, C2-W-133). */

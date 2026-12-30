@@ -13,6 +13,7 @@ import { codeGroup } from '../src/extensions/standard/code-group.ts'
 import { detailsExtension, spoilerExtensions } from '../src/extensions/standard/details.ts'
 import { abc, chart, d2, graphviz, mermaid, plantuml, vegaLite, wavedrom } from '../src/extensions/standard/fenced-render.ts'
 import { mathBlock } from '../src/extensions/standard/math-block.ts'
+import { tableChart } from '../src/extensions/standard/table-chart.ts'
 import { standardTabsRenderer, tabsExtensions } from '../src/extensions/tabs.ts'
 import { wikiExtension } from '../src/extensions/wiki-cite.ts'
 import { details } from '../extensions/blocks/details.ts'
@@ -108,6 +109,7 @@ const STANDARD: ReadonlyMap<string, Standard> = new Map<string, Standard>([
   ['carve.spoilerBlock', rendered(spoilerExtensions, spoiler)],
   ['carve.tab', definitionsOnly(tabsExtensions)],
   ['carve.tabNormalize', bundled(() => tabNormalize())],
+  ['carve.tableChart', bundled(() => tableChart())],
   ['carve.tabs', {
     definitions: tabsExtensions,
     render: (options) => ({ extensions: tabsExtensions, renderers: { 'carve.tabs': standardTabsRenderer(options) } }),
