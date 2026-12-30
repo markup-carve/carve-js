@@ -109,11 +109,25 @@ it('C2-W-117: a row that no escape keeps is reported where the backticks of its 
   expect(diagnostics.map(({ code, path }) => [code, path])).toEqual([['structure-unspellable', '/children/0']])
 })
 
-it('C2-W-117: a row that gets another cell from the backticks of its text is reported', () => {
-  const tree = parse('|\\`[]{k="\\`\\```"}```[](`)`|` \\`\\`x`x``|{k="`"}\n')
+it.each([
+  ['that the first write reports at the table', '|\\`[]{k="\\`\\"``"}```[](`)`|` \\`\\`x`x``|{k="`"}'],
+  ['that the first write reports in its cells', '|{k="`"}```[](`)`|` \\`\\`|`[](`` "``")|'],
+  ['that the first write reports at its columns', '|\\`|{k="\\`\\"``"}```[](`)`|`\\``||{k="`"}'],
+])('C2-W-117: a row that gets another cell from the backticks of its text is reported, %s', (_name, line) => {
+  const tree = parse(`${line}\n`)
   expect(tree.children[0]?.type).toBe('table')
   const { source, diagnostics } = writeWithDiagnostics(tree)
-  expect(treesEqual(parse(source), tree) || diagnostics.length > 0, source).toBe(true)
+  expect(treesEqual(parse(source), tree)).toBe(false)
+  expect(diagnostics.map(({ code, path }) => [code, path])).toEqual([['structure-unspellable', '/children/0']])
+})
+
+it.each(['x y', '`` ', '`` a'])('C2-W-117: the class "%s" is reported in a row that is written again', (name) => {
+  const line = '|\\`\\`|[]{class=z}|{z}``c`|'
+  const tree = JSON.parse(JSON.stringify(parse(`${line}\n`)).replace('["z"]', () => JSON.stringify([name]))) as DocumentNode
+  const { diagnostics } = writeWithDiagnostics(tree)
+  expect(diagnostics.map(({ code, path }) => [code, path])).toEqual([
+    ['field-unspellable', '/children/0/children/0/children/0/children/1/children/0/children/0/attrs'],
+  ])
 })
 
 it('C2-B-169: the text of a cell takes the escape before the row attribute does', () => {

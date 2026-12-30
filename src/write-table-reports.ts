@@ -83,7 +83,7 @@ export class TableReports {
     this.splitTables(wanted, now)
     this.settleCaptions(document, wanted, now)
     const known = this.knownLosses()
-    const rows = this.withReported(wanted, this.withComments(wanted, now, changed), known)
+    const rows = this.withUncompared(wanted, now, this.withReported(wanted, this.withComments(wanted, now, changed), known))
     // The compare of a write ends at a table with other columns or a lost field, and an empty group has no line of its own.
     const uneven = wanted.flatMap(({ table }, at) =>
       this.w.lost.holds(table, 'columns') || table.children.some((child) => isGroup(child) && child.children.length === 0) ? [at] : [])
@@ -289,6 +289,17 @@ export class TableReports {
       })
       this.addWhole(table, indexes, isUnknown)
       if (indexes.size > 0) rows.set(at, indexes)
+    })
+    return rows
+  }
+
+  /** `changed` with all rows of a table whose columns are reported and stand in the source: the write compared none of them. */
+  private withUncompared(wanted: readonly FormTable[], now: readonly FormTable[], changed: RowIndexes): RowIndexes {
+    const rows = new Map(changed)
+    wanted.forEach(({ table, rows: own }, at) => {
+      const back = now[at]
+      if (own.length === 0 || own.length !== back?.rows.length || !this.w.lost.holds(table, 'columns')) return
+      if (sameColumns(table, back.table)) rows.set(at, new Set(own.keys()))
     })
     return rows
   }

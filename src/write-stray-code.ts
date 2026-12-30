@@ -7,6 +7,7 @@ import { type Diagnostic, inDocumentOrder } from './diagnostics.ts'
 import { formKey } from './write-form-tables.ts'
 import { joinedCellLosses, rowsOf, unnamedSpanLosses, withoutStandingSpans } from './write-joined-cells.ts'
 import { withSettledCells } from './write-standing-cells.ts'
+import { lossOf } from './write-state.ts'
 import { CODE_LIKE, CODE_MARK, ESCAPE_MARK } from './write-tables.ts'
 import { isLineComment } from './write-authored-content.ts'
 import { unescaped } from './write-live-losses.ts'
@@ -317,30 +318,42 @@ function writeEscaped<Written extends LossyWrite>(document: DocumentNode, first:
   return { second: { ...written, output: { ...written.output, source }, read: undefined }, joinedIn }
 }
 
-/** Whether `back` has other rows than `document`, or rows with other cells. */
-function splitsRows(document: DocumentNode, back: DocumentNode): boolean {
+/** The tables of `document` whose rows, or the cells of one, have another count in `back`; all of them where no row can be paired. */
+function splitTables(document: DocumentNode, back: DocumentNode): Set<string> {
   const rows = rowsOf(back)
   const own = rowsOf(document)
-  return own.length !== rows.length || own.some(({ row }, at) => row.children.length !== rows[at]?.row.children.length)
+  const isPaired = own.length === rows.length
+  return new Set(own.flatMap(({ row, tablePath }, at) =>
+    isPaired && row.children.length === rows[at]?.row.children.length ? [] : [tablePath]))
 }
 
-/** The reports of whole tables among `before`, where none of `now` stands at the table or in it. */
-function lostTables(document: DocumentNode, before: readonly Diagnostic[], now: readonly Diagnostic[]): Diagnostic[] {
-  const named = new Set(now.flatMap(({ path = '' }) => path.split('/').map((_, at, steps) => steps.slice(0, at + 1).join('/'))))
-  return before.filter(({ code, path }) => code === 'structure-unspellable' && path !== undefined && !named.has(path) &&
-    nodeAt(document, path)?.type === 'table')
+/** The paths of `reports` and all those above them. */
+function pathsAbove(reports: readonly Diagnostic[]): Set<string> {
+  return new Set(reports.flatMap(({ path = '' }) => path.split('/').map((_, at, steps) => steps.slice(0, at + 1).join('/'))))
+}
+
+/** A report for each of the tables `split` that has one among `before`, at the table or in it, and none among `now`. */
+function lostTables(document: DocumentNode, split: ReadonlySet<string>, before: readonly Diagnostic[],
+  now: readonly Diagnostic[]): Diagnostic[] {
+  if (split.size === 0) return []
+  const known = pathsAbove(before)
+  const named = pathsAbove(now)
+  return [...split].flatMap((path) => {
+    const table = known.has(path) && !named.has(path) ? nodeAt(document, path) : null
+    return table === null ? [] : [{ ...lossOf(table, null), path }]
+  })
 }
 
 /**
  * The write, which reads as `back`, with the reports `joined` and those of its lost column spans added, and without those
- * of column spans that stand in it. The write itself held no backtick, so where they take a row or split one, the
- * tables that only the write `first` reports are reported too.
+ * of column spans that stand in it. The write itself held no backtick, so where they take a row or split one, a
+ * table that only the write `first` reports is reported too.
  */
 function withReports<Written extends LossyWrite>(document: DocumentNode, written: Written, back: DocumentNode,
   joinedCells: readonly Diagnostic[], first: Written): Written {
-  const joined = splitsRows(document, back)
-    ? [...joinedCells, ...lostTables(document, first.output.diagnostics, written.output.diagnostics)] : joinedCells
   const diagnostics = withoutStandingSpans(document, back, written.output.diagnostics)
+  const lost = lostTables(document, splitTables(document, back), first.output.diagnostics, [...diagnostics, ...joinedCells])
+  const joined = [...joinedCells, ...lost]
   const spans = unnamedSpanLosses(document, back, new Set([...diagnostics, ...joined].map(({ path }) => path)))
   if (joined.length + spans.length === 0 && diagnostics === written.output.diagnostics) return written
   const known = new Set(diagnostics.map(({ path }) => path))
