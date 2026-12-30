@@ -94,6 +94,8 @@ it.each([
   ['one of two attribute blocks', '|{k=`} [a](x`){t="\\`"} |= [a](x``y) |{title="\\`\\`"}'],
   ['the row attribute and one of three cells', '| [a](x``y) | [a](x` "`") | [a](x "\\`\\`") |{title="`c|d\\`\\`"}'],
   ['a block whose bare neighbor closes a destination', '|{k="\\`"} [a](x``){t=``} |{k=`} a ` |{title=``}'],
+  ['a block in front of a code span with a pipe', '|{k="\\`"} `c|d` [a](x`` "``") |{t="``"}'],
+  ['such a block in a row of two cells', '|{k="\\`"} `c|d` | [a](x`` "``") |{t="``"}'],
 ])('C2-B-169, C2-W-088: each backtick run is escaped on its own in %s', (_name, line) => {
   expectWritten(line)
 })
@@ -105,6 +107,13 @@ it('C2-W-117: a row that no escape keeps is reported where the backticks of its 
   const { source, diagnostics } = writeWithDiagnostics(tree)
   expect(treesEqual(parse(source), tree)).toBe(false)
   expect(diagnostics.map(({ code, path }) => [code, path])).toEqual([['structure-unspellable', '/children/0']])
+})
+
+it('C2-W-117: a row that gets another cell from the backticks of its text is reported', () => {
+  const tree = parse('|\\`[]{k="\\`\\```"}```[](`)`|` \\`\\`x`x``|{k="`"}\n')
+  expect(tree.children[0]?.type).toBe('table')
+  const { source, diagnostics } = writeWithDiagnostics(tree)
+  expect(treesEqual(parse(source), tree) || diagnostics.length > 0, source).toBe(true)
 })
 
 it('C2-B-169: the text of a cell takes the escape before the row attribute does', () => {

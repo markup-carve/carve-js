@@ -101,6 +101,8 @@ function spelledPieces(pieces: readonly Piece[]): string {
 /** One reading of the runs of a line from left to right, as the search for the separating pipes reads them. */
 class Pass {
   private readonly runs: readonly Run[]
+  private readonly fixed: boolean
+  private readonly apart: boolean
   /** For each run the next one that closes it, and the next optional one that is not escaped. */
   private readonly closers: number[] = []
   private readonly options: number[] = []
@@ -108,8 +110,10 @@ class Pass {
   private readonly cleared = new Set<number>()
   private changed = false
 
-  constructor(runs: readonly Run[]) {
+  constructor(runs: readonly Run[], fixed: boolean, apart: boolean) {
     this.runs = runs
+    this.fixed = fixed
+    this.apart = apart
     const next = new Map<number, number>()
     let option = -1
     for (const [at, run] of [...runs.entries()].reverse()) {
@@ -125,23 +129,29 @@ class Pass {
   }
 
   /** Whether an escape was added, or null where a pair across cells has no escape that parts it. */
-  run(fixed: boolean): boolean | null {
+  run(): boolean | null {
     // The last optional run that closed in its cell: it may have taken the opener of a code span there.
     let taken: Run | null = null
     let closed = -1
     for (const [at, run] of this.runs.entries()) {
-      const close = this.closers[at] ?? -1
-      if (at <= closed || close < 0 || run.escaped) continue
-      if (this.runs[close]?.cell === run.cell) {
+      const close = this.runs[this.closers[at] ?? -1]
+      if (at <= closed || close === undefined || run.escaped) continue
+      if (close.cell !== run.cell) {
+        if (!this.partCells(at, run, taken)) return null
+      } else if (this.apart && run.optional && !close.optional) this.escape(run)
+      else {
         if (run.optional) taken = run
-        closed = close
-        continue
+        closed = this.closers[at] ?? -1
       }
-      const opener = run.optional ? run : taken
-      if (opener?.cell === run.cell && !opener.escaped) this.escape(opener)
-      else if (!fixed || !this.part(at, run)) return null
     }
     return this.changed
+  }
+
+  private partCells(at: number, run: Run, taken: Run | null): boolean {
+    const opener = run.optional ? run : taken
+    if (opener?.cell !== run.cell || opener.escaped) return this.fixed && this.part(at, run)
+    this.escape(opener)
+    return true
   }
 
   /** Escapes other runs so that the run `at`, which has no escape, closes in its cell or nowhere. */
@@ -173,10 +183,10 @@ class Pass {
 }
 
 /** The segments of one line in the spelling whose backticks pair in their own segment, or null where there is none. */
-function pairedInCells(bare: readonly string[], ticked: readonly string[], fixed: boolean): string[] | null {
+function pairedInCells(bare: readonly string[], ticked: readonly string[], fixed: boolean, apart: boolean): string[] | null {
   const line = new RowLine(bare, ticked)
   for (let pass = 0; pass < MAX_PASSES; pass++) {
-    const changed = new Pass(line.runs).run(fixed)
+    const changed = new Pass(line.runs, fixed, apart).run()
     if (changed === null) return null
     if (!changed) return line.written()
   }
@@ -186,14 +196,15 @@ function pairedInCells(bare: readonly string[], ticked: readonly string[], fixed
 /**
  * The row with as few escaped backticks in its titles and values as its cells need, or null: `bare` escapes none of
  * them and `ticked` every one. An escape for one cell can split a run that closes in another, so each run is chosen on
- * its own. `fixed`: a run outside these values may open the pair, as no text of the row is left to escape.
+ * its own. `fixed`: a run outside these values may open the pair, as no text of the row is left to escape. `apart`: no
+ * run of a value closes at one outside, which can be the opener of a code span with a pipe.
  */
-export function partedRow(bare: WrittenRow, ticked: WrittenRow, fixed: boolean): WrittenRow | null {
+export function partedRow(bare: WrittenRow, ticked: WrittenRow, fixed: boolean, apart: boolean): WrittenRow | null {
   const lines: string[][] = []
   let attribute = bare.attribute
   for (const [at, cells] of bare.lines.entries()) {
     const behind = at === 0 ? [bare.attribute] : []
-    const parted = pairedInCells([...cells, ...behind], [...ticked.lines[at] ?? cells, ...at === 0 ? [ticked.attribute] : []], fixed)
+    const parted = pairedInCells([...cells, ...behind], [...ticked.lines[at] ?? cells, ...at === 0 ? [ticked.attribute] : []], fixed, apart)
     if (parted === null) return null
     if (at === 0) attribute = parted.pop() ?? ''
     lines.push(parted)

@@ -477,10 +477,13 @@ function tickedRow(grid: RowGrid, row: TableRowNode, bareRow: WrittenRow, write:
   const fixed = pairedBackticks(w, row, (cell, count) => fragmentLines(w, grid.table, row, cell, count)).length === 0
   if (!quoted && !fixed) return null
   for (const form of PIPE_FORMS) {
-    const result = partedRow(form === 0 ? bareRow : write(form), write(form | TICKED_CELL | TICKED_BLOCKS | TICKED_ROW), fixed)
+    const bare = form === 0 ? bareRow : write(form)
+    const ticked = write(form | TICKED_CELL | TICKED_BLOCKS | TICKED_ROW)
+    const results = [false, true].flatMap((apart) => partedRow(bare, ticked, fixed, apart) ?? [])
     // An escaped pipe parts no backticks.
-    if (result === null) return null
-    if (!splitsOtherwise(result)) return result
+    if (results.length === 0) return null
+    const result = results.find((row) => !splitsOtherwise(row))
+    if (result !== undefined) return result
   }
   return null
 }

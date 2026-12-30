@@ -317,6 +317,13 @@ function writeEscaped<Written extends LossyWrite>(document: DocumentNode, first:
   return { second: { ...written, output: { ...written.output, source }, read: undefined }, joinedIn }
 }
 
+/** Whether `back` has other rows than `document`, or rows with other cells. */
+function splitsRows(document: DocumentNode, back: DocumentNode): boolean {
+  const rows = rowsOf(back)
+  const own = rowsOf(document)
+  return own.length !== rows.length || own.some(({ row }, at) => row.children.length !== rows[at]?.row.children.length)
+}
+
 /** The reports of whole tables among `before`, where none of `now` stands at the table or in it. */
 function lostTables(document: DocumentNode, before: readonly Diagnostic[], now: readonly Diagnostic[]): Diagnostic[] {
   const named = new Set(now.flatMap(({ path = '' }) => path.split('/').map((_, at, steps) => steps.slice(0, at + 1).join('/'))))
@@ -326,12 +333,12 @@ function lostTables(document: DocumentNode, before: readonly Diagnostic[], now: 
 
 /**
  * The write, which reads as `back`, with the reports `joined` and those of its lost column spans added, and without those
- * of column spans that stand in it. The write itself held no backtick, so where they take a row from the source, the
+ * of column spans that stand in it. The write itself held no backtick, so where they take a row or split one, the
  * tables that only the write `first` reports are reported too.
  */
 function withReports<Written extends LossyWrite>(document: DocumentNode, written: Written, back: DocumentNode,
   joinedCells: readonly Diagnostic[], first: Written): Written {
-  const joined = rowsOf(back).length < rowsOf(document).length
+  const joined = splitsRows(document, back)
     ? [...joinedCells, ...lostTables(document, first.output.diagnostics, written.output.diagnostics)] : joinedCells
   const diagnostics = withoutStandingSpans(document, back, written.output.diagnostics)
   const spans = unnamedSpanLosses(document, back, new Set([...diagnostics, ...joined].map(({ path }) => path)))
