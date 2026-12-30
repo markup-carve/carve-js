@@ -11,9 +11,10 @@ import { RuleLimit } from './fix-limit.ts'
 import { type Edit, type EditMap, type Region } from './fix-map.ts'
 import { KeptLabels, lostUses, ProtectedText, readReferences, type References } from './fix-references.ts'
 import { apply, displaced, editMap, verified, type Batch, type Candidate, type Plan, type SpanIndex, type Verified } from './fix-verify.ts'
-import { lint } from './lint.ts'
+import { lint, validateOptions } from './lint.ts'
 import { type RuleId } from './catalog.ts'
 import { type LintOptions } from './types.ts'
+import { extensionsValue } from '../src/options.ts'
 import { type SourceEdit } from '../src/source-patch.ts'
 import { FORMER_SEMANTIC_NAMES, blankAttributeBlockEnd, semanticAttributeKeyEdits } from '../src/semantic-name-form.ts'
 import { emptyMemo, readAttributeBlock, type AttributeMemo } from '../src/attributes.ts'
@@ -589,6 +590,15 @@ function excludeIncomplete(result: RunResult, { keys: excluded, rules }: Withhel
 /** The runs that each may keep the labels of more references; after them every label is kept. */
 const LABEL_ROUNDS = 10
 
+function referencesOf(bytes: Uint8Array, settings: LintOptions = {}, includes?: LintOptions['includes']): References {
+  const { headingIds, extensions } = settings
+  const options: ParseOptions = { positions: true }
+  if (headingIds !== undefined) options.headingIds = headingIds
+  if (extensions !== undefined) options.extensions = extensions
+  if (includes !== undefined) options.includes = includes
+  return readReferences(parse(bytes, options), bytes)
+}
+
 /** The fix attempts of one source: each leaves out more, until the fixes add no finding and lose no reference. */
 class ClosedPass {
   readonly #source: string
@@ -639,12 +649,7 @@ class ClosedPass {
   }
 
   #read(source: string, bytes: Uint8Array): References {
-    const { headingIds, extensions } = this.#settings
-    const options: ParseOptions = { positions: true }
-    if (headingIds !== undefined) options.headingIds = headingIds
-    if (extensions !== undefined) options.extensions = extensions
-    if (this.#includes !== undefined && source.includes('{{ ')) options.includes = this.#includes
-    return readReferences(parse(bytes, options), bytes)
+    return referencesOf(bytes, this.#settings, source.includes('{{ ') ? this.#includes : undefined)
   }
 
   /** Null where the labels of a lost reference are now kept, or the sites of those that no label edit explains. */
@@ -768,16 +773,20 @@ export const FIXABLE_RULES: readonly RuleId[] = Object.freeze([
 ])
 
 /** The edits that fix one lint finding of `source`, or null where the rule has no fix or the fix would not hold. */
-export function fixEditsFor(source: string, diagnostic: Diagnostic): SourceEdit[] | null {
+export function fixEditsFor(source: string, diagnostic: Diagnostic, options?: LintOptions): SourceEdit[] | null {
+  if (options !== undefined) {
+    validateOptions(options)
+    extensionsValue(options.extensions)
+  }
   const bytes = encoder.encode(source)
   if (diagnostic.range === undefined || diagnostic.range.endOffset > bytes.length) return null
-  const found = candidates(bytes, [diagnostic])
+  const found = candidates(bytes, [diagnostic], options)
   if (found.length === 0 || verified(bytes, found) === null) return null
   // The one edit alone must keep each reference, as `[**N**]` whose definition keeps its label.
-  const before = readReferences(parse(bytes, { positions: true }), bytes)
+  const before = referencesOf(bytes, options)
   if (before.uses.length > 0) {
     const fixed = apply(bytes, found)
-    if (lostUses(before, readReferences(parse(fixed, { positions: true }), fixed), [editMap(found)]).length > 0) return null
+    if (lostUses(before, referencesOf(fixed, options), [editMap(found)]).length > 0) return null
   }
   return found[0]!.plan.edits.map((edit) => ({ startOffset: edit.start, endOffset: edit.end, replacement: edit.text }))
 }
