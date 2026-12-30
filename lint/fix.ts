@@ -5,13 +5,14 @@ import { type Diagnostic } from '../src/diagnostics.ts'
 import { parse, type ParseOptions } from '../src/index.ts'
 import { plusForms, plusFormStart, plusFreeSlice } from '../src/plus-free.ts'
 import { type PlusRecord } from '../src/state.ts'
+import { addedSites, counts, excludeCause, lineAt, lineStarts, MARKER_COLUMNS, SEPARATOR_ROW, SINGLE_EXCLUSIONS, sites, type Site } from './fix-guard.ts'
 import { planHeadingIds } from './fix-heading-ids.ts'
 import { RuleLimit } from './fix-limit.ts'
 import { type Edit, type EditMap, type Region } from './fix-map.ts'
 import { KeptLabels, lostUses, ProtectedText, readReferences, type References } from './fix-references.ts'
 import { apply, displaced, editMap, verified, type Batch, type Candidate, type Plan, type SpanIndex, type Verified } from './fix-verify.ts'
 import { lint } from './lint.ts'
-import { CATALOG, type RuleId } from './catalog.ts'
+import { type RuleId } from './catalog.ts'
 import { type LintOptions } from './types.ts'
 import { type SourceEdit } from '../src/source-patch.ts'
 import { FORMER_SEMANTIC_NAMES, blankAttributeBlockEnd, semanticAttributeKeyEdits } from '../src/semantic-name-form.ts'
@@ -306,23 +307,6 @@ export interface FixResult {
   applied: Readonly<Partial<Record<FixRule, number>>>
 }
 
-function lineStarts(bytes: Uint8Array): number[] {
-  const starts = [0]
-  for (let at = 0; at < bytes.length; at++) if (bytes[at] === 0x0a) starts.push(at + 1)
-  return starts
-}
-
-function lineAt(starts: readonly number[], offset: number): number {
-  let low = 0
-  let high = starts.length
-  while (low + 1 < high) {
-    const middle = (low + high) >>> 1
-    if (starts[middle]! <= offset) low = middle
-    else high = middle
-  }
-  return low + 1
-}
-
 function sameEdits(left: Plan, right: Plan): boolean {
   return left.edits.length === right.edits.length &&
     left.edits.every((edit, index) => edit.start === right.edits[index]?.start && edit.end === right.edits[index]?.end &&
@@ -445,12 +429,6 @@ function braced(candidate: Candidate): Candidate | null {
   ] } }
 }
 
-function counts(entries: readonly Diagnostic[]): Map<string, number> {
-  const result = new Map<string, number>()
-  for (const entry of entries) result.set(entry.code, (result.get(entry.code) ?? 0) + 1)
-  return result
-}
-
 /** A plus-free rewrite may make a literal plus report a new hint while preserving the tree. */
 function equivalentPlusRewrite(before: string, after: string, chosen: readonly Candidate[]): boolean {
   if (chosen.length === 0 || !chosen.every((candidate) => candidate.rule === 'plus-attach')) return false
@@ -513,17 +491,6 @@ export function fixOptions(options: LintOptions): LintOptions {
 }
 
 const MAX_PASSES = 10
-
-function sites(entries: readonly Diagnostic[], bytes: Uint8Array): Map<string, number> {
-  const result = new Map<string, number>()
-  const starts = lineStarts(bytes)
-  for (const entry of entries) {
-    if (entry.range === undefined) continue
-    const key = `${entry.code}:${lineAt(starts, entry.range.startOffset)}`
-    result.set(key, (result.get(key) ?? 0) + 1)
-  }
-  return result
-}
 
 /** A pass counts its fixes in a map; `fixSource` turns the total into the record of `FixResult`. */
 interface PassCounts { output: string, applied: Map<string, number> }
@@ -592,61 +559,6 @@ function runPasses(source: string, settings: LintOptions, withheld: Withheld, or
 
 function chosenOf({ batches }: RunResult): Candidate[] {
   return batches.flatMap((batch) => batch.chosen)
-}
-
-interface Site { line: number, column: number }
-
-/** A migration notice on the fixed source reports how a 0.1 or Djot reader reads it, so it does not withhold a fix (CC-1354). */
-const NOTICES: ReadonlySet<string> = new Set(Object.entries(CATALOG).filter(([, row]) => row.default === 'upgrade').map(([id]) => id))
-
-const SEPARATOR_ROW = 'markdown-table-separator-row'
-
-/** `bulletFixed`: a separator row that a `+` bullet shows was already wrong in the source, so it does not withhold the bullet. */
-function addedSites(
-  after: readonly Diagnostic[], output: string, baseline: Map<string, number>, originalSites: Map<string, number>,
-  allowPlusRefused: boolean, bulletFixed: boolean,
-): Site[] {
-  const badCodes = new Set([...counts(after)].filter(([code, count]) =>
-    !(allowPlusRefused && code === 'plus-refused') && !NOTICES.has(code) &&
-    !(bulletFixed && code === SEPARATOR_ROW) && count > (baseline.get(code) ?? 0))
-    .map(([code]) => code))
-  if (badCodes.size === 0) return []
-  const bytes = encoder.encode(output)
-  const afterSites = sites(after, bytes)
-  const starts = lineStarts(bytes)
-  const found: Site[] = []
-  for (const entry of after) {
-    if (!badCodes.has(entry.code) || entry.range === undefined) continue
-    const line = lineAt(starts, entry.range.startOffset)
-    const key = `${entry.code}:${line}`
-    if ((afterSites.get(key) ?? 0) > (originalSites.get(key) ?? 0)) {
-      found.push({ line, column: entry.range.startOffset - starts[line - 1]! })
-    }
-  }
-  return found
-}
-
-/** The attempts that hold back one edit per site. After them the number doubles, which bounds the attempts. */
-const SINGLE_EXCLUSIONS = 20
-
-function laterSite(a: Site, b: Site): number {
-  return b.line - a.line || b.column - a.column
-}
-
-/** Holds back the last `count` edits at or before each site. */
-function excludeCause(sites: readonly Site[], excluded: Set<string>, chosen: readonly Candidate[], count: number): boolean {
-  const before = excluded.size
-  const edits = chosen.filter((candidate) => !excluded.has(candidate.key)).sort(laterSite)
-  let at = 0
-  let previous: Site | undefined
-  for (const site of [...sites].sort(laterSite)) {
-    if (previous !== undefined && laterSite(previous, site) === 0) continue
-    previous = site
-    while (at < edits.length && laterSite(edits[at]!, site) < 0) at++
-    for (const { key } of edits.slice(at, at + count)) excluded.add(key)
-    at = Math.min(edits.length, at + count)
-  }
-  return excluded.size > before
 }
 
 interface ClosedPassResult extends PassCounts {
@@ -775,8 +687,13 @@ class ClosedPass {
   #addedSites(result: RunResult): Site[] {
     const allowPlusRefused = result.findings.some((finding) => finding.code === 'plus-refused')
       && equivalentPlusRewrite(this.#source, result.output, chosenOf(result))
-    return addedSites(result.findings, result.output, this.#baseline, this.#originalSites, allowPlusRefused,
-      this.#guard !== 'strict' && result.applied.has('djot-plus-bullet'))
+    return addedSites(result.findings, result.output, this.#baseline, this.#originalSites, allowPlusRefused, this.#shownByBullets(result))
+  }
+
+  #shownByBullets({ applied }: RunResult): readonly string[] {
+    if (!applied.has('djot-plus-bullet')) return []
+    // A separator row was already wrong in the source too, unless a break shows it.
+    return this.#guard === 'strict' ? MARKER_COLUMNS : [...MARKER_COLUMNS, SEPARATOR_ROW]
   }
 
   /** Another attempt from the output would find nothing: a label it keeps is kept again. */
