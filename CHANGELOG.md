@@ -67,6 +67,7 @@ Releases up to 0.1.6 are in [CHANGELOG-0.1.md](CHANGELOG-0.1.md).
 - BBCode import finds the closer of a code tag behind a literal bracket and reads many open brackets in linear time (#6974, #6979).
 - `--output` keeps its file when a run is refused, and keeps an input of the same name when the run has no result for it (#6990, #6994, markup-carve/carve#8913).
 - Snippets nested up to the snippet limits export to Markdown and render in diffs instead of ending in a `RangeError` (#6707, #6988).
+- A report path that leads to an input, to `--output` or to the other report is refused with status 2, also through a link. Before, the report replaced that file (#7073, markup-carve/carve#9001).
 
 ### Improvements
 
