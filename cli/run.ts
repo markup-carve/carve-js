@@ -1,6 +1,5 @@
 // The program of spec/0.2/tooling.md ("Commands" to "Exit codes"), and the engine's upgrade command (C2-T-003).
-import { statSync, writeFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { writeFileSync } from 'node:fs'
 import { CarveInputError, CarveTreeError, CarveWriteError,
   decodeTree, encodeEnvelope, encodeTree, format, parse, parseWithDiagnostics, renderView,
   type Diagnostic,
@@ -22,6 +21,7 @@ import lintRules from '../data/lint-rules.json' with { type: 'json' }
 import { lintSummary, type SummaryFinding } from './lint-summary.ts'
 import { FLAGS, type ParsedArgs, UsageError } from './flags.ts'
 import { includeRootProblem } from './include-fs.ts'
+import { holdsPath } from './same-file.ts'
 import { extensionNames, extensionOptions, type Registration, registration } from './standard-extensions.ts'
 import { lintWithDiagnostics } from '../lint/lint.ts'
 import { fixSource } from './fix.ts'
@@ -789,20 +789,6 @@ export function run(args: ParsedArgs): number {
     if (held !== null && typeof output === 'string' && (status === 0 || held.length > 0)
       && !holdsPath(files.filter((_, at) => hadProduct[at] !== true), output)) writeOut(output, held.join(''))
   }
-}
-
-/** The file at `path` past its links, or its absolute path where there is none that can be looked up. */
-function identity(path: string): string {
-  try {
-    const { dev, ino } = statSync(path, { bigint: true })
-    return `${dev}:${ino}`
-  } catch { return resolve(path) }
-}
-
-/** Whether one of `files` is the file at `path`. */
-function holdsPath(files: readonly string[], path: string): boolean {
-  const target = identity(path)
-  return files.some((file) => file !== '-' && identity(file) === target)
 }
 
 function runFile(file: string, args: ParsedArgs): FileResult {
