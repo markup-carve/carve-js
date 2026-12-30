@@ -130,6 +130,17 @@ it.each(['x y', '`` ', '`` a'])('C2-W-117: the class "%s" is reported in a row t
   ])
 })
 
+it.each([
+  ['a longer row value', '| [a](x "\\`|"){k=`} |{k="p\\|q"} ![a](x`y) |{title=z}', 'c`|d'],
+  ['a backtick in each cell', '|{k="a\\`"} < | [a](x "\\`|"){k=`} | [a](x`y) |{title=z}', 'c`d'],
+])('C2-B-169, C2-W-088: a text keeps the backtick that closes in a destination of its cell, with %s', (_name, line, value) => {
+  const tree = JSON.parse(JSON.stringify(parse(`${line}\n`))
+    .replace('["title","z"]', () => JSON.stringify(['title', value]))) as DocumentNode
+  const { source, diagnostics } = writeWithDiagnostics(tree)
+  expect(diagnostics).toEqual([])
+  expect(treesEqual(parse(source), tree), source).toBe(true)
+})
+
 it('C2-B-169: the text of a cell takes the escape before the row attribute does', () => {
   expect(writeWithDiagnostics(parse('| \\`\\`a | b |{title=c``d}\n')).source).toBe('| \\`\\`a | b |{title=c``d}\n')
 })

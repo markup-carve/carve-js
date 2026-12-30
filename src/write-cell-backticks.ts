@@ -107,7 +107,7 @@ function cellFragments(w: Writer, cell: Node): Fragment[] {
 type FragmentLines = (cell: TableCellNode, count: number) => number[] | null
 
 /** The runs of a row by the line they are written on; without a record that fits, a cell breaks only behind a hard break (C2-L-035). */
-function rowRuns(w: Writer, row: TableRowNode, linesOf: FragmentLines): Map<number, Run[]> {
+function rowRuns(w: Writer, row: TableRowNode, linesOf: FragmentLines, whole: boolean): Map<number, Run[]> {
   const lines = new Map<number, Run[]>()
   for (const cell of row.children) {
     const fragments = cellFragments(w, cell)
@@ -120,6 +120,7 @@ function rowRuns(w: Writer, row: TableRowNode, linesOf: FragmentLines): Map<numb
       else pushAll(found, runs)
     }
   }
+  if (!whole) return lines
   // The row attribute stands behind the first line, and its runs close as those of a later cell do.
   const closes = Array.from(braceBlock(row).matchAll(/`+/g), ([found]) => found.length)
   if (closes.length > 0) lines.set(0, [...lines.get(0) ?? [], { node: null, offsets: [], closes, opens: [] }])
@@ -129,10 +130,10 @@ function rowRuns(w: Writer, row: TableRowNode, linesOf: FragmentLines): Map<numb
 /**
  * The backticks of `row` that stand in a run which a later run of its line would close, in its cell, a later one or
  * the row attribute: a code span holds the pipe between them (C2-B-169). Every backtick of such a run is escaped, so it
- * closes only one.
+ * closes only one. Without `whole`, the attribute counts for none.
  */
-export function pairedBackticks(w: Writer, row: TableRowNode, linesOf: FragmentLines): [TextNode, number][] {
-  return [...rowRuns(w, row, linesOf).values()].flatMap((runs) => {
+export function pairedBackticks(w: Writer, row: TableRowNode, linesOf: FragmentLines, whole: boolean): [TextNode, number][] {
+  return [...rowRuns(w, row, linesOf, whole).values()].flatMap((runs) => {
     const closers = new Set<number>()
     return runs.reverse().flatMap(({ node, offsets, closes, opens }) => {
       const paired = node !== null && opens.some((size) => closers.has(size))

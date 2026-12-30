@@ -490,12 +490,12 @@ function escapePunctuation(w: Writer, texts: readonly TextNode[]): void {
  * back. The texts of references come first: where they are the cause, a second format takes the reference verbatim and
  * would write the text around it bare.
  */
-/** In the rows that hold one of `texts`: the backticks that pair with a later run of their line. */
-function pairedRuns(w: Writer, group: readonly Node[], texts: readonly TextNode[]): [TextNode, number][] {
+/** In the rows that hold one of `texts`: the backticks that pair with a later run of their line, or of a `whole` row. */
+function pairedRuns(w: Writer, group: readonly Node[], texts: readonly TextNode[], whole: boolean): [TextNode, number][] {
   const failing = new Set<Node>(texts)
   return groupNodes(group).filter((node) => node.type === 'table').flatMap((table) => groupNodes([table])
     .filter((node) => node.type === 'table_row').filter((row) => groupNodes([row]).some((below) => failing.has(below)))
-    .flatMap((row) => pairedBackticks(w, row, (cell, count) => fragmentLines(w, table, row, cell, count))))
+    .flatMap((row) => pairedBackticks(w, row, (cell, count) => fragmentLines(w, table, row, cell, count), whole)))
 }
 
 /** The steps of the plain fallback; each adds escapes or forms to the one before, and is null where the budget is spent. */
@@ -522,8 +522,10 @@ function* plainSteps(w: Writer, group: readonly Node[], first: boolean, start: n
   yield texts && (escape(texts) || plain.forms.length > 0)
   // What still fails does so through a cell beside it.
   texts = failing(false)
-  if (texts !== null) {
-    const runs = pairedRuns(w, group, texts)
+  // An escape for the row attribute can free a backtick of a destination, which takes none, so it comes last.
+  for (const whole of [false, true]) {
+    if (texts === null) break
+    const runs = pairedRuns(w, group, texts, whole)
     addEscapes(w, runs)
     yield runs.length > 0
     texts = failing(false)

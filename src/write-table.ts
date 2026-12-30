@@ -474,7 +474,7 @@ function tickedRow(grid: RowGrid, row: TableRowNode, bareRow: WrittenRow, write:
   // Of the row attribute alone, an escape parts only a run of two or more.
   if (!quoted && !bareRow.attribute.includes(CODE_MARK + CODE_MARK)) return null
   // The repair escapes the text of a cell first; until then a pair that such text can open is left to it.
-  const fixed = pairedBackticks(w, row, (cell, count) => fragmentLines(w, grid.table, row, cell, count)).length === 0
+  const fixed = pairedBackticks(w, row, (cell, count) => fragmentLines(w, grid.table, row, cell, count), true).length === 0
   if (!quoted && !fixed) return null
   for (const form of PIPE_FORMS) {
     const bare = form === 0 ? bareRow : write(form)
