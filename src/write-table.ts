@@ -1,7 +1,7 @@
 // Tables as Carve source (C2-W-061 to C2-W-068, C2-W-118): a pipe table, with the continuation
 // rows the sidecar records, or a delimited table.
 import {
-  CELL_PIPE, CODE_FENCE_CODE, CODE_FENCE_MARK, CODE_MARK, CODE_MIN, HARD_BREAK_END, HEADER_SUFFIX, OPEN_BRACE, SPAN_MARKS, isSpanMark,
+  CODE_FENCE_CODE, CODE_FENCE_MARK, CODE_MARK, CODE_MIN, HARD_BREAK_END, HEADER_SUFFIX, SPAN_MARKS, isSpanMark,
 } from './write-tables.ts'
 import { brokenLines, keepsCommentRows, loseCellBreaks, textMark } from './write-cell-breaks.ts'
 import { hasSplitCells } from './write-recovered-rows.ts'
@@ -12,7 +12,10 @@ import {
 } from './ast.ts'
 import { type BlockParts, braceBlock } from './write-attributes.ts'
 import { IN_CELL, lineCommentText, TICKED_CELL, writeInlines } from './write-inline.ts'
-import { ALL_PIPES, BARE_BREAKS, PIPED_CELL } from './write-inline-flags.ts'
+import { BARE_BREAKS, PIPED_CELL, TICKED_BLOCKS, TICKED_ROW } from './write-inline-flags.ts'
+import { holdsQuotedTick, PIPE_FORMS, type Place, rowForms, splitsOtherwise, type WrittenRow } from './write-row-forms.ts'
+import { partedRow } from './write-row-ticks.ts'
+import { pairedBackticks } from './write-cell-backticks.ts'
 import { AFTER_MARK, AS_INLINES, planLeaf } from './write-plan.ts'
 import {
   emit, lose, loseKey, markLosses, rollBackLosses, trimEnd, type PlanWriter, type RepairWriter, type Writer,
@@ -30,13 +33,6 @@ import { attributeBlocksEnd, continuationClosingPipe, rowClosingPipe, separatorP
 
 const ALIGN_MARKS = new Map([['left', '<'], ['right', '>'], ['center', '~']])
 const VALIGN_MARKS = new Map([['top', '^'], ['middle', '~'], ['bottom', 'v']])
-
-/** One row as written: per line, the segment of each cell (C2-W-118), and the row attribute. */
-interface WrittenRow {
-  lines: string[][]
-  attribute: string
-  covered?: (Place & { part: string })[]
-}
 
 /** A group of a table, or a comment between its groups. */
 type TableEntry = TableNode['children'][number]
@@ -295,13 +291,6 @@ export function contentOrder<T extends Wrap>(wraps: readonly T[]): readonly T[] 
   return [...wraps].sort((a, b) => (a.row ?? 0) - (b.row ?? 0) || (a.col ?? 0) - (b.col ?? 0) || a.line - b.line)
 }
 
-/** Where a fragment of a cell is written: its continuation row and its covered column, counted from the cell's own. */
-interface Place {
-  row: number
-  line: number
-  col: number
-}
-
 /**
  * C2-L-006: a wrap past the continuation rows of its row or the columns of its cell, or not behind the wrap before it
  * in the order the reader joins fragments (C2-B-184), contradicts the record.
@@ -321,7 +310,7 @@ function fragmentPlace(cell: TableCellNode, wrap: Wrap): Place | null {
 /** Index the physical rows only when a wrap points below its own row. */
 class RowGrid {
   readonly writer: Writer
-  private readonly table: TableNode
+  readonly table: TableNode
   private readonly indices = new Map<TableRowNode, number>()
   private readonly rows: TableRowNode[] = []
 
@@ -410,7 +399,7 @@ function writtenCell(grid: RowGrid, row: TableRowNode, cell: TableCellNode, flag
   if (span !== undefined) return { prefix: head ? HEADER_SUFFIX : '', parts: [span], places: [] }
   const parts = authoredParts(w, cell, flags, split)
   const placed = placedParts(grid, row, cell, parts)
-  return { prefix: cellPrefix(w, cell, bare, (flags & TICKED_CELL) !== 0), parts: placed.parts, places: placed.places }
+  return { prefix: cellPrefix(w, cell, bare, (flags & TICKED_BLOCKS) !== 0), parts: placed.parts, places: placed.places }
 }
 
 /** The lines that `parts`, the content of `cell`, take, and their places. */
@@ -435,32 +424,13 @@ function placedParts(grid: RowGrid, row: TableRowNode, cell: TableCellNode, part
   return { parts: lines, places: lines.slice(1).map((_, at) => ({ row: 0, line: at + 1, col: 0 })) }
 }
 
-/**
- * C2-B-169: whether a written line splits otherwise: at a pipe in a verbatim value, or as backticks pair across cells or
- * with one of the row attribute, which stands on the first line.
- */
-function splitsOtherwise({ lines, attribute }: WrittenRow): boolean {
-  return lines.some((cells, at) => {
-    if (!cells.some((cell) => cell.includes(CODE_MARK) || cell.includes(CELL_PIPE))) return false
-    const line = CELL_PIPE + cells.join(CELL_PIPE) + CELL_PIPE
-    const behind = at === 0 && attribute.includes(CODE_MARK) ? attribute : ''
-    const pipes = separatorPipes(line + behind, 0, line.length + behind.length).filter((pipe) => pipe < line.length)
-    let boundary = 0
-    return pipes.length !== cells.length + 1 || pipes.some((pipe, column) => {
-      const moved = pipe !== boundary
-      boundary += (cells[column]?.length ?? 0) + 1
-      return moved
-    })
-  })
-}
-
-function rowLines(w: Pick<Writer, 'facts'>, row: TableRowNode, cells: readonly WrittenCell[]): WrittenRow {
+function rowLines(w: Pick<Writer, 'facts'>, row: TableRowNode, cells: readonly WrittenCell[], ticks: boolean): WrittenRow {
   let below = w.facts?.get(row)?.continuationLines ?? 0
   for (const cell of cells) for (const place of cell.places) if (!place.row) below = Math.max(below, place.line)
   const first = new Array<string>(cells.length).fill(' ')
   const lines = [first]
   for (let line = 1; line <= below; line++) lines.push(new Array<string>(cells.length).fill(' '))
-  const result: WrittenRow = { lines, attribute: braceBlock(row) }
+  const result: WrittenRow = { lines, attribute: braceBlock(row, { ticks }) }
   cells.forEach((cell, column) => {
     first[column] = segment(cell.prefix, cell.parts[0] ?? '')
     // C2-W-067: the covered columns of a wide cell are the span cells written behind it.
@@ -474,37 +444,45 @@ function rowLines(w: Pick<Writer, 'facts'>, row: TableRowNode, cells: readonly W
   return result
 }
 
-/** What a row escapes besides its text where its bare form splits otherwise, from the least to the most. */
-const ROW_FORMS = [TICKED_CELL, TICKED_CELL | PIPED_CELL, TICKED_CELL | ALL_PIPES]
-
 function writtenRow(grid: RowGrid, row: TableRowNode, flags: number, head: boolean, bare = false): WrittenRow {
   const w = grid.writer
   const split = hasSplitCells(w, row)
   const mark = markLosses(w)
   const write = (form: number): WrittenRow => {
     rollBackLosses(w, mark)
-    return rowLines(w, row, row.children.map((cell) => writtenCell(grid, row, cell, flags | form, head, bare, split)))
+    const cells = row.children.map((cell) => writtenCell(grid, row, cell, flags | form, head, bare, split))
+    return rowLines(w, row, cells, (form & TICKED_ROW) !== 0)
   }
   // The direct experiment always protects title backticks before writing the first cell, and tests no row.
   if (w.directSpelling) return write(TICKED_CELL | PIPED_CELL)
-  let result = write(0)
-  if (!splitsOtherwise(result) || (!holdsPipe(result) && !holdsQuoted(result.lines))) return result
-  for (const form of ROW_FORMS) {
+  const bareRow = write(0)
+  if (!splitsOtherwise(bareRow)) return bareRow
+  const forms = rowForms(bareRow)
+  for (const form of forms) {
+    const result = write(form)
     if (!splitsOtherwise(result)) return result
-    // `TICKED_CELL` alone changes link and image targets and attribute blocks only, so any other row would be written as before.
-    if (form !== TICKED_CELL || holdsQuoted(result.lines)) result = write(form)
   }
-  return splitsOtherwise(result) ? write(TICKED_CELL | PIPED_CELL) : result
+  // A source trial compares the cells with their recorded spelling, which a choice in the written row would leave.
+  const parted = w.trialSpellings === null ? tickedRow(grid, row, bareRow, write) : null
+  return parted ?? (forms.length === 0 ? bareRow : write(TICKED_CELL | PIPED_CELL))
 }
 
-/** Whether a cell holds a pipe, which is all that the forms with `PIPED_CELL` and `ALL_PIPES` change. */
-function holdsPipe({ lines, covered = [] }: WrittenRow): boolean {
-  return lines.some((cells) => cells.some((cell) => cell.includes(CELL_PIPE))) || covered.some(({ part }) => part.includes(CELL_PIPE))
-}
-
-/** Whether a cell can hold a quoted title or value, which is all that `TICKED_CELL` changes. */
-function holdsQuoted(lines: readonly (readonly string[])[]): boolean {
-  return lines.some((cells) => cells.some((cell) => cell.includes('](') || (cell.includes(OPEN_BRACE) && cell.includes(CODE_MARK))))
+/** C2-B-169: the row with each backtick of its titles and values escaped only where it would pair across cells, or null. */
+function tickedRow(grid: RowGrid, row: TableRowNode, bareRow: WrittenRow, write: (form: number) => WrittenRow): WrittenRow | null {
+  const w = grid.writer
+  const quoted = holdsQuotedTick(bareRow)
+  // Of the row attribute alone, an escape parts only a run of two or more.
+  if (!quoted && !bareRow.attribute.includes(CODE_MARK + CODE_MARK)) return null
+  // The repair escapes the text of a cell first; until then a pair that such text can open is left to it.
+  const fixed = pairedBackticks(w, row, (cell, count) => fragmentLines(w, grid.table, row, cell, count)).length === 0
+  if (!quoted && !fixed) return null
+  for (const form of PIPE_FORMS) {
+    const result = partedRow(form === 0 ? bareRow : write(form), write(form | TICKED_CELL | TICKED_BLOCKS | TICKED_ROW), fixed)
+    // An escaped pipe parts no backticks.
+    if (result === null) return null
+    if (!splitsOtherwise(result)) return result
+  }
+  return null
 }
 
 /** C2-W-118: pads the segments of each column to its widest. */

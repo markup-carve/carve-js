@@ -8,6 +8,7 @@ import { hasInlineSource, isWrittenBelow, placedForm, sourceForm } from './write
 import { holdsFallback } from './write-state.ts'
 import { sameStructure } from './write-structure.ts'
 import { CODE_MARK, ESCAPED_PIPE } from './write-tables.ts'
+import { spelledBlockStart } from './write-row-ticks.ts'
 import type { WriteOutput } from './write.ts'
 
 export interface SourceForms {
@@ -41,8 +42,9 @@ function writtenForm(node: InlineExtensionNode, inCell: boolean): string {
 /** C2-B-169: `form`, read in a cell whose attribute blocks escape their backticks, as a cell without that need writes it. */
 function withBareTicks(form: string, node: InlineExtensionNode): string {
   if (!form.includes(CODE_MARK)) return form
-  const ticked = braceBlock(node, { pipes: true, ticks: true })
-  return form.endsWith(ticked) ? form.slice(0, form.length - ticked.length) + braceBlock(node, { pipes: true }) : form
+  const block = braceBlock(node, { pipes: true })
+  const start = spelledBlockStart(form, block)
+  return start < 0 ? form : form.slice(0, start) + block
 }
 
 /** The inline extensions that `text` holds, by the form they are written in there. */

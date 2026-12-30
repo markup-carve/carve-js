@@ -70,3 +70,52 @@ it('C2-W-006: a sourced extension keeps its source where its attribute block esc
   tree.extensions = [{ name: 'a.b', version: '1', required: false, slots: [] }]
   expect(writeWithDiagnostics(tree).source).toContain('| :wiki[x]{k="\\`"} | b |{t="c`|d"}')
 })
+
+it.each([
+  ['a link destination', '| [a](x``y) |{t="\\`\\`|"}'],
+  ['an image destination', '| ![a](x``y) | b |{t="\\`\\`|"}'],
+  ['a destination and a title', '| [a](x``y "\\`") |{t="\\`\\`|"}'],
+  ['a destination in a later cell', '| b | [a](x``y) |{.k #i t="c\\`\\`d|"}'],
+  ['a destination and a class', '| [a](x``y) | b |{class="\\`\\`|"}'],
+])('C2-B-169, C2-W-088: the row attribute escapes a backtick that would pair with one in %s', (_name, line) => {
+  expectWritten(line)
+})
+
+it.each([
+  ['the title alone', '| [a](u``){t=``} | [b](u`` "\\`") | `c` |'],
+  ['the title alone beside an image', '| ![a](u``){t=``} | [b](u`` "\\`") | `c` |'],
+  ['the attribute block alone', '| [a](u`` "``") | [b](u``){t="\\`"} | `c` |'],
+])('C2-B-169, C2-W-088: a row escapes %s where another escape would split a run that closes in its cell', (_name, line) => {
+  expectWritten(line)
+})
+
+it.each([
+  ['a title and an attribute block of one cell', '| [a](x` "\\`\\`") |{k="\\`"} ![a](x``y) |{title="\\`\\`|"}'],
+  ['one of two attribute blocks', '|{k=`} [a](x`){t="\\`"} |= [a](x``y) |{title="\\`\\`"}'],
+  ['the row attribute and one of three cells', '| [a](x``y) | [a](x` "`") | [a](x "\\`\\`") |{title="`c|d\\`\\`"}'],
+  ['a block whose bare neighbor closes a destination', '|{k="\\`"} [a](x``){t=``} |{k=`} a ` |{title=``}'],
+])('C2-B-169, C2-W-088: each backtick run is escaped on its own in %s', (_name, line) => {
+  expectWritten(line)
+})
+
+it('C2-W-117: a row that no escape keeps is reported where the backticks of its text hide the loss', () => {
+  const values = ['a`|', '`c|d`']
+  const tree = JSON.parse(JSON.stringify(parse('|{k="\\`"} \\` [a](x`y) |{title=z}\n| \\` |{title=z}\n'))
+    .replaceAll('["title","z"]', () => JSON.stringify(['title', values.shift()]))) as DocumentNode
+  const { source, diagnostics } = writeWithDiagnostics(tree)
+  expect(treesEqual(parse(source), tree)).toBe(false)
+  expect(diagnostics.map(({ code, path }) => [code, path])).toEqual([['structure-unspellable', '/children/0']])
+})
+
+it('C2-B-169: the text of a cell takes the escape before the row attribute does', () => {
+  expect(writeWithDiagnostics(parse('| \\`\\`a | b |{title=c``d}\n')).source).toBe('| \\`\\`a | b |{title=c``d}\n')
+})
+
+/** The tree of the one-row table `line` reads back without a loss. */
+function expectWritten(line: string): void {
+  const tree = parse(`${line}\n`)
+  expect(tree.children[0]?.type).toBe('table')
+  const { source, diagnostics } = writeWithDiagnostics(tree)
+  expect(diagnostics).toEqual([])
+  expect(treesEqual(parse(source), tree), source).toBe(true)
+}

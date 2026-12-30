@@ -317,12 +317,22 @@ function writeEscaped<Written extends LossyWrite>(document: DocumentNode, first:
   return { second: { ...written, output: { ...written.output, source }, read: undefined }, joinedIn }
 }
 
+/** The reports of whole tables among `before`, where none of `now` stands at the table or in it. */
+function lostTables(document: DocumentNode, before: readonly Diagnostic[], now: readonly Diagnostic[]): Diagnostic[] {
+  const named = new Set(now.flatMap(({ path = '' }) => path.split('/').map((_, at, steps) => steps.slice(0, at + 1).join('/'))))
+  return before.filter(({ code, path }) => code === 'structure-unspellable' && path !== undefined && !named.has(path) &&
+    nodeAt(document, path)?.type === 'table')
+}
+
 /**
  * The write, which reads as `back`, with the reports `joined` and those of its lost column spans added, and without those
- * of column spans that stand in it.
+ * of column spans that stand in it. The write itself held no backtick, so where they take a row from the source, the
+ * tables that only the write `first` reports are reported too.
  */
 function withReports<Written extends LossyWrite>(document: DocumentNode, written: Written, back: DocumentNode,
-  joined: readonly Diagnostic[]): Written {
+  joinedCells: readonly Diagnostic[], first: Written): Written {
+  const joined = rowsOf(back).length < rowsOf(document).length
+    ? [...joinedCells, ...lostTables(document, first.output.diagnostics, written.output.diagnostics)] : joinedCells
   const diagnostics = withoutStandingSpans(document, back, written.output.diagnostics)
   const spans = unnamedSpanLosses(document, back, new Set([...diagnostics, ...joined].map(({ path }) => path)))
   if (joined.length + spans.length === 0 && diagnostics === written.output.diagnostics) return written
@@ -361,7 +371,7 @@ function writtenAgain<Written extends LossyWrite>(document: DocumentNode, whole:
     if (gains?.(back) === false || kept < held || (kept === held && othersOf(second) > othersOf(first))) return undefined
     const left = straysOf(leaves, second, back)
     const isBetter = left.count < strayed.count || (gains !== undefined && left.count === strayed.count && kept > held)
-    return isBetter ? [withReports(document, second, back, joinedIn(back)), left, kept] : undefined
+    return isBetter ? [withReports(document, second, back, joinedIn(back), first), left, kept] : undefined
   }
   // Where the source splits or joins leaves, the ones with a report stand for those with a stray span.
   // The other cells of their rows are escaped too where the source then holds more.

@@ -94,7 +94,9 @@ export class TableReports {
       const back = now[at]
       if (table !== undefined && back !== undefined) this.addGiven(at, table, back, indexes)
     }
-    const columns = new Map(wanted.flatMap(({ table }, at) => sameColumns(table, now[at]?.table) ? [[table, at]] : []))
+    // Where a row left the table, the report of the columns can be the only one of that loss.
+    const columns = new Map(wanted.flatMap(({ table, rows: own }, at) =>
+      own.length === now[at]?.rows.length && sameColumns(table, now[at].table) ? [[table, at]] : []))
     const outside = this.outsideRows(document)
     const taken = this.takeBack((node, field) => {
       if (outside.has(node)) return undefined
