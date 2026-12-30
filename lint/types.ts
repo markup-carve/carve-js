@@ -30,7 +30,28 @@ export interface LintOptions {
   headingIds?: HeadingIds
 }
 
+export interface Control {
+  kind: 'disable-line' | 'disable-next-line' | 'disable' | 'enable'
+  ids: string[]
+}
+
+export interface ColonContainer { width: number, line: number, column: number, kind: string, start: number }
+
+/** A bare colon run that does not close the innermost of the containers open at it, and whether its own div has a closer. */
+export interface ColonRun { open: ColonContainer[], ownCloser: boolean }
+
+/** What lint reads from the source before a claim can drop, move or repeat it. Plain values only: a node would keep the tree alive. */
+export interface AuthoredFacts {
+  /** By line number. */
+  colonRuns: ReadonlyMap<number, ColonRun>
+  containerClosers: ReadonlySet<number>
+  /** By line number. */
+  controls: Control[][]
+}
+
 export interface LintContext {
+  /** Set where an extension can claim a node of the source. */
+  authored?: AuthoredFacts
   frontmatterOpens?: boolean
   source: string
   bytes: Uint32Array

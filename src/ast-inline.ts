@@ -4,7 +4,7 @@ import { type VirtualLines } from './plus-lines.ts'
 import {
   type AbbreviationNode, type Attrs, type DeleteNode, type EmphasisNode, type HighlightNode, type ImageNode, type IncludeNode, type Inline,
   type InlineFootnoteNode, type InsertNode, type LinkNode, type Node, type SpanNode, type StrikeNode, type StrongNode, type SubscriptNode,
-  type SuperscriptNode, type TextNode, type UnderlineNode,
+  type SuperscriptNode, type TextNode, type UnderlineNode, type DocumentNode,
 } from './ast.ts'
 import { CR, LF } from './chars.ts'
 import { type Attributes, attributeSink, cellKeySource, emptyAttributes, foldLabel } from './ast-attributes.ts'
@@ -53,6 +53,8 @@ export interface LayoutTrace {
   inlines: Map<Node, InlineFrame>
   /** Lint reads the tree without exposing it, so inert table nodes can share storage. */
   compactTables?: boolean
+  /** Lint reads the authored tree here: the claims then change it in place. */
+  beforeClaims?: (document: DocumentNode) => void
   /** C2-L-020: per text node of a cell, pairs of the offset in its value and the source offset at which a fragment starts. */
   breaks: Map<Node, number[]>
   /** The source pieces of each text node of a cell that a continuation row joined. */

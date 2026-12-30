@@ -10,7 +10,7 @@ import { type Attributed, divMetadata } from './data-attributes.ts'
 import { type NodeLayout } from '../src/layout.ts'
 import { shapeOf } from './data-shape.ts'
 import { groupOf, pipeTables, rowIndexOf, TableLines } from './data-table.ts'
-import { type Line, type LintContext } from './types.ts'
+import { type ColonContainer, type ColonRun, type Line, type LintContext } from './types.ts'
 import { commentLine, joinedPieces, joinedRowLines } from './joined-rows.ts'
 import { TextRunRecord } from './template-text.ts'
 import { globSlash, attributeScanText, bracketPairEndsForLeaf, scansBrackets } from './inline-source-facts.ts'
@@ -53,8 +53,6 @@ export interface ModelLine {
   readonly table_below: ModelLine | undefined
   readonly table_path: string | undefined
 }
-
-export interface ColonContainer { width: number, line: number, column: number, kind: string, start: number }
 
 export interface ModelBlock {
   type: string
@@ -277,8 +275,15 @@ class LineRecord {
   get ancestors(): Node['type'][] { return (this.ancestorsCache ??= ancestorTypes(this.path, this.context.nodeTypes)) }
   /** The identities of the blocks of `ancestors`, item by item. */
   get ancestor_ids(): string[] { return (this.idsCache ??= this.path === '' ? [] : ancestorPaths(this.path, this.context.nodeTypes)) }
-  get open_colon(): ColonContainer[] { return (this.colonCache ??= openColon(this, this.context)) }
-  get own_closer(): boolean { return ownCloser(this.body_start, this.context) }
+  get open_colon(): ColonContainer[] {
+    const { authored } = this.context
+    if (authored !== undefined) return authored.colonRuns.get(this.number)?.open ?? []
+    return (this.colonCache ??= openColon(this, this.context))
+  }
+  get own_closer(): boolean {
+    const { authored } = this.context
+    return authored === undefined ? ownCloser(this.body_start, this.context) : authored.colonRuns.get(this.number)?.ownCloser === true
+  }
   get quote_marks(): number {
     let marks = 0
     let at = 0
@@ -1262,4 +1267,15 @@ function openColon(line: ModelLine, context: LintContext): ColonContainer[] {
     if (found !== undefined) open.push(found)
   }
   return open.sort((a, b) => b.start - a.start)
+}
+
+/** The bare colon runs of another width than the innermost container open at them, by line number. */
+export function colonRuns(walked: readonly Walked[], context: LintContext): Map<number, ColonRun> {
+  const runs = new Map<number, ColonRun>()
+  for (const line of buildModel(walked, context, () => []).lines.all()) {
+    if (line.shape !== 'div_bare_run' || VERBATIM_LEAVES.has(line.leaf)) continue
+    const open = line.open_colon
+    if (open[0] !== undefined && open[0].width !== line.body.length) runs.set(line.number, { open, ownCloser: line.own_closer })
+  }
+  return runs
 }

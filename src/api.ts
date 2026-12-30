@@ -131,6 +131,11 @@ function withExtensionSnippets(parsed: ParsedTree, transformed: boolean): Parsed
   return { ...parsed, facts: { ...facts, snippets, snippetUses } }
 }
 
+function showAuthored(tree: ParsedTree, settings: Settings, trace: LayoutTrace | null): void {
+  const show = trace?.beforeClaims
+  if (show !== undefined && holdsClaimable(tree.document, settings.extensions, tree.facts?.sourceNames ?? null)) show(tree.document)
+}
+
 /**
  * C2-N-003, C2-N-006: the parse of a top-level source, with its includes expanded when the options give a resolver.
  * Without one every include is reported, and a source without includes is returned as it was parsed.
@@ -148,6 +153,7 @@ function parseSource(src: string, settings: Settings, positions: boolean, trace:
     // C2-X-026: a claimed node is spelled from its authored source, which needs positions.
     if (names && !positions && !forced &&
       holdsClaimable(tree.document, settings.extensions, tree.facts?.sourceNames ?? null)) tree = build(true)
+    if (outer === null) showAuthored(tree, settings, trace)
     return withExtensionSnippets(applyExtensions({ ...tree, source: text }, settings.extensions, spellClaimedNode), names)
   }
   const parsed = parse(src, null, false, leading, byteLength)
@@ -441,11 +447,14 @@ interface LintParse extends LayoutResult {
   contentLines: ContentLines
 }
 
+/** Reads the tree and its layout before a claim changes the tree, which it must not keep. */
+export type AuthoredReader = (document: DocumentNode, layout: SourceLayout) => void
+
 /** The lint caller owns this tree and never exposes or mutates its inert table children. */
 export function parseWithLayoutForLint(src: string | Uint8Array, options?: ParseOptions, suppressNoResolver = false,
-  compactTables = true, leading = true):
+  compactTables = true, leading = true, readAuthored?: AuthoredReader):
   LintParse {
-  return parseWithLayoutCore(src, options, { compactTables, suppressNoResolver, leading })
+  return parseWithLayoutCore(src, options, { compactTables, suppressNoResolver, leading, readAuthored })
 }
 
 /** The HTML of a tree that `parseWithLayoutForLint` resolved, for the lint facts that read the rendered ids (C2-W-150). */
@@ -453,12 +462,14 @@ export function renderForLint(resolved: ResolvedTree): string {
   return renderStage(resolved, false).html
 }
 function parseWithLayoutCore(src: string | Uint8Array, options: ParseOptions | undefined,
-  lint?: { compactTables: boolean, suppressNoResolver: boolean, leading: boolean }):
+  lint?: { compactTables: boolean, suppressNoResolver: boolean, leading: boolean, readAuthored: AuthoredReader | undefined }):
   LintParse {
   const settings = readOptions(options, 'parse')
   const trace = createLayoutTrace()
   if (lint?.compactTables) trace.compactTables = true
   const source = sourceText(src)
+  const read = lint?.readAuthored
+  if (read !== undefined) trace.beforeClaims = (document) => { read(document, buildLayout(source.text, document, trace)) }
   const parsed = parseInput(source, settings, true, trace, lint?.leading)
   const resolved = resolveStage(parsed, settings, lint !== undefined)
   const found = parseDiagnostics(resolved, parsed)
