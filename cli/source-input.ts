@@ -5,6 +5,7 @@ import { forEachSlot, type Node } from '../src/ast.ts'
 import { type IncludeAnswer, type IncludeConfig, type IncludeRequest } from '../src/include-settings.ts'
 import { CliError } from './errors.ts'
 import { type ParsedArgs } from './flags.ts'
+import { importText } from '../import/src/kit.ts'
 import { cliIncludes } from './include-fs.ts'
 
 /** C2-T-013: a file by its path as given, standard input as `<stdin>`. */
@@ -25,6 +26,11 @@ export function strictText(path: string, bytes: Uint8Array): string {
 
 export function lenientText(bytes: Uint8Array): string {
   return new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes)
+}
+
+/** C2-T-078: malformed BBCode bytes are refused; the other formats decode as Carve source does. */
+export function importSource(bytes: Uint8Array, from: unknown): string {
+  return from === 'bbcode' ? importText(bytes, from) : lenientText(bytes)
 }
 
 /** The texts of the included files the run read, by id, so that an entry of one counts its line there (C2-T-019). */

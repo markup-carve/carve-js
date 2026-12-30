@@ -36,7 +36,7 @@ import { PROFILES } from '../src/render-tables.ts'
 import { CliError, type CliCategory } from './errors.ts'
 import { diffFiles, mergeFiles } from './tree-commands.ts'
 import { importDirectory } from './import-command.ts'
-import { holdsRawHtml, includeEntry, includedTexts, includesOf, lenientText, nameOf, readBytes, strictText } from './source-input.ts'
+import { holdsRawHtml, includeEntry, includedTexts, includesOf, importSource, lenientText, nameOf, readBytes, strictText } from './source-input.ts'
 export { CliError, classifyCliError, type CliCategory, type CliFailure, INTERNAL_STATUS } from './errors.ts'
 
 /** C2-T-027: the codes of the render-loss channel, which `--allow-loss` takes. */
@@ -567,24 +567,24 @@ function importOptions(args: ParsedArgs, allowed: ReadonlySet<string>): ImportOp
 
 /** C2-T-033 to C2-T-035: the importer, with the loss gate of `render`. */
 function importFile(display: string, bytes: Uint8Array, args: ParsedArgs): FileResult {
-  const html = lenientText(bytes)
+  const input = importSource(bytes, args.values['from'])
   const strict = args.values['strict-losses'] === true
   const allowed = allowedLosses(args)
   let result: ReturnType<typeof importRecord>
   try {
-    result = importRecord(html, importOptions(args, allowed))
+    result = importRecord(input, importOptions(args, allowed))
   } catch (error) {
     if (error instanceof CarveTreeError) throw new FileFailure('import-tree-invalid', `${display}: ${error.message}`, { status: 1 })
     throw error
   }
   const { losses, retained, suppressed } = lossesOf(args, result.diagnostics)
   const totalSuppressed = suppressed + (result.suppressedDiagnostics ?? 0)
-  const file: FileResult = { status: 0, losses: { file: display, diagnostics: located(html, retained), suppressed: totalSuppressed } }
+  const file: FileResult = { status: 0, losses: { file: display, diagnostics: located(input, retained), suppressed: totalSuppressed } }
   const others = result.diagnostics.filter((entry) => entry.channel !== 'render-loss' && entry.channel !== 'import-assessment')
   // C2-T-034: without --strict-losses only a writer-refused entry (C2-W-133) left after --allow-loss fails the file.
   const failure = strict && losses.length + totalSuppressed > 0 ? 'render-loss' : hasWriterRefusal(result) ? 'writer-refused' : null
   if (failure !== null) process.stderr.write(`carve[${failure}]: ${display}: the import lost content\n`)
-  process.stderr.write(lines(display, html, [...others, ...retained]))
+  process.stderr.write(lines(display, input, [...others, ...retained]))
   if (failure !== null) return { ...file, status: 1 }
   emit(result.source)
   return file
