@@ -498,6 +498,12 @@ function pairedRuns(w: Writer, group: readonly Node[], texts: readonly TextNode[
     .flatMap((row) => pairedBackticks(w, row, (cell, count) => fragmentLines(w, table, row, cell, count), whole)))
 }
 
+/** Those of `places` that no escape stands at yet. */
+function withoutEscape(w: Writer, places: readonly [TextNode, number][]): [TextNode, number][] {
+  const escaped = new Map([...new Set(places.map(([node]) => node))].map((node) => [node, new Set(w.escapes.get(node))]))
+  return places.filter(([node, at]) => escaped.get(node)?.has(at) !== true)
+}
+
 /** The steps of the plain fallback; each adds escapes or forms to the one before, and is null where the budget is spent. */
 function* plainSteps(w: Writer, group: readonly Node[], first: boolean, start: number,
   plain: PlainFallback): Generator<boolean | null, void, void> {
@@ -522,12 +528,15 @@ function* plainSteps(w: Writer, group: readonly Node[], first: boolean, start: n
   yield texts && (escape(texts) || plain.forms.length > 0)
   // What still fails does so through a cell beside it.
   texts = failing(false)
-  // An escape for the row attribute can free a backtick of a destination, which takes none, so it comes last.
-  for (const whole of [false, true]) {
+  // An escape can free a backtick of a destination, which takes none, so those come first that leave a run its length as
+  // a closer, and those for the row attribute last.
+  for (const reach of ['first', 'run', 'row'] as const) {
     if (texts === null) break
-    const runs = pairedRuns(w, group, texts, whole)
+    const runs = withoutEscape(w, pairedRuns(w, group, texts, reach === 'row'))
+      .filter(([node, at]) => reach !== 'first' || node.value[at - 1] !== CODE_MARK)
+    if (runs.length === 0) continue
     addEscapes(w, runs)
-    yield runs.length > 0
+    yield true
     texts = failing(false)
   }
   yield texts && escape(texts)
