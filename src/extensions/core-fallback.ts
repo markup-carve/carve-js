@@ -1,7 +1,8 @@
 // C2-X-022: the core content a transform puts in a fallback. Each extension node becomes the core nodes that render as it
 // does without a renderer (C2-X-035). Free of the core, so an extension entry can import it.
 import { pushReversed } from '../arrays.ts'
-import { type Block, type BlockExtensionNode, captionedFence, cloneTree, type DivNode,
+import { cloneScoped, COPY_SCOPE } from '../snippet-marks.ts'
+import { type Block, type BlockExtensionNode, captionedFence, type DivNode,
   forEachSlot, type Inline, type InlineExtensionNode, type Node, type SpanNode } from '../ast.ts'
 
 type Extension = BlockExtensionNode | InlineExtensionNode
@@ -67,6 +68,14 @@ function coreInline(node: InlineExtensionNode): readonly Node[] {
   return carriesAttributes(node) ? [plainKeys(withBlockOf<SpanNode>({ type: 'span', children }, node))] : children
 }
 
+/** C2-N-092: the core nodes in place of `node` resolve in the file it was copied from. */
+function scopedCore(node: InlineExtensionNode): readonly Node[] {
+  const core = coreInline(node)
+  const scope = COPY_SCOPE.get(node)
+  if (scope !== undefined) for (const child of core) if (!COPY_SCOPE.has(child)) COPY_SCOPE.set(child, scope)
+  return core
+}
+
 function coreBlock(node: BlockExtensionNode): readonly Node[] {
   // C2-X-082: the figure of a claimed fence takes the attributes of the node.
   const fence = captionedFence(node)
@@ -86,7 +95,7 @@ function coreList(nodes: readonly Node[]): Node[] {
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     if (node.type === 'inline_extension') {
       inline = true
-      pushReversed(pending, coreInline(node))
+      pushReversed(pending, scopedCore(node))
     } else if (node.type === 'block_extension') pushReversed(pending, coreBlock(node))
     else out.push(node)
   }
@@ -101,7 +110,7 @@ function coreList(nodes: readonly Node[]): Node[] {
  */
 export function coreFallback<T extends Node>(nodes: readonly T[], owned = false): T[] {
   if (!holdsExtension(nodes)) return [...nodes]
-  const copy: Node[] = owned ? [...nodes] : cloneTree([...nodes])
+  const copy: Node[] = owned ? [...nodes] : cloneScoped(nodes)
   const pending = [copy]
   for (let list = pending.pop(); list !== undefined; list = pending.pop()) {
     if (list.some(isExtension)) {

@@ -1,6 +1,7 @@
 // The diagnostics record (C2-A-172, C2-A-173): its entries, and the position each one takes from the node it is about.
 import { NODE_SLOTS } from './ast-tables.ts'
-import { type DocumentNode, type ExtensionDeclaration, forEachSlot, type Node, sourceNode, SOURCE_ORDER } from './ast.ts'
+import { type DocumentNode, type ExtensionDeclaration, forEachSlot, type IncludeNode, type Node, sourceNode, SOURCE_ORDER } from './ast.ts'
+import { COPY_SCOPE } from './snippet-marks.ts'
 import type { DiagnosticCode } from './diagnostic-codes.ts'
 import { type ByteRange } from './byte-range.ts'
 
@@ -179,11 +180,11 @@ export interface Place {
 
 const NOT_INCLUDED: NonNullable<Diagnostic['includedBy']> = []
 
-function inclusionOf(frame: Frame): NonNullable<Diagnostic['includedBy']> {
+function inclusionOf(include: Frame | null): NonNullable<Diagnostic['includedBy']> {
   // Read only for its length when empty (placeEntry), so the nodes outside an include share one list.
-  if (frame.include === null) return NOT_INCLUDED
+  if (include === null) return NOT_INCLUDED
   const chain: NonNullable<Diagnostic['includedBy']> = []
-  for (let at: Frame | null = frame.include; at !== null; at = at.include) {
+  for (let at: Frame | null = include; at !== null; at = at.include) {
     const pos = at.node.pos!
     chain.push({ ...(at.file === undefined ? {} : { file: at.file }),
       range: { startOffset: pos.startOffset, endOffset: pos.endOffset } })
@@ -193,25 +194,61 @@ function inclusionOf(frame: Frame): NonNullable<Diagnostic['includedBy']> {
 
 /** The place of the node of `frame`, the `ordinal`th of the walk. */
 export function placeOf(frame: Frame, ordinal: number): Place {
-  return { pointer: pointerOf(frame), ordinal, file: frame.file, includedBy: inclusionOf(frame) }
+  return { pointer: pointerOf(frame), ordinal, file: frame.file, includedBy: inclusionOf(frame.include) }
 }
 
 function rootFrame(document: DocumentNode): Frame {
   return { node: document, above: null, step: '', file: undefined, include: null, pointer: undefined, mark: false }
 }
 
+/**
+ * C2-A-142: the include whose file the position of the node of `frame` counts in, null for the top-level document.
+ * Undefined where that is the file the node stands in: only a title copied to another file has one of its own.
+ */
+function copiedFrom(frame: Frame): IncludeNode | null | undefined {
+  const { pos } = frame.node
+  if (pos === undefined || pos.file === frame.file) return undefined
+  for (let at: Frame | null = frame; at !== null && at.node.type !== 'include'; at = at.above) {
+    const origin = COPY_SCOPE.get(at.node)
+    if (origin !== undefined) return origin
+  }
+  return undefined
+}
+
 /** The pointer and the file of each node of `wanted` that stands in the tree below `document`. */
 function pointers(document: DocumentNode, wanted: Set<Node>): Map<Node, Place> {
   const found = new Map<Node, Place>()
   const stack: Frame[] = [rootFrame(document)]
+  // C2-N-063: a copied title names the file of its heading, whose include can stand behind the copy.
+  const includes = new Map<IncludeNode, Frame>()
+  const copies: { place: Place, include: IncludeNode }[] = []
+  const missing = new Set<IncludeNode>()
+  const placed = (frame: Frame): Place => {
+    const place = placeOf(frame, ordinal)
+    const include = copiedFrom(frame)
+    if (include === undefined) return place
+    if (include !== null) {
+      copies.push({ place, include })
+      if (!includes.has(include)) missing.add(include)
+    }
+    return Object.assign(place, { file: frame.node.pos?.file, includedBy: NOT_INCLUDED })
+  }
   let ordinal = 0
-  while (stack.length > 0 && found.size < wanted.size) {
+  while (stack.length > 0 && (found.size < wanted.size || missing.size > 0)) {
     const frame = stack.pop()!
-    if (wanted.has(frame.node)) found.set(frame.node, placeOf(frame, ordinal))
+    if (frame.node.type === 'include') {
+      includes.set(frame.node, frame)
+      missing.delete(frame.node)
+    }
+    if (wanted.has(frame.node)) found.set(frame.node, placed(frame))
     const origin = sourceNode(frame.node)
-    if (wanted.has(origin) && !found.has(origin)) found.set(origin, placeOf(frame, ordinal))
+    if (wanted.has(origin) && !found.has(origin)) found.set(origin, placed(frame))
     ordinal++
     pushSlots(stack, frame, document.extensions ?? [], true)
+  }
+  for (const { place, include } of copies) {
+    const frame = includes.get(include)
+    if (frame !== undefined) place.includedBy = inclusionOf(frame.node.pos === undefined ? frame.include : frame)
   }
   return found
 }

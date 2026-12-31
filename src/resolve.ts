@@ -129,6 +129,8 @@ export interface Walk {
   scope: Scope
   /** The scope of each reference and note body that stands in an included file. */
   scopes: Map<Node, Scope>
+  /** The scopes read for inactive content before the walk reaches their include, which reports its duplicates then. */
+  inactiveScopes: Map<IncludeNode, Scope>
   document: DocumentNode
   /** The include around each include, found once a snippet copy needs the scope of a file not yet visited. */
   includeParents: Map<IncludeNode, IncludePlace> | null
@@ -280,10 +282,11 @@ function visitDirective(node: DirectiveNode, walk: Walk): void {
 /** C2-N-053: the scope of an included file, with its own definitions; the first of a key wins within the file (C2-N-060). */
 function fileScope(walk: Walk, node: IncludeNode, outer: Scope, reportDuplicates = true): Scope {
   // A snippet copy that stands before the include asks for its scope first (C2-N-092).
-  const known = walk.scopes.get(node)
+  const known = walk.scopes.get(node) ?? (reportDuplicates ? undefined : walk.inactiveScopes.get(node))
   if (known !== undefined) return known
   const scope: Scope = { outer, definitions: new Map(), footnotes: new Map(), abbreviations: new Map() }
   if (reportDuplicates) walk.scopes.set(node, scope)
+  else walk.inactiveScopes.set(node, scope)
   const reports = reportDuplicates && !FALLBACK_COPIES.has(node)
   for (const child of node.children ?? []) {
     if (child.type === 'abbreviation_def') {
@@ -743,7 +746,7 @@ function newWalk(
   return {
     declarations: document.extensions ?? [], resolution, footnotes, supplied: facts === null,
     scope: { outer: null, definitions: resolution.definitions, footnotes, abbreviations: new Map() }, scopes: new Map(),
-    document, includeParents: null,
+    inactiveScopes: new Map(), document, includeParents: null,
     headings: [], references: [], xrefs: [], captions: [], idOrder: null, noteRefs: [], titled: [],
     identified: [], idLog: [], noteLogs: new Map(), unwrittenIds: new Map(), passedOver: false,
     notesDirective: null, numberedFigures: 0, symbols, resolvableLeaves: facts?.resolvableLeaves ?? null, parent: null,
