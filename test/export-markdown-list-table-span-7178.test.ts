@@ -10,9 +10,9 @@ describe('Markdown export of list-table spans (carve#7178)', () => {
     const result = toMarkdown(parse(source, { extensions: [listTableExtension] }))
     expect(result.output).toBe('|  |  |\n| --- | --- |\n| a | b |\n|  |  |\n')
     expect(result.diagnostics.map(({ code }) => code)).toEqual([
-      'table-header-row-demoted', 'table-span-flattened', 'table-span-flattened',
+      'table-span-flattened', 'table-span-flattened',
     ])
-    expect(result.diagnostics.slice(1).map(({ path }) => path)).toEqual([
+    expect(result.diagnostics.map(({ path }) => path)).toEqual([
       '/children/0/slots/rows/0/children/1/children/0/children/0',
       '/children/0/slots/rows/0/children/1/children/0/children/1',
     ])
@@ -26,8 +26,8 @@ describe('Markdown export of list-table spans (carve#7178)', () => {
     } catch (error) {
       expect(error).toBeInstanceOf(CarveExportError)
       if (!(error instanceof CarveExportError)) throw error
-      expect(error.diagnostics.map(({ code }) => code)).toEqual(['table-header-row-demoted'])
-      expect(error.suppressedDiagnostics).toBe(2)
+      expect(error.diagnostics.map(({ code }) => code)).toEqual(['table-span-flattened'])
+      expect(error.suppressedDiagnostics).toBe(1)
     }
   })
 

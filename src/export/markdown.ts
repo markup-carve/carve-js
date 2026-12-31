@@ -615,7 +615,8 @@ function tableRows(m: MarkdownState, node: TableNode): { header: string[] | unde
   let header: string[] | undefined
   const rows: string[][] = []
   for (const { row, isHeader } of rowsOf(node)) {
-    if (isHeader && (header !== undefined || rows.length > 0)) {
+    // A row of span marks alone has no header cell to demote.
+    if (isHeader && (header !== undefined || rows.length > 0) && row.children.some((cell) => cell.header)) {
       loss(m.x, row, 'table-header-row-demoted', 'Wrote a header row as an ordinary row in Markdown')
     }
     const cells = tableCells(m, row, isHeader)
