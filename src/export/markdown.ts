@@ -11,7 +11,8 @@ import { trimEndLine, trimLine } from './markdown-line.ts'
 import { trimSpaceTabEnd } from '../source.ts'
 
 import {
-  type Block, type BlockExtensionNode, type CaptionNode, type CodeBlockNode, type DocumentNode, type HeadingNode, type Inline,
+  type Block, type BlockExtensionNode, type CaptionNode, type CodeBlockNode, type DocumentNode, type FrontmatterNode, type HeadingNode,
+  type Inline,
   type InlineFootnoteNode, type ListNode, type Node, type NodeHandlers, SOURCE_ORDER, type TableCellNode, type TableNode,
   type TableRowNode, forEachSlot
 } from '../ast.ts'
@@ -26,7 +27,7 @@ import { isCandidate } from './markdown-autolinks.ts'
 
 import { gfmNoteLabels } from './markdown-note-labels.ts'
 import { headingSlugs } from './markdown-slugs.ts'
-import { collectNoteLabels } from './note-labels.ts'
+import { collectNoteLabels, writtenLists } from './note-labels.ts'
 
 import {
   allowedDestination, descend, dispatch, eachNode, expansionKey, type Exporter, footnoteDefinitions, isUnresolved, loss,
@@ -387,6 +388,10 @@ const BLOCKS: NodeHandlers<string, MarkdownState> = {
     }
     return ''
   },
+  frontmatter: (node, m) => {
+    metadataLoss(m.x, node)
+    return ''
+  },
   link_reference_definition: (node, m) => {
     if (!profileAdmitsBlock(m.x, node.type)) return ''
     if (m.referenced.has(node.key)) return ''
@@ -723,10 +728,28 @@ function dropUsedDefinitions({ x, usedExpansions }: MarkdownState): void {
   nodes.length = kept
 }
 
+function metadataLoss(x: Exporter, node: FrontmatterNode): void {
+  if (node === x.leadingFrontmatter || !profileAdmitsBlock(x, node.type)) return
+  loss(x, node, 'markdown-metadata-dropped', 'Dropped a metadata block that is not the leading frontmatter in Markdown')
+}
+
+/** Reports the metadata blocks of files that a note definition includes which is not written, such as a repeated one. */
+function unwrittenNoteMetadata(x: Exporter): void {
+  // Only an expanded include brings metadata into a note, and `notes` is set where the document holds one.
+  if (x.notes === undefined) return
+  const written = new Set<Node>(footnoteDefinitions(x))
+  const pending: { node: Node, lost: boolean }[] = [{ node: x.document, lost: false }]
+  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+    const { node } = next
+    const lost = next.lost || (node.type === 'footnote' && !written.has(node))
+    if (lost && node.type === 'frontmatter') metadataLoss(x, node)
+    for (const child of writtenLists(x, node).flat().reverse()) pending.push({ node: child, lost })
+  }
+}
+
 function frontmatter(x: Exporter): string {
-  if (!profileAdmitsBlock(x, 'frontmatter')) return ''
-  const node = x.document.children.find((child) => child.type === 'frontmatter')
-  if (node === undefined) return ''
+  const node = x.leadingFrontmatter
+  if (node === undefined || !profileAdmitsBlock(x, node.type)) return ''
   const value = node.value.endsWith('\n') ? node.value.slice(0, -1) : node.value
   return `---${node.format === 'yaml' ? '' : node.format}\n${value}\n---\n\n`
 }
@@ -785,6 +808,7 @@ export function exportMarkdown(x: Exporter, roundtrip = false): string {
   }
   const written = `${blocks(m, x.document.children)}${footnoteSection(m)}`
   dropUsedDefinitions(m)
+  unwrittenNoteMetadata(x)
   const body = trimEndLine(written.replace(/^\n+/u, ''))
   const head = frontmatter(x)
   if (body === '') return head === '' ? '' : `${head.trimEnd()}\n`

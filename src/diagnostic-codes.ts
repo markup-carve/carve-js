@@ -161,6 +161,7 @@ export const DIAGNOSTIC_CODES = [
   "markdown-literal-autolink",
   "markdown-math-flow",
   "markdown-math-text",
+  "markdown-metadata-dropped",
   "markdown-paragraph",
   "markdown-setext-heading",
   "markdown-strikethrough",
