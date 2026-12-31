@@ -3,7 +3,7 @@ import { listTableExtension } from '../extensions/blocks/list-table.ts'
 import { parse } from '../src/api.ts'
 import { CarveExportError, toMarkdown } from '../src/export/index.ts'
 
-const source = '::: list-table\n- - a\n  - b\n- - ^\n  - <\n:::\n'
+const source = '::: list-table\n- - a\n  - b\n- - ^\n  - ^\n:::\n'
 
 describe('Markdown export of list-table spans (carve#7178)', () => {
   it('reports each flattened mark while preserving the table output', () => {
