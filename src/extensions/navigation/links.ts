@@ -309,7 +309,8 @@ function linked(text: string, pattern: RegExp): Inline[] | undefined {
   for (let match = pattern.exec(text); match !== null; match = pattern.exec(text)) {
     const found = match[0]
     if (match.index > last) out.push({ type: 'text', value: text.slice(last, match.index) })
-    const bare = !found.includes('://') && !found.startsWith('mailto:')
+    // An address holds no colon, so a colon ends a scheme, whatever its case.
+    const bare = !found.includes(':')
     out.push(bare ? { type: 'autolink', href: `mailto:${found}`, text: found } : { type: 'autolink', href: found })
     last = match.index + found.length
   }
