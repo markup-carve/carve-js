@@ -65,6 +65,11 @@ export function cloneTree<T>(value: T): T {
   } catch (error) {
     if (!(error instanceof RangeError)) throw error
   }
+  return cloneShared(value)
+}
+
+/** A copy in which a value that stands twice stays one value, unless the nesting is too deep for `structuredClone`. */
+export function cloneShared<T>(value: T): T {
   try {
     return structuredClone(value)
   } catch (error) {

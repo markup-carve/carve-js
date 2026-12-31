@@ -4,7 +4,7 @@ import { maxOf } from '../arrays.ts'
 
 import {
   clean, escapeHtml, escapeRawHtml, escapeText, inlineLiteral, escapeTitle, destinationText,
-  hasAttributes, delimited, inlines, verseLine, singleLine, quoted
+  hasAttributes, delimited, inlines, verseLine, singleLine
 } from './markdown-inline.ts'
 import { trimEndLine, trimLine } from './markdown-line.ts'
 
@@ -29,7 +29,7 @@ import { headingSlugs } from './markdown-slugs.ts'
 import { collectNoteLabels } from './note-labels.ts'
 
 import {
-  allowedDestination, dispatch, eachNode, expansionKey, type Exporter, footnoteDefinitions, isUnresolved, loss, nested,
+  allowedDestination, descend, dispatch, eachNode, expansionKey, type Exporter, footnoteDefinitions, isUnresolved, loss,
   plainInlineText,
   profileAdmitsBlock, rawDropped, slotsHoldInclude, stripBidi, unexpandedInclude, withoutStrong
 } from './common.ts'
@@ -154,9 +154,10 @@ function blocks(m: MarkdownState, list: readonly Node[]): string {
  * compares with the last block it wrote.
  */
 function writeBlocks(run: BlockRun, list: readonly Node[]): void {
-  nested(run.m.x, () => {
-    for (const node of list) writeBlock(run, node)
-  })
+  // No callback, whose frames would overflow the call stack before the depth limit refuses the tree.
+  const { x } = run.m
+  descend(x)
+  try { for (const node of list) writeBlock(run, node) } finally { x.depth-- }
 }
 
 function writeBlock(run: BlockRun, node: Node): void {
@@ -351,7 +352,7 @@ const BLOCKS: NodeHandlers<string, MarkdownState> = {
     return text === '' ? '' : `${text}\n\n`
   },
   code_block: (node, m) => captioned(m, node, codeBlock(m, node), node.caption, '\n'),
-  block_quote: (node, m) => captioned(m, node, quoted(m, () => quote(blocks(m, node.children))), node.caption, '\n\n'),
+  block_quote: (node, m) => captioned(m, node, blockQuote(m, node.children), node.caption, '\n\n'),
   list: (node, m) => list(m, node, listMark(node)),
   thematic_break: (_node, _m) => '---\n\n',
   table: (node, m) => table(m, node),
@@ -465,6 +466,11 @@ function codeBlock(m: MarkdownState, node: CodeBlockNode): string {
   const separator = delimiter.startsWith('~') && info.startsWith('~') ? ' ' : ''
   const body = content === '' || content.endsWith('\n') ? content : `${content}\n`
   return `${delimiter}${separator}${info}\n${body}${delimiter}\n\n`
+}
+
+function blockQuote(m: MarkdownState, children: readonly Block[]): string {
+  m.quoteDepth++
+  try { return quote(blocks(m, children)) } finally { m.quoteDepth-- }
 }
 
 function quote(inner: string): string {

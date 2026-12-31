@@ -56,8 +56,10 @@ function slugBlocks(node: Node, place: Place): { blocks: readonly Node[], inner:
 /** The headings whose containing block contributes to the rendered Markdown document; `captions` takes the list tables with a caption. */
 function slugHeadings(x: Exporter, used: ReadonlySet<Node | null>, captions: BlockExtensionNode[]): SlugHeadings {
   const found: SlugHeadings = { source: [], body: [], noted: [] }
+  // A stack: a chain of includes is deeper than the call stack (C2-A-171).
+  const pending: { node: Node, place: Place }[] = []
   const visit = (children: readonly Node[], place: Place): void => {
-    for (const child of children) visitOne(child, place)
+    for (let at = children.length - 1; at >= 0; at--) pending.push({ node: children[at]!, place })
   }
   const visitOne = (node: Node, place: Place): void => {
     if (node.type === 'heading') {
@@ -70,13 +72,15 @@ function slugHeadings(x: Exporter, used: ReadonlySet<Node | null>, captions: Blo
       return
     }
     if (node.type === 'block_extension' && listTableCaption(node).length > 0) captions.push(node)
-    const content = slugBlocks(node, place)
-    if (content !== undefined) visit(content.blocks, content.inner)
     // An expanded include writes the caption of its content.
     const caption = node.type === 'include' && node.children !== undefined ? undefined : captionOf(node)
+    // The caption stands behind the content, so it is stacked first.
     if (caption !== undefined) visit(caption.children, { ...place, written: undefined })
+    const content = slugBlocks(node, place)
+    if (content !== undefined) visit(content.blocks, content.inner)
   }
   visit(x.document.children, { written: found.body, resolves: true })
+  for (let next = pending.pop(); next !== undefined; next = pending.pop()) visitOne(next.node, next.place)
   return found
 }
 

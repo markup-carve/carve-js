@@ -64,7 +64,21 @@ export function dispatchBlocks(r: Render, nodes: readonly Node[], level: number)
   for (const node of nodes) writeBlock(r, node.type, node, level)
 }
 
-export function* contentBlocks(r: Render, nodes: readonly Node[], level: number): BlockWriter {
+/** How many levels the suspended writers of one call stack hold, and how many levels one block can add at most. */
+const STACKED_LEVELS = 128
+const BLOCK_LEVELS = 8
+
+/** C2-A-171: a chain of includes nests deeper than the call stack, so past each run of levels the blocks start on a new one. */
+export function contentBlocks(r: Render, nodes: readonly Node[], level: number): BlockWriter {
+  const writer = blockList(r, nodes, level)
+  return level >= STACKED_LEVELS && level % STACKED_LEVELS < BLOCK_LEVELS ? unstacked(writer) : writer
+}
+
+function* unstacked(writer: BlockWriter): BlockWriter {
+  yield { writer }
+}
+
+function* blockList(r: Render, nodes: readonly Node[], level: number): BlockWriter {
   for (const node of nodes) {
     if (node.type === 'footnote' && rendererOrigin(node) !== node) (r.noteBodies ??= []).push(node)
     yield* contentBlock(r, node.type, node, level)

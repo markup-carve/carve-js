@@ -1,4 +1,5 @@
-import { pushAll } from '../arrays.ts'
+import { append } from '../append.ts'
+import { pushAll, pushReversed } from '../arrays.ts'
 import { type Attrs, type Block, type BlockExtensionNode, cloneExpanded, cloneTree, type CodeBlockNode, type DivNode, type DocumentNode,
   forEachSlot, type LeafExtensionNode, type InlineExtensionNode, type Node, type SpanNode } from '../ast.ts'
 import { treesEqual } from '../ast-json.ts'
@@ -541,13 +542,15 @@ function replaceChildren(node: Node, pass: Pass): void {
  */
 export function declareExtensions(document: DocumentNode, definitions: readonly ExtensionDefinition[]): void {
   const used = new Map<string, string>()
-  forEachSlot(document, function collect(nodes) {
-    for (const node of nodes) {
-      if ((node.type === 'block_extension' || node.type === 'inline_extension') && node.name.includes('.') &&
-        node.version !== undefined) used.set(node.name, node.version)
-      forEachSlot(node, collect)
-    }
-  })
+  // A chain of includes is deeper than the call stack (C2-A-171).
+  const pending: Node[] = [document]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if ((node.type === 'block_extension' || node.type === 'inline_extension') && node.name.includes('.') &&
+      node.version !== undefined) used.set(node.name, node.version)
+    const below: Node[] = []
+    forEachSlot(node, (nodes) => { append(below, nodes) })
+    pushReversed(pending, below)
+  }
   if (used.size > 0) document.extensions = [...used].sort(([a], [b]) => a.localeCompare(b))
     .map(([name, version]) => ({ name, version, required: false,
       slots: Object.keys(definitions.find((entry) => entry.name === name)?.slots ?? {}) }))

@@ -256,14 +256,14 @@ export interface TreeFacts {
   references: [string, string][]
   /** Set for a render view that holds snippet copies. */
   copies?: CopyLevels
+  /** The checks below a depth the stack can hold, run after the walk that found them. */
+  pending: (() => void)[]
 }
 
 /** C2-N-093: each content of a view may hold copies nested in it, and every copy brings the levels of its own content. */
 export interface CopyLevels {
   /** How many contents may be nested in one another, the outermost included. */
   contents: number
-  /** The checks below a depth the stack can hold, run after the walk that found them. */
-  pending: (() => void)[]
 }
 
 export function validSegment(value: string): boolean {
@@ -302,6 +302,8 @@ export interface Walk {
   /** C2-A-171: the open blocks and the inline levels of the current inline content above the node, within its file. */
   blocks?: number
   inlines?: number
+  /** How many expanded includes stand above the node. */
+  files?: number
 }
 
 export function checkStages(value: Value, path: string): void {

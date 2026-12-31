@@ -122,6 +122,8 @@ export interface Walk {
   supplied: boolean
   /** False for a parsed tree that holds no snippet node, which then has no copy and no definition (C2-N-090, C2-N-092). */
   snippets: boolean
+  /** Whether the tree may be deeper than the call stack, with snippet copies or a chain of included files (C2-A-171). */
+  deep: boolean
   children?: Visit[]
   resolution: Resolution
   footnotes: Map<string, FootnoteNode>
@@ -541,14 +543,14 @@ interface Visit extends Pick<Walk, 'scope' | 'rendered' | 'extensionDepth' | 'nu
 }
 
 function visit(walk: Walk, node: Node, parent: Node | null, before?: () => void): void {
-  if (!walk.snippets) { before?.(); return visitNode(walk, node, parent) }
+  if (!walk.deep) { before?.(); return visitNode(walk, node, parent) }
   const { scope, rendered, extensionDepth, numberedFigures } = walk
   const entry = { node, parent, scope, rendered, extensionDepth, numberedFigures, before }
   if (walk.children !== undefined) {
     walk.children.push(entry)
     return
   }
-  // An admitted copy can span many individually bounded inline contents. Notes start a separate walk.
+  // An admitted copy can span many individually bounded inline contents, and a chain of includes many files. Notes start a separate walk.
   const pending = [entry]
   const children: Visit[] = []
   walk.children = children
@@ -751,7 +753,7 @@ function newWalk(
     identified: [], idLog: [], noteLogs: new Map(), unwrittenIds: new Map(), passedOver: false,
     notesDirective: null, numberedFigures: 0, symbols, resolvableLeaves: facts?.resolvableLeaves ?? null, parent: null,
     markupLine: facts?.markupLine ?? null, renderers, admitted, rendered: false, extensionDepth: 0, noteOwner: 0,
-    snippets: facts?.snippets ?? true,
+    snippets: facts?.snippets ?? true, deep: facts === null || facts.snippets || facts.includes.length > 0,
   }
 }
 

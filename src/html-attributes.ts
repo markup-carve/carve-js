@@ -28,7 +28,9 @@ import { BIDI_FIRST, isAsciiLetter, isBidiControl } from './unicode.ts'
  */
 export interface ExtensionContent { content: readonly Inline[], inner?: true }
 export type ExtensionWriter = Generator<ExtensionContent, string | null, string>
-export type ContentRequest = ExtensionContent | { blocks: readonly Node[], depth: number, relative: boolean }
+export interface ExtensionBlocks { blocks: readonly Node[], depth: number, relative: boolean }
+/** `writer`: a writer that runs on a call stack of its own, for blocks nested deeper than one stack holds. */
+export type ContentRequest = ExtensionContent | ExtensionBlocks | { writer: BlockWriter }
 export type ContentWriter<T> = Generator<ContentRequest, T, string>
 export type BlockWriter = ContentWriter<void>
 
