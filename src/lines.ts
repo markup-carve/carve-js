@@ -802,19 +802,28 @@ export function rowClosingPipe(src: string, pos: number, end: number): number {
   if (src.charCodeAt(pos) !== PIPE) return -1
   const last = lastPipe(src, pos + 1, end)
   if (last < 0) return -1
-  // C2-B-166: the closing pipe is the last pipe of the line, so an escaped pipe in a row attribute's value ends no row.
-  if (rowTailValid(src, last, end)) return src.indexOf('|', last + 1) < 0 || src.indexOf('|', last + 1) >= end ? last : -1
+  // C2-B-166: a pipe in a quoted value of the row attribute does not count, but an escaped one there ends no row.
+  if (rowTailValid(src, last, end)) return holdsEscapedPipe(src, last + 1, end) ? -1 : last
   return quotedPipeRowEnd(src, pos + 1, last, end)
+}
+
+function holdsEscapedPipe(src: string, pos: number, end: number): boolean {
+  for (let p = pos; p < end - 1; p++) {
+    if (src.charCodeAt(p) !== BACKSLASH) continue
+    p++
+    if (src.charCodeAt(p) === PIPE) return true
+  }
+  return false
 }
 
 /** C2-B-166: the pipe before a row attribute whose quoted values hold the later pipes of the line, or -1. */
 function quotedPipeRowEnd(src: string, from: number, last: number, end: number): number {
   // A line of `|{` without a `}` scanned to its end from every pipe.
   const scans = new Map<number, number>()
-  for (let p = src.indexOf('|', from); p >= 0 && p < last; p = src.indexOf('|', p + 1)) {
-    if (rowAttributeStart(src, p, end, scans) < 0 || !rowTailValid(src, p, end)) continue
-    // C2-B-169: an escaped pipe closes no row, and the cells are split up to this pipe alone.
-    if (lastPipe(src, from, p + 1) === p) return p
+  // C2-B-169: a pipe that is escaped or stands in a code span, also one that closes behind it, closes no row.
+  for (const p of separatorPipes(src, from, end)) {
+    if (p >= last) break
+    if (rowAttributeStart(src, p, end, scans) >= 0 && rowTailValid(src, p, end)) return p
   }
   return -1
 }

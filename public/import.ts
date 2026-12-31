@@ -4,7 +4,7 @@ import { importBbcode } from '../import/src/bbcode.ts'
 import { importHtml } from '../import/src/html.ts'
 import { readAdapter, type Adapter } from '../import/src/html-adapter.ts'
 import type { AlignmentClasses } from '../import/src/html-alignment-classes.ts'
-import { ImportInputError, type ImportResult, refuseStrictLosses, runImport } from '../import/src/kit.ts'
+import { importText, type ImportResult, refuseStrictLosses, runImport } from '../import/src/kit.ts'
 import { CarveOptionError } from '../src/options.ts'
 import { type Labels } from '../src/options.ts'
 import { type RenderLossCode } from '../src/option-tables.ts'
@@ -18,7 +18,6 @@ export { type Adapter } from '../import/src/html-adapter.ts'
 // The formats of the `/import` entry that this entry refuses with a pointer to it.
 const OTHER_FORMATS = ['markdown', 'gfm', 'djot'] as const
 const HTML_ONLY = ['rawHtml', 'labels', 'adapter', 'listTable', 'maxNodes', 'maxDepth', 'alignmentClasses'] as const
-const STRICT_UTF8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
 
 /** The formats of the root `importDocument` (C2-T-005). */
 export type CoreImportFormat = 'html' | 'bbcode'
@@ -47,17 +46,6 @@ export interface CoreImportOptions {
   maxNodes?: number | null
   /** HTML only: the deepest element nesting, the body's top level being 1; deeper throws `ImportLimitError`. */
   maxDepth?: number | null
-}
-
-/** The text of an import input: a string as it is, bytes decoded as UTF-8; ill-formed bytes throw `ImportInputError`. */
-export function importText(input: string | Uint8Array, from: string): string {
-  if (typeof input === 'string') return input
-  if (!(input instanceof Uint8Array)) throw new ImportInputError('the input is not text or bytes', from)
-  try {
-    return STRICT_UTF8.decode(input)
-  } catch (error) {
-    throw new ImportInputError('the input bytes are not well-formed UTF-8', from, 'invalid-encoding', { cause: error })
-  }
 }
 
 function checkFormat(options: CoreImportOptions): void {

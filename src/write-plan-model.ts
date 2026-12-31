@@ -15,7 +15,7 @@ import { edgeComment, edgeSpace, kindsBelow, loseAtomAttributes, pairingMark } f
 import { escapeOffsets } from './write-inline-text.ts'
 import { joinsNextCode } from './write-code-span.ts'
 import {
-  BARE_BREAKS, IN_BRACKET, IN_CELL, IN_EMPHASIS, IN_NOTE, IN_STRONG, lineStartBreak, TICKED_CELL,
+  BARE_BREAKS, cellBlockParts, IN_BRACKET, IN_CELL, IN_EMPHASIS, IN_NOTE, IN_STRONG, lineStartBreak, TICKED_CELL,
   writeInline,
 } from './write-inline.ts'
 import { breakFlags, contentLength, endingHardBreak } from './write-leaf-end.ts'
@@ -290,7 +290,7 @@ function nodeUnits(w: Writer, leaf: Leaf, node: Node, flags: number, lineStart: 
   if (node.type === 'inline_extension' && node.name.includes(QUALIFIED_SEPARATOR)) return undecide(leaf, 'extension')
   if (!containerUnits(w, leaf, node.type, node, flags)) return pushString(leaf, writeInline(w, node, flags), ATOM, node)
   // C2-W-076: the attribute block is glued to its host. C2-I-040: a span takes the block with no part.
-  const block = braceBlock(node, (flags & IN_CELL) !== 0 ? { pipes: true } : undefined)
+  const block = braceBlock(node, cellBlockParts(flags))
   pushString(leaf, node.type === 'span' && block === '' ? '{}' : block, ATOM, node)
 }
 

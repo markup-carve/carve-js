@@ -2,13 +2,14 @@
 import { readFile } from 'node:fs/promises'
 import { parseArgs } from 'node:util'
 import { ImportInputError, ImportLimitError, importDocument, type Format } from './index.ts'
+import { importText } from './kit.ts'
 import { CarveOptionError } from '../../src/options.ts'
 
 function isFormat(value: string | undefined): value is Format {
   return value === 'markdown' || value === 'gfm' || value === 'djot' || value === 'bbcode' || value === 'html'
 }
-async function readInput(file: string): Promise<string | undefined> {
-  try { return await readFile(file, 'utf8') } catch (error) {
+async function readInput(file: string): Promise<Uint8Array | undefined> {
+  try { return await readFile(file) } catch (error) {
     process.stderr.write(`carve[input-unreadable]: ${file}: ${String(error)}\n`)
     process.exitCode = 2
     return undefined
@@ -30,7 +31,9 @@ if (!isFormat(from) || file === undefined || parsed.positionals.length !== 1) {
   const input = await readInput(file)
   if (input !== undefined) {
     try {
-      const result = importDocument(input, { from,
+      // C2-T-078: malformed BBCode bytes are refused; the other formats decode with U+FFFD.
+      const text = from === 'bbcode' ? importText(input, from) : new TextDecoder('utf-8', { ignoreBOM: true }).decode(input)
+      const result = importDocument(text, { from,
         ...(parsed.values['raw-html'] === true ? { rawHtml: true } : {}),
         ...(parsed.values['list-table'] === true ? { listTable: true } : {}),
         ...(parsed.values.math === true ? { math: true } : {}),

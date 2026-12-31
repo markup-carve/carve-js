@@ -48,6 +48,19 @@ export class ImportInputError extends CarveError {
   }
 }
 
+const STRICT_UTF8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
+
+/** The text of an import input: a string as it is, bytes decoded as UTF-8; ill-formed bytes throw `ImportInputError`. */
+export function importText(input: string | Uint8Array, from: string): string {
+  if (typeof input === 'string') return input
+  if (!(input instanceof Uint8Array)) throw new ImportInputError('the input is not text or bytes', from)
+  try {
+    return STRICT_UTF8.decode(input)
+  } catch (error) {
+    throw new ImportInputError('the input bytes are not well-formed UTF-8', from, 'invalid-encoding', { cause: error })
+  }
+}
+
 /** The HTML option whose budget a refused import exhausted. */
 export type ImportLimitOption = 'maxNodes' | 'maxDepth'
 

@@ -174,7 +174,7 @@ export function unreadOption(name: string, detail = 'unknown option'): CarveOpti
 
 type OptionMap = Readonly<Record<string, unknown>>
 
-function enumValue(options: OptionMap, name: string): string {
+export function enumValue(options: OptionMap, name: string): string {
   const value = options[name]
   if (value === undefined) return ENUM_DEFAULTS.get(name)!
   if (typeof value !== 'string' || !ENUM_VALUES.get(name)!.includes(value)) {

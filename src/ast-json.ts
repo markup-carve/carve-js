@@ -468,6 +468,11 @@ export function treeKey(node: ReadonlyNode<Node>): string {
   return keyOf(node, OWN_KEYS_UNSAFE)
 }
 
+/** `treeKey` of a list of nodes. */
+export function treeListKey(nodes: readonly ReadonlyNode<Node>[]): string {
+  return keyOf(nodes, OWN_KEYS_UNSAFE)
+}
+
 function keyOf(given: unknown, context: ComparisonContext): string {
   const value = isRecord(given) ? withoutSpelledCounts(given) : given
   if (Array.isArray(value)) return `[${coalesced(value, context).map((item) => keyOf(item, context)).join(',')}]`

@@ -328,16 +328,22 @@ const FIXED_FILES: Readonly<Partial<Record<Command, readonly [string, string]>>>
   diff: ['[--json] OLD NEW', 'Both files are required.'],
 }
 
+/** `fix` takes the flags of `lint` (C2-T-049) but always refuses `--llms`, which C2-T-062 defines for `lint` alone. */
+function showsFlag(command: Command, flag: Flag): boolean {
+  return flag.commands.includes(command) && !(command === 'fix' && flag.name === 'llms')
+}
+
 /** C2-T-007: the flags by name with the texts of data/cli.json, then `--help` and `--version`. */
 export function help(command: Command): string {
   const [operands, input] = FIXED_FILES[command] ?? ['[FLAG...] [FILE...]', 'Use - or omit FILE to read standard input.']
-  const flags = FLAGS.filter((flag) => flag.commands.includes(command)).sort((a, b) => a.name < b.name ? -1 : 1)
+  const flags = FLAGS.filter((flag) => showsFlag(command, flag)).sort((a, b) => a.name < b.name ? -1 : 1)
   const lines = [`Usage: carve ${command} ${operands}`, '', `${commandHelp(command)}.`, input, '', 'Flags:',
     ...flags.map((flag) => helpLine(flag.short, `${flag.name}${valueOf(flag)}`, flag.helpFor?.[command] ?? flag.help)),
     helpLine('-h', 'help', catalogHelp('help')), helpLine('-V', 'version', catalogHelp('version'))]
   if (flags.some((flag) => flag.name === 'write')) lines[3] = `${input.slice(0, -1)}; --write needs a file.`
   const example = flags.find((flag) => flag.kind === 'switch')
   if (example !== undefined) lines.push('', `A flag without a value, except --help and --version, also has a --no- form that turns it off,\nsuch as --no-${example.name}.`)
-  lines.push('', `Commands: ${[...COMMANDS, ...ENGINE_COMMANDS].join(', ')}`)
+  // cli/main.ts runs `git` before the arguments are parsed, so it is no `Command`.
+  lines.push('', `Commands: ${[...COMMANDS, ...ENGINE_COMMANDS, 'git'].join(', ')}`)
   return `${lines.join('\n')}\n`
 }

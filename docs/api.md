@@ -305,7 +305,7 @@ The same `document` to `tree` change applies to `parseWithLayout`, `importDocume
 | `lintWithDiagnostics` | as `lint` | `{ diagnostics, suppressedDiagnostics }` | `CarveOptionError` |
 | `prepareLint` | source, lint options | a handle with the resolved `document`, parse `diagnostics` and `suppressedDiagnostics` | `CarveOptionError` |
 | `fix` | source, `{ rules, platforms, upgrade, extensions, headingIds }` | `{ output, applied }`, as `carve lint --fix` writes it ([Lint fixes](#lint-fixes)) | `CarveOptionError` |
-| `fixEdits` | source, a diagnostic of `lint` | the edits that fix that finding, or null | `CarveOptionError` |
+| `fixEdits` | source, a diagnostic of `lint`, the options of `fix` | the edits that fix that finding, or null | `CarveOptionError` |
 | `importDocument` | HTML or BBCode as text or UTF-8 bytes, `{ from: 'html' \| 'bbcode', strictLosses, allowLosses, maxLosses }`; HTML also `rawHtml`, `labels`, `adapter`, `listTable`, [`alignmentClasses`](import.md) (default `{}`), `maxNodes`, `maxDepth` | `{ tree, source, diagnostics }` | `CarveOptionError`, `ImportInputError`, `ImportLimitError`; `CarveRenderError` under `strictLosses` |
 | `includeDependencies` | a tree, `{ ranges }` | its include dependencies; with `ranges`, each directive's byte range | `CarveOptionError`, `CarveTreeError` |
 | `includeRegion` | file text, a region name, `{ code }` | `{ ok, text, start, end }` or `{ ok: false, reason }` | `CarveOptionError` |
@@ -752,9 +752,10 @@ the `djot-` rules and `plus-attach` need `rules`, and the migration notices need
 version below 0.2. A fix is kept only where its node stands at the finding after the rewrite. `applied` counts the fixes
 by rule id, as a frozen record. Includes are not read: a fix rewrites only the source it is given, so `includes` is refused.
 
-`fixEdits(source, diagnostic)` returns the edits for one finding of `lint(source)`: each is a `SourceEdit` with
+`fixEdits(source, diagnostic, options)` returns the edits for one finding of `lint(source, options)`: each is a `SourceEdit` with
 `startOffset` and `endOffset` (UTF-8 bytes, as in the diagnostic) and its `replacement`. It returns null where the rule has no
-fix, where the fix would not hold, or where it would end a reference that resolves under the default options. Where two
+fix, where the fix would not hold, or where it would end a reference that resolves under `options`. Pass the options `lint` got:
+with `headingIds: 'lower'`, the fix of `snippet-in-heading-id` writes `{#release-notes}`, and without it `{#Release-Notes}`. Where two
 rules report one range with different replacements (`~x~` under `djot-subscript-tilde` and `deprecated-bare-strike`),
 `fix` leaves the range as written, while `fixEdits` gives each finding its own edits, so an editor can offer both choices.
 

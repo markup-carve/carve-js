@@ -10,7 +10,8 @@
 import { importDocument as importAny, type ImportResult } from '../import/src/index.ts'
 import { CarveOptionError } from '../src/options.ts'
 import { checkOptions, labelRecord } from './check.ts'
-import { importText, type CoreImportOptions } from './import.ts'
+import { importText } from '../import/src/kit.ts'
+import { type CoreImportOptions } from './import.ts'
 
 export { BBCODE_MAX_INPUT_LENGTH, BbcodeInputTooLargeError } from '../import/src/bbcode.ts'
 export {

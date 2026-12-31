@@ -65,7 +65,7 @@ function standing<Placed extends { path?: string }>(placed: readonly Placed[], c
   return held.length === count ? held : undefined
 }
 
-function lossAt(node: Node, field: string | null, pointer: string): Diagnostic {
+export function lossAt(node: Node, field: string | null, pointer: string): Diagnostic {
   const loss = lossOf(node, field)
   placeAt(loss, node, { pointer, ordinal: 0, file: undefined, includedBy: [] }, field === null ? '' : `/${field}`)
   return loss

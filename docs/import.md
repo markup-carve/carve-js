@@ -169,4 +169,5 @@ BBCode is read by the engine, not by a library, with the tag set of the 0.1 `bbc
 An unknown tag keeps its content and is reported with `import-element-mapped`. An unclosed known opener and a stray
 closer stay visible with their brackets. Styling wrappers retain their content and report the discarded style; unsupported
 quote fields also produce a diagnostic. An input over `BBCODE_MAX_INPUT_LENGTH` (262144 UTF-8 bytes) throws `BbcodeInputTooLargeError`,
-an `ImportInputError`.
+an `ImportInputError`. Bytes that are not valid UTF-8 throw `ImportInputError` too; `carve import --from bbcode` refuses
+them as `import-input-invalid` with status 2.
