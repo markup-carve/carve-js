@@ -824,13 +824,14 @@ export function fixEditsFor(source: string, diagnostic: Diagnostic, options?: Li
   const bytes = encoder.encode(source)
   if (diagnostic.range === undefined || diagnostic.range.endOffset > bytes.length) return null
   const found = candidates(bytes, [diagnostic], options)
-  const holding = found.length === 0 ? undefined : verified(bytes, found)?.chosen
-  if (holding === undefined) return null
+  const holding = found.length === 0 ? [] : verified(bytes, found)?.chosen ?? []
+  const [held] = holding
+  if (held === undefined) return null
   // The one edit alone must keep each reference, as `[**N**]` whose definition keeps its label.
   const before = referencesOf(bytes, options)
   if (before.uses.length > 0) {
     const fixed = apply(bytes, holding)
     if (lostUses(before, referencesOf(fixed, options), [editMap(holding)]).length > 0) return null
   }
-  return holding[0]!.plan.edits.map((edit) => ({ startOffset: edit.start, endOffset: edit.end, replacement: edit.text }))
+  return held.plan.edits.map((edit) => ({ startOffset: edit.start, endOffset: edit.end, replacement: edit.text }))
 }
