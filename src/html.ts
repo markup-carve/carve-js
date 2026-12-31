@@ -417,7 +417,7 @@ export function renderDocument(
   const r: Render = {
     settings, resolution, taskLabels, out: '', count: 0, losses, linkRel: rule?.linkRel ?? '', linksAllowed, linkDepth: 0,
     linkNotes: [], abbrDepth: 0, verse: false,
-    backlinkHost: null, backlinks: '', bidi, longDescriptions: [], extensionIds: 0,
+    backlinkHost: null, backlinks: '', bidi, rawEscaped: false, longDescriptions: [], extensionIds: 0,
     document, source, files, byteCursors: new Map(), snippets: SNIPPET_BUDGETS.has(document), derived, xrefTextCache: new Map(),
     silenced: new Set(),
     usedIds: Object.keys(settings.renderers).length === 0 
@@ -429,6 +429,7 @@ export function renderDocument(
   if (settings.roundtrip) reportExpanded(r, document)
   writeDocument(r, document, fragments, rootOwners)
   finishPlacement(r, fragments)
+  if (r.rawEscaped) settings.onRawEscaped?.()
   const notes = liveNotes(r).flatMap(({ definition, inline }) => definition ?? inline ?? [])
   return { html: r.out.slice(1), losses: r.losses, noteSection: r.noteSection,
     written: { notes, locate: (...place) => r.extensions.locate(...place), nameOf: r.extensions.nameOf,
