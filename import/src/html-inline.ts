@@ -222,7 +222,7 @@ function leafInline(node: Html.Element, context: HtmlContext): Inline[] | undefi
     case 'img': return htmlImage(node, context)
     case 'math': return htmlMath(node, context)
     case 'ruby': return htmlRuby(node, context)
-    case 'code': return [{ type: 'code', value: codeValue(node, context), ...attrs(context, node) }]
+    case 'code': return [{ type: 'code', value: codeValue(node, context, ' '), ...attrs(context, node) }]
     default: return undefined
   }
 }
