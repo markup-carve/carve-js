@@ -143,7 +143,14 @@ function gridTable(outer: Node | undefined, attrs: Attrs | undefined, title: rea
   })
   const caption = title.length === 0 ? undefined : { type: 'caption' as const,
     children: [{ type: 'paragraph' as const, children: [...title] }] }
-  return { type: 'table', columns, children: [{ type: 'table_body', children: grid.rows }],
+  // C2-X-076: the rows `header-rows` counts are the head, so a row of joining span marks there is a header row.
+  const headRows = count(attrs, 'header-rows')
+  const head = grid.rows.slice(0, headRows)
+  const body = grid.rows.slice(headRows)
+  const sections: TableNode['children'] = []
+  if (head.length > 0) sections.push({ type: 'table_head', children: head })
+  if (body.length > 0) sections.push({ type: 'table_body', children: body })
+  return { type: 'table', columns, children: sections,
     ...(caption === undefined ? {} : { caption }) }
 }
 
