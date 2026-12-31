@@ -42,3 +42,17 @@ describe('the checks that a chain of includes puts off (C2-A-171)', () => {
     expect(() => validateTree(document([include] as DocumentNode['children']))).toThrow(/more than 16 included files/)
   })
 })
+
+it('checks files at both nesting limits in a chain (C2-A-171)', () => {
+  const wrap = (type: string, count: number, node: Node, fields: object = {}): Node => {
+    let out = node
+    for (let at = 0; at < count; at++) out = { type, ...fields, children: [out] } as unknown as Node
+    return out
+  }
+  const paragraph = { type: 'paragraph', children: [wrap('strong', 200, { type: 'text', value: 'x' } as unknown as Node)] } as unknown as Node
+  let children: Node[] = [wrap('block_quote', 199, paragraph)]
+  for (let at = 0; at < 16; at++) {
+    children = [wrap('block_quote', 199, { type: 'include', path: 'a.crv', file: 'a.crv', children } as unknown as Node)]
+  }
+  expect(() => validateTree(document(children as DocumentNode['children']))).not.toThrow()
+})

@@ -262,10 +262,15 @@ function checkList(value: Value, path: string, content: Content, walk: Walk, par
   const children = requireArray(value, path)
   // A view with nested copies is deeper than the call stack. A list behind one that was put off waits too, for the order.
   if (walk.tree.pending.length > 0 || (walk.tree.copies !== undefined && inner.depth % DEPTH_CAP === 0)) {
-    walk.tree.pending.push(() => { checkChildren(children, path, allowed, inner) })
+    putOffRest(children, path, allowed, inner, 0)
     return
   }
   checkChildren(children, path, allowed, inner)
+}
+
+/** Apart from the loop of `checkChildren`, which would allocate its index for a closure. */
+function putOffRest(children: readonly Value[], path: string, allowed: readonly string[], inner: Walk, from: number): void {
+  inner.tree.pending.push(() => { checkChildren(children, path, allowed, inner, from) })
 }
 
 function checkChildren(children: readonly Value[], path: string, allowed: readonly string[], inner: Walk, from = 0): void {
@@ -275,7 +280,7 @@ function checkChildren(children: readonly Value[], path: string, allowed: readon
     if (child === undefined && !(index in children)) continue
     checkNode(child, `${path}/${index}`, allowed, inner)
     if (pending.length > 0 && index + 1 < children.length) {
-      pending.push(() => { checkChildren(children, path, allowed, inner, index + 1) })
+      putOffRest(children, path, allowed, inner, index + 1)
       return
     }
   }
@@ -301,9 +306,6 @@ function checkFields(node: Fields, type: string, rule: Rule, path: string, walk:
   else if (node['children'] !== undefined) checkOptionalChildren(node, type, path, walk)
 }
 
-/** How many files of a chain of includes one run of the walk goes through. */
-const STACKED_FILES = 3
-
 /** C2-N-017, C2-A-049, C2-A-171: the children of an expanded include are counted from level 0 again, in their own file. */
 function checkOptionalChildren(node: Fields, type: string, path: string, walk: Walk): void {
   const content = OPTIONAL_CONTENT.get(type)
@@ -311,12 +313,10 @@ function checkOptionalChildren(node: Fields, type: string, path: string, walk: W
   if (node['file'] === undefined) fail(`${path}/file`, 'an expanded include names its file')
   const files = (walk.files ?? 0) + 1
   if (files > INCLUDE_DEPTH) fail(path, `more than ${INCLUDE_DEPTH} included files are nested`, 'too-deep')
-  const check = (): void => {
-    checkList(node['children'], `${path}/children`, content, { ...walk, depth: -1, blocks: 0, inlines: 0, files })
-  }
   // Each file may be as deep as the limits allow, so a chain of includes is deeper than the call stack.
-  if (files % STACKED_FILES === 0) walk.tree.pending.push(check)
-  else check()
+  walk.tree.pending.push(() => {
+    checkList(node['children'], `${path}/children`, content, { ...walk, depth: -1, blocks: 0, inlines: 0, files })
+  })
 }
 
 function checkQualifiedDepth(current: Walk, value: Fields, type: string, path: string): void {
