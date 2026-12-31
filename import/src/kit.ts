@@ -95,7 +95,15 @@ function applyLossSettings(result: ImportResult, settings: LossSettings): Import
   }
   const capped = { ...result, diagnostics: kept, suppressedDiagnostics: suppressed }
   WRITER_REFUSALS.set(capped, writerRefused)
+  if (!allowed.has('import-structure-repaired') && result.diagnostics.some(isExcessCells)) EXCESS_CELLS.add(capped)
   return capped
+}
+
+/** C2-T-085: the one shared loss of the GFM importer. The loss cap can hide its entries, so the result is kept here. */
+const EXCESS_CELLS = new WeakSet<ImportResult>()
+
+function isExcessCells(entry: ImportDiagnostic): boolean {
+  return entry.code === 'import-structure-repaired' && entry.foreignType === 'tableRow'
 }
 
 const WRITER_REFUSALS = new WeakMap<ImportResult, boolean>()
@@ -128,10 +136,11 @@ export function runImport(format: Format, settings: LossSettings, run: () => Imp
 
 /**
  * C2-M-082, C2-T-006, C2-T-079: under `strictLosses` an HTML or BBCode import with an unallowed loss, kept or only
- * counted (C2-H-205), refuses with `CarveRenderError` and returns no tree or source.
+ * counted (C2-H-205), refuses with `CarveRenderError` and returns no tree or source. Of the other formats, only the
+ * shared loss of C2-T-085 refuses.
  */
 export function refuseStrictLosses(format: Format, settings: LossSettings, result: ImportResult): ImportResult {
-  if (settings.strictLosses !== true || (format !== 'html' && format !== 'bbcode')) return result
+  if (settings.strictLosses !== true || (format !== 'html' && format !== 'bbcode' && !EXCESS_CELLS.has(result))) return result
   const losses = result.diagnostics.filter((entry) => entry.channel === 'render-loss')
   if (losses.length + (result.suppressedDiagnostics ?? 0) > 0) throw new CarveRenderError(losses)
   return result
