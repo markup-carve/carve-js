@@ -42,6 +42,12 @@ const COPIES: [string, string, RenderOptions][] = [
   ['headingPermalinks', REFERRED, headingPermalinks()],
 ]
 
+it('a title copied into the body of a placed table of contents resolves in the file of its heading', () => {
+  const source = '[r]: /outer\n\n::: toc\nSee </#Hi-A>.\n:::\n\n{{ part.crv }}\n'
+  const options = { extensions: [...headingNumbers().extensions, ...tocPlacement().extensions] }
+  expect(images(render(source, PART, options).html)).toEqual(['/local', '/local', '/local'])
+})
+
 describe.each(COPIES)('a title copied by %s', (_, lead, options) => {
   it.each(['[r]: /outer\n\n', ''])('resolves a reference in the file of the heading, after %j', (outer) => {
     expect(images(render(outer + lead + INCLUDE, PART, options).html)).toEqual(['/local', '/local'])
@@ -188,6 +194,14 @@ describe('a copied title', () => {
     expect(found[0]).toMatchObject({ file: 'deep',
       includedBy: [{ range: { startOffset: 0, endOffset: 9 } }, { file: 'mid', range: { startOffset: 0, endOffset: 10 } }] })
     expect(found[0]!.includedBy).toEqual(found[1]!.includedBy)
+  })
+
+  it('names the inclusion of its heading where one file is included twice', () => {
+    const files = { p: 'See </#Hi-A>.\n\n= Hi ![A](file:x)\n' }
+    const found = denied(render('{{ p @lines:1-1 }}\n\n{{ p @lines:3-3 }}\n', files,
+      { ...headingNumbers(), urlPolicy: { allow: ['https'] } }))
+    expect(found.map(({ file, includedBy }) => [file, includedBy])).toEqual(
+      [0, 1].map(() => ['p', [{ range: { startOffset: 20, endOffset: 38 } }]]))
   })
 
   it('calls the resolver once for each include', () => {

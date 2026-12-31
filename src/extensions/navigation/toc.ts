@@ -1,6 +1,6 @@
 import { groupId } from '../group-id.ts'
 import { pushAll } from '../../arrays.ts'
-import { type Attrs, type Block, type BlockExtensionNode, cloneTree, type DirectiveNode, type DocumentNode,
+import { type Attrs, type Block, type BlockExtensionNode, type DirectiveNode, type DocumentNode,
   type Inline, type InlineExtensionNode, type ListItemNode, type ListNode, type Node } from '../../ast.ts'
 import { coreFallback } from '../core-fallback.ts'
 import { element, fragment, type OutputAttribute, type OutputNode, text } from '../output.ts'
@@ -180,7 +180,7 @@ function placement(directive: DirectiveNode, plan: PlacementPlan, budget: { left
   const body: Block[] = directive.children
   const fallback: Block[] = []
   if (directive.title !== undefined) {
-    fallback.push({ type: 'paragraph', children: [{ type: 'strong', children: coreFallback(cloneTree(directive.title), true) }] })
+    fallback.push({ type: 'paragraph', children: [{ type: 'strong', children: coreFallback(cloneScoped(directive.title), true) }] })
   }
   pushAll(fallback, coreFallback(fallbackBody, true))
   // Both the registered renderer and the renderer-free fallback read the same bounded list slot.
@@ -266,7 +266,7 @@ export function tocPlacement(): ExtensionBundle {
         }
         if (node.type !== 'directive' || node.kind !== 'toc') return undefined
         // The authored body renders before this nav. Transform nested placements first, then charge this one.
-        const fallbackBody = cloneTree(node.children)
+        const fallbackBody = cloneScoped(node.children)
         rewriteTree(node, rewritePlacement, false, false, [...ancestors])
         const { minLevel, maxLevel } = windowOf(node.attrs)
         const key = minLevel * 10 + maxLevel

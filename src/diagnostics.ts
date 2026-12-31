@@ -203,14 +203,13 @@ function rootFrame(document: DocumentNode): Frame {
 
 /**
  * C2-A-142: the include whose file the position of the node of `frame` counts in, null for the top-level document.
- * Undefined where that is the file the node stands in: only a title copied to another file has one of its own.
+ * Undefined where the node stands in that include: only a title copied out of it has another one.
  */
 function copiedFrom(frame: Frame): IncludeNode | null | undefined {
-  const { pos } = frame.node
-  if (pos === undefined || pos.file === frame.file) return undefined
+  if (frame.node.pos === undefined) return undefined
   for (let at: Frame | null = frame; at !== null && at.node.type !== 'include'; at = at.above) {
     const origin = COPY_SCOPE.get(at.node)
-    if (origin !== undefined) return origin
+    if (origin !== undefined) return origin === (frame.include?.node ?? null) ? undefined : origin
   }
   return undefined
 }
