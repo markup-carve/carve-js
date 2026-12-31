@@ -94,13 +94,14 @@ function withoutFields(children: readonly Node[], path: string, lost: readonly s
 /** The place of the one text of `own` that `read` holds with another value, where nothing else differs. */
 function changedText(own: readonly Node[], read: readonly Node[]): number | undefined {
   const texts = (nodes: readonly Node[]): string => nodes.map((node) => node.type === 'text' ? node.value : '\u0000').join('')
+  const solid = (text: string): string => text.replaceAll(/\s/gu, '')
   const others = (nodes: readonly Node[]): string => keyOf(nodes.filter(({ type }) => type !== 'text'))
   if (others(own) !== others(read)) return undefined
   const held = texts(read)
   let start = 0
   for (const [at, node] of own.entries()) {
     const value = node.type === 'text' ? node.value : '\u0000'
-    if (!held.startsWith(value, start)) return node.type === 'text' && held.slice(start).endsWith(texts(own.slice(at + 1))) ? at : undefined
+    if (!held.startsWith(value, start)) return node.type === 'text' && solid(held.slice(start)).endsWith(solid(texts(own.slice(at + 1)))) ? at : undefined
     start += value.length
   }
   return undefined

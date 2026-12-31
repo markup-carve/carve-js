@@ -95,31 +95,28 @@ it('C2-W-151: a tab at the end of a cell is no loss of the cell', () => {
   expect(diagnostics, source).toEqual([])
 })
 
-it('C2-W-124: a changed text is reported at its value', () => {
+/** The reports for the split row whose second cell holds the texts that `split` gives. */
+function reportsOf(split: (value: string) => string[]): [string, string | undefined][] {
   const { tree, cells } = lastRow(SPLIT)
   const text = cells[1]?.[0]
   if (text === undefined) throw new Error()
-  const value = text.value.replace('`', '\\`')
-  const at = value.indexOf('\\') + 1
-  const parts = [value.slice(0, at), value.slice(at)].map((part): TextNode => ({ type: 'text', value: part }))
+  const parts = split(text.value).map((part): TextNode => ({ type: 'text', value: part }))
   const table = JSON.parse(JSON.stringify(tree, (_, field: unknown) =>
     Array.isArray(field) && field.includes(text) ? parts : field)) as DocumentNode
-  const { source, diagnostics } = writeWithDiagnostics(table)
-  expect(diagnostics.map(({ code, path }) => [code, path]), source).toEqual([
-    ['field-unspellable', '/children/0/children/0/children/0/children/1/children/0/children/1/value']])
+  return writeWithDiagnostics(table).diagnostics.map(({ code, path }) => [code, path])
+}
+
+const CELL = '/children/0/children/0/children/0/children/1/children/0'
+
+it.each(['', ' '])('C2-W-124: a changed text is reported at its value, with %j at the end of the cell', (blank) => {
+  expect(reportsOf((text) => {
+    const value = text.replace('`', '\\`')
+    const at = value.indexOf('\\') + 1
+    return [value.slice(0, at), value.slice(at, at + 1), value.slice(at + 1) + blank]
+  })).toEqual([['field-unspellable', `${CELL}/children/1/value`]])
 })
 
 it('C2-W-011: two changed texts of a cell are reported at the cell', () => {
-  const { tree, cells } = lastRow(SPLIT)
-  const text = cells[1]?.[0]
-  if (text === undefined) throw new Error()
-  const block = '{k="\\`"} '
-  const at = block.indexOf('\\') + 1
-  const parts = [block.slice(0, at), block.slice(at), block.slice(0, at), `${block.slice(at)}\`\` \`\``]
-    .map((part): TextNode => ({ type: 'text', value: part }))
-  const table = JSON.parse(JSON.stringify(tree, (_, field: unknown) =>
-    Array.isArray(field) && field.includes(text) ? parts : field)) as DocumentNode
-  const { source, diagnostics } = writeWithDiagnostics(table)
-  expect(diagnostics.map(({ code, path }) => [code, path]), source).toEqual([
-    ['structure-unspellable', '/children/0/children/0/children/0/children/1/children/0']])
+  const [start, end] = ['{k="\\', '`"} ']
+  expect(reportsOf(() => [start, end, start, `${end}\`\` \`\``])).toEqual([['structure-unspellable', CELL]])
 })
