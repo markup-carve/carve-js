@@ -440,7 +440,7 @@ function writtenAgain<Written extends LossyWrite>(document: DocumentNode, whole:
     const reported = withReports(document, second, back, joined, first)
     const { diagnostics } = reported.output
     const changed = changedLeafLosses(document, leaves, new Set(chosen), stood(), leavesOf(back, true), decode, pathsAbove(joined),
-      pathsAbove(diagnostics), diagnostics)
+      pathsAbove(diagnostics.filter(({ code, path }) => code !== 'field-unspellable' || path?.endsWith('/value'))), diagnostics)
     if (changed.length === 0) return [reported, left, kept]
     const output = { ...reported.output, diagnostics: inDocumentOrder(document, [...diagnostics, ...changed]) }
     return [{ ...reported, output }, left, kept]

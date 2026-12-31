@@ -73,3 +73,38 @@ it('C2-W-117: the href of a reference that differs from its definition stays rep
   const { diagnostics } = writeWithDiagnostics(changed)
   expect(diagnostics.map(({ path }) => path)).toEqual([expect.stringMatching(/\/href$/)])
 })
+
+const SPLIT = '| {k="`"}[](`) | {k="`"} \\`\\` \\`\\` |{t="``|"}\n'
+
+it('C2-W-117: a lost field of a text hides no changed text of its cell', () => {
+  const { tree, cells } = lastRow(SPLIT)
+  const text = cells[1]?.[0]
+  if (text === undefined) throw new Error()
+  text.attrs = { id: 'a' }
+  const { source, diagnostics } = writeWithDiagnostics(tree)
+  expect(diagnostics.map(({ code, path }) => [code, path?.endsWith('/attrs')])).toEqual([['field-unspellable', true]])
+  expect(treesEqual(parse(source), parse(SPLIT)), source).toBe(true)
+})
+
+it('C2-W-151: a tab at the end of a cell is no loss of the cell', () => {
+  const { tree, cells } = lastRow(SPLIT)
+  const text = cells[1]?.[0]
+  if (text === undefined) throw new Error()
+  text.value = '` ``\t'
+  const { source, diagnostics } = writeWithDiagnostics(tree)
+  expect(diagnostics, source).toEqual([])
+})
+
+it('C2-W-124: a changed text is reported at its value', () => {
+  const { tree, cells } = lastRow(SPLIT)
+  const text = cells[1]?.[0]
+  if (text === undefined) throw new Error()
+  const value = text.value.replace('`', '\\`')
+  const at = value.indexOf('\\') + 1
+  const parts = [value.slice(0, at), value.slice(at)].map((part): TextNode => ({ type: 'text', value: part }))
+  const table = JSON.parse(JSON.stringify(tree, (_, field: unknown) =>
+    Array.isArray(field) && field.includes(text) ? parts : field)) as DocumentNode
+  const { source, diagnostics } = writeWithDiagnostics(table)
+  expect(diagnostics.map(({ code, path }) => [code, path]), source).toEqual([
+    ['field-unspellable', '/children/0/children/0/children/0/children/1/children/0/children/1/value']])
+})

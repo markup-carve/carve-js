@@ -1,6 +1,6 @@
 // C2-W-088: what the escape of all backticks in write-stray-code.ts leaves out, and what it changes without a report.
 import { emptyMemo, readAttributeBlock } from './attributes.ts'
-import { type DocumentNode, type Node, nodeAt, type TableRowNode, type TextNode } from './ast.ts'
+import { type DocumentNode, isRecord, type Node, nodeAt, type TableRowNode, type TextNode } from './ast.ts'
 import { treeListKey } from './ast-json.ts'
 import type { Diagnostic } from './diagnostics.ts'
 import { braceBlockEnd } from './lines.ts'
@@ -60,8 +60,49 @@ interface Content {
 type Contents = ReadonlyMap<string, Content>
 
 // The end of a line loses its blanks without a report (C2-W-151), so no blank counts, and no text of blanks alone.
-const contentKey = ({ children }: Content): string =>
-  treeListKey(children).replaceAll(/\s+/gu, '').replaceAll(/,?\{"type":"text","value":""\}/gu, '')
+const keyOf = (children: readonly Node[]): string => treeListKey(children)
+  .replaceAll(/\\[\\t]|\s+/gu, (found) => found === '\\\\' ? found : '').replaceAll(/,?\{"type":"text","value":""\}/gu, '')
+const contentKey = ({ children }: Content): string => keyOf(children)
+
+/** The reports in `reports` of a field other than a value, by the leaf of `own` that they stand in. */
+function lostFields(own: Contents, reports: readonly Diagnostic[]): Map<string, string[]> {
+  const fields = new Map<string, string[]>()
+  for (const { path = '', code } of reports) {
+    if (code !== 'field-unspellable' || path.endsWith('/value')) continue
+    let end = path.lastIndexOf('/')
+    while (end > 0 && !own.has(path.slice(0, end))) end = path.lastIndexOf('/', end - 1)
+    if (end > 0) fields.set(path.slice(0, end), [...fields.get(path.slice(0, end)) ?? [], path])
+  }
+  return fields
+}
+
+/** The nodes `children` of the list at `path` without the fields at the paths `lost`, as the source holds them. */
+function withoutFields(children: readonly Node[], path: string, lost: readonly string[]): Node[] {
+  const copy = structuredClone([...children])
+  for (const field of lost) {
+    const steps = field.slice(path.length + 1).split('/')
+    const name = steps.pop() ?? ''
+    let holder: unknown = copy
+    for (const step of steps) holder = isRecord(holder) || Array.isArray(holder) ? Reflect.get(holder, step) : undefined
+    if (isRecord(holder)) Reflect.deleteProperty(holder, name)
+  }
+  return copy
+}
+
+/** The place of the first text of `own` that `read` holds with another value, where nothing else differs. */
+function changedText(own: readonly Node[], read: readonly Node[]): number | undefined {
+  const texts = (nodes: readonly Node[]): string => nodes.map((node) => node.type === 'text' ? node.value : '\u0000').join('')
+  const others = (nodes: readonly Node[]): string => keyOf(nodes.filter(({ type }) => type !== 'text'))
+  if (others(own) !== others(read)) return undefined
+  const held = texts(read)
+  let start = 0
+  for (const [at, node] of own.entries()) {
+    const value = node.type === 'text' ? node.value : '\u0000'
+    if (!held.startsWith(value, start)) return node.type === 'text' ? at : undefined
+    start += value.length
+  }
+  return undefined
+}
 
 /**
  * The reports of the leaves `own` that the source with the escapes, read as `after`, does not hold, where it escapes them
@@ -79,7 +120,12 @@ export function changedLeafLosses(document: DocumentNode, own: Contents, chosen:
     left.set(key, count - 1)
     return count > 0
   }
-  const moved = [...own].map(([path, leaf]) => ({ path, leaf, key: contentKey(leaf) }))
+  const fields = lostFields(own, reports)
+  const moved = [...own].map(([path, leaf]) => {
+    const lost = fields.get(path)
+    const children = lost === undefined ? leaf.children : withoutFields(leaf.children, path, lost)
+    return { path, leaf, children, key: keyOf(children) }
+  })
     .filter(({ path, key }) => read.get(path) !== key || !isTaken(key))
   if (moved.length === 0) return []
   const known = new Set(reports.map(({ path }) => path))
@@ -87,8 +133,11 @@ export function changedLeafLosses(document: DocumentNode, own: Contents, chosen:
   const isNamed = ({ path, leaf: { row } }: typeof moved[number]): boolean =>
     named.has(path) || isCovered(path, known) || (row !== undefined && joined.has(rows.get(row) ?? ''))
   // Of leaves with the same content, those without a report are the ones that stand.
-  return moved.filter((each) => !isNamed(each)).flatMap(({ path, leaf, key }) => {
+  return moved.filter((each) => !isNamed(each)).flatMap(({ path, leaf, children, key }) => {
     if (isTaken(key) || !(stood.has(key) || (chosen.has(path) && leaf.taken.size === 0))) return []
+    const at = changedText(children, after.get(path)?.children ?? [])
+    const text = at === undefined ? null : nodeAt(document, `${path}/${at}`)
+    if (text !== null) return [lossAt(text, 'value', `${path}/${at}`)]
     const end = path.lastIndexOf('/')
     const host = nodeAt(document, path.slice(0, end))
     return host === null ? [] : [lossAt(host, path.endsWith('/title') ? 'title' : null, path.slice(0, end))]
