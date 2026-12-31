@@ -35,4 +35,11 @@ function main(): number {
   }
 }
 
+// Node reports a failed write after `main` has returned.
+process.stdout.on('error', (error: NodeJS.ErrnoException) => {
+  // A reader that closed its pipe, such as `head`, has what it wants.
+  if (error.code === 'EPIPE') return
+  process.stderr.write('carve[output-unwritable]: standard output: cannot be written\n')
+  process.exitCode = 2
+})
 process.exitCode = main()

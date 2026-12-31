@@ -59,7 +59,7 @@ function slugHeadings(x: Exporter, used: ReadonlySet<Node | null>, captions: Blo
   // A stack: a chain of includes is deeper than the call stack (C2-A-171).
   const pending: { node: Node, place: Place }[] = []
   const visit = (children: readonly Node[], place: Place): void => {
-    for (let at = children.length - 1; at >= 0; at--) pending.push({ node: children[at]!, place })
+    for (const node of [...children].reverse()) pending.push({ node, place })
   }
   const visitOne = (node: Node, place: Place): void => {
     if (node.type === 'heading') {

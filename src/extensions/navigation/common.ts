@@ -91,8 +91,7 @@ export function declare(view: DocumentNode, name: string, slots: readonly string
 
 /** C2-N-075: whether a node below `ancestors`, the view first, stands at the top level: only expanded includes are around it. */
 export function isTopLevel(ancestors: readonly Node[]): boolean {
-  for (let at = 1; at < ancestors.length; at++) if (ancestors[at]!.type !== 'include') return false
-  return true
+  return ancestors.every(({ type }, at) => at === 0 || type === 'include')
 }
 
 /** The scope of the document for `PlacedHeading`: null, or undefined where the view holds no include and so one scope. */
