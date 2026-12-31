@@ -7,7 +7,7 @@ import { element, fragment, type OutputAttribute, type OutputNode, text } from '
 import { bundleOf, type ExtensionBundle } from '../standard/bundle.ts'
 import { type ExtensionRenderer, type ExtensionRenderHost } from '../types.ts'
 import { utf8Length } from '../../positions.ts'
-import { declare, derivedInlines, headingId, rewriteTree, visitTree } from './common.ts'
+import { declare, derivedInlines, headingId, isTopLevel, rewriteTree, topLevelHeadings, visitTree } from './common.ts'
 
 /** Options of {@link tableOfContents}. */
 export interface TableOfContentsOptions {
@@ -96,8 +96,8 @@ export function tableOfContents(options: TableOfContentsOptions = {}): Extension
     slots: { list: { kind: 'block' } }, children: 'none',
     documentTransform: { transform(view: DocumentNode): DocumentNode {
       const entries: Entry[] = []
-      for (const node of view.children) {
-        if (node.type !== 'heading' || node.level < minLevel || node.level > maxLevel) continue
+      for (const node of topLevelHeadings(view)) {
+        if (node.level < minLevel || node.level > maxLevel) continue
         const found = entry(node)
         if (found !== null) entries.push(found)
       }
@@ -243,7 +243,7 @@ export function tocPlacement(): ExtensionBundle {
       visitTree(view, (node, ancestors) => {
         if (node.type === 'directive' && node.kind === 'toc') directives++
         // carve#6531: the placed table lists the top-level headings, as tableOfContents does.
-        if (node.type !== 'heading' || ancestors.length > 1) return
+        if (node.type !== 'heading' || !isTopLevel(ancestors)) return
         const found = entry(node)
         if (found !== null) entries.push(found)
       }, false)
@@ -257,7 +257,7 @@ export function tocPlacement(): ExtensionBundle {
       const budget = { left: Math.max(PLACEMENT_BUDGET_BYTES, PLACEMENT_BUDGET_FACTOR * sourceBytes) }
       const openLevels: number[] = []
       const rewritePlacement = (node: Node, ancestors: readonly Node[]): Node[] | undefined => {
-        if (node.type === 'heading' && ancestors.length === 1) {
+        if (node.type === 'heading' && isTopLevel(ancestors)) {
           while (openLevels.length > 0 && openLevels[openLevels.length - 1]! >= node.level) openLevels.pop()
           openLevels.push(node.level)
         }
