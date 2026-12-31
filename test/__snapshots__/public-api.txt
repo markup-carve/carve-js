@@ -837,7 +837,7 @@ function fix(source: string, options?: FixOptions): FixResult
 
 const fixableRules: readonly RuleId[]
 
-function fixEdits(source: string, diagnostic: Diagnostic): SourceEdit[] | null
+function fixEdits(source: string, diagnostic: Diagnostic, options?: FixOptions): SourceEdit[] | null
 
 type FixOptions = Omit<LintOptions, 'includes'>
 

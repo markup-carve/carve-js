@@ -11,11 +11,14 @@ import { usedNames } from './snippets.ts'
 import { type LintResult } from './types.ts'
 import { holdsSnippetUse, snippetRegistry } from '../src/snippet-expand.ts'
 
+// C2-B-165: offsets count a leading byte-order mark, so the text keeps it.
+const DECODER = new TextDecoder('utf-8', { ignoreBOM: true })
+
 /** The text the resolver returned for each id, as the expansion read it. */
 function recording(config: IncludeSettings, texts: Map<string, string>): IncludeConfig {
   const resolver: IncludeResolver = (request) => {
     const answer = config.resolver(request)
-    if ('text' in answer) texts.set(answer.id, typeof answer.text === 'string' ? answer.text : new TextDecoder().decode(answer.text))
+    if ('text' in answer) texts.set(answer.id, typeof answer.text === 'string' ? answer.text : DECODER.decode(answer.text))
     return answer
   }
   const { depth, bytes, count, maxDiagnostics } = config

@@ -1,3 +1,5 @@
+import type { BlockParts } from './write-attributes.ts'
+
 /** Shared inline writer flags and source character codes. */
 export const IN_CELL = 1
 export { ESCAPE_CODE as BACKSLASH, PIPE_CODE as PIPE } from './write-tables.ts'
@@ -13,3 +15,14 @@ export const ALL_PIPES = 1024
 export const HELD_BREAKS = 2048
 /** C2-A-068: the class `hardbreaks` of a div makes each line end a hard break, so one behind a line comment needs no backslash. */
 export const CLASS_BREAKS = 4096
+/** C2-B-169: a cell of a row whose quoted titles pair a backtick across a cell pipe; each such backtick is escaped. */
+export const TICKED_CELL = 256
+/** As `TICKED_CELL`, for the values of the attribute blocks in the cells. */
+export const TICKED_BLOCKS = 8192
+/** As `TICKED_CELL`, for the values of the row attribute. */
+export const TICKED_ROW = 16384
+
+/** How the attribute block of an inline node is written: in a cell, its pipes and the asked backticks are escaped. */
+export function cellBlockParts(flags: number): BlockParts | undefined {
+  return (flags & IN_CELL) === 0 ? undefined : { pipes: true, ticks: (flags & TICKED_BLOCKS) !== 0 }
+}

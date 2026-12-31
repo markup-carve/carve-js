@@ -36,8 +36,8 @@ import { BEHIND_OPENER, lose, loseToFallback, trimEnd, type Edge, type RepairWri
 
 
 /** The content stands in a table cell: a pipe in text takes a backslash (C2-W-098). */
-import { BACKSLASH, BARE_BREAKS, HELD_BREAKS, IN_CELL, SPACE, TAB } from './write-inline-flags.ts'
-export { BACKSLASH, BARE_BREAKS, IN_CELL, PIPE, SPACE } from './write-inline-flags.ts'
+import { BACKSLASH, BARE_BREAKS, cellBlockParts, HELD_BREAKS, IN_CELL, SPACE, TAB } from './write-inline-flags.ts'
+export { BACKSLASH, BARE_BREAKS, cellBlockParts, IN_CELL, PIPE, SPACE, TICKED_CELL } from './write-inline-flags.ts'
 import { placedForm, sourceForm } from './write-source-places.ts'
 export const IN_EMPHASIS = 2
 export const IN_STRONG = 4
@@ -48,8 +48,6 @@ export const IN_FIGURE_GROUP = 32
 export const IN_NOTE = 64
 /** C2-W-125 case one: the list ends at the closing mark of the emphasis or strong around it, not at a nested closer. */
 export const AT_PAIRED_END = 128
-/** C2-B-169: a cell of a row whose quoted titles pair a backtick across a cell pipe; each such backtick is escaped. */
-export const TICKED_CELL = 256
 
 const LINE_FEED = 10
 /** A text that holds one CR, which spaces and tabs may surround. */
@@ -306,7 +304,7 @@ export function writeInline(w: Writer, node: Node, flags: number): string {
     return out
   }
   // C2-W-076: the attribute block is glued to its host. C2-I-040: a span takes the block with no part.
-  const block = braceBlock(node, (flags & IN_CELL) !== 0 ? { pipes: true } : undefined)
+  const block = braceBlock(node, cellBlockParts(flags))
   return node.type === 'span' && block === '' ? `${out}{}` : out + block
 }
 

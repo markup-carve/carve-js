@@ -414,7 +414,7 @@ export function summarizeTreeChanges(before: ReadonlyDocumentNode, after: Readon
   return summarizeTreeChangesImpl(treeForReader(cloneTree(before)), treeForReader(cloneTree(after)), options)
 }
 
-/** The options of `fix`: those of `lint` without `includes`, since a fix rewrites only the source it is given. */
+/** The options of `fix` and `fixEdits`: those of `lint` without `includes`, since a fix rewrites only the source it is given. */
 export type FixOptions = Omit<LintOptions, 'includes'>
 
 /** The rules that `fix` and `fixEdits` rewrite, each to the one replacement its lint message names. */
@@ -440,12 +440,14 @@ export function fix(source: string, options?: FixOptions): FixResult {
 /**
  * The edits that fix one finding `lint` reported for `source` (an editor quick fix), or null where its rule has no fix
  * or the fix would not hold. Ranges are UTF-8 byte offsets, as in the diagnostic. Unlike `fix`, a finding whose range
- * another rule reports with a different replacement still gets its edits, so an editor can offer each choice.
+ * another rule reports with a different replacement still gets its edits, so an editor can offer each choice. Pass the
+ * options that `lint` and `render` take for the document: `headingIds` gives the id a heading fix writes.
  */
-export function fixEdits(source: string, diagnostic: Diagnostic): SourceEdit[] | null {
+export function fixEdits(source: string, diagnostic: Diagnostic, options?: FixOptions): SourceEdit[] | null {
   if (typeof source !== 'string') throw new CarveOptionError('source', 'not a string')
   if (typeof diagnostic !== 'object' || diagnostic === null) throw new CarveOptionError('diagnostic', 'not a diagnostic')
-  return fixEditsFor(source, diagnostic)
+  checkFixOptions(options)
+  return fixEditsFor(source, diagnostic, options)
 }
 
 /** One kind of `smart_punctuation` (C2-A-098): its `kind`, the `glyph` it renders and the `source` it is written as. */

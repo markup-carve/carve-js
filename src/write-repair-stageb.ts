@@ -10,7 +10,7 @@ import { writeBlocks } from './write-block-sequence.ts'
 import { collapsedReferenceTexts } from './write-lint.ts'
 import { repairedBracketBelow, repairedLineBelow, repairExposedOwnerClosers } from './write-check-stageb.ts'
 import { escapeCaretLabels } from './write-check-brackets.ts'
-import { pairedBackticks } from './write-cell-backticks.ts'
+import { type PairedBacktick, pairedBackticks } from './write-cell-backticks.ts'
 import { commentOpeners } from './write-comment-openers.ts'
 import { earlierOpeners, laterClosers } from './write-closer-chain.ts'
 import { stageBInitialBlank } from './write-first-blank.ts'
@@ -491,12 +491,28 @@ function escapePunctuation(w: Writer, texts: readonly TextNode[]): void {
  * would write the text around it bare.
  */
 /** In the rows that hold one of `texts`: the backticks that pair with a later run of their line. */
-function pairedRuns(w: Writer, group: readonly Node[], texts: readonly TextNode[]): [TextNode, number][] {
+function pairedRuns(w: Writer, group: readonly Node[], texts: readonly TextNode[]): PairedBacktick[] {
   const failing = new Set<Node>(texts)
   return groupNodes(group).filter((node) => node.type === 'table').flatMap((table) => groupNodes([table])
     .filter((node) => node.type === 'table_row').filter((row) => groupNodes([row]).some((below) => failing.has(below)))
     .flatMap((row) => pairedBackticks(w, row, (cell, count) => fragmentLines(w, table, row, cell, count))))
 }
+
+/** Those of `places` that no escape stands at yet. */
+function withoutEscape(w: Writer, places: readonly PairedBacktick[]): PairedBacktick[] {
+  const escaped = new Map([...new Set(places.map(([node]) => node))].map((node) => [node, new Set(w.escapes.get(node))]))
+  return places.filter(([node, at]) => escaped.get(node)?.has(at) !== true)
+}
+
+/**
+ * Which paired backticks are escaped, one choice after the other. An escape can free a backtick of a destination, which
+ * takes none, so those come first that the line needs, then those that leave a run its length as a closer, and those for
+ * the row attribute last.
+ */
+const PAIR_ROUNDS: readonly ((place: PairedBacktick) => boolean)[] = [
+  ([, , by]) => by === 'crossing', ([node, at, by]) => by === 'cells' && node.value[at - 1] !== CODE_MARK,
+  ([, , by]) => by === 'cells', () => true,
+]
 
 /** The steps of the plain fallback; each adds escapes or forms to the one before, and is null where the budget is spent. */
 function* plainSteps(w: Writer, group: readonly Node[], first: boolean, start: number,
@@ -522,11 +538,14 @@ function* plainSteps(w: Writer, group: readonly Node[], first: boolean, start: n
   yield texts && (escape(texts) || plain.forms.length > 0)
   // What still fails does so through a cell beside it.
   texts = failing(false)
-  if (texts !== null) {
-    const runs = pairedRuns(w, group, texts)
-    addEscapes(w, runs)
-    yield runs.length > 0
+  let runs = texts === null ? [] : withoutEscape(w, pairedRuns(w, group, texts))
+  for (const isChosen of PAIR_ROUNDS) {
+    const chosen = runs.filter(isChosen)
+    if (chosen.length === 0) continue
+    addEscapes(w, chosen.map(([node, at]) => [node, at]))
+    yield true
     texts = failing(false)
+    runs = texts === null ? [] : withoutEscape(w, pairedRuns(w, group, texts))
   }
   yield texts && escape(texts)
   // The bulk candidate asked for its forms beside marks that are escaped now, so they come late.

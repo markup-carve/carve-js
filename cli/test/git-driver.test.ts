@@ -74,6 +74,25 @@ it.each([
   }
 })
 
+it('prints the help of diff and merge, and takes any other single path of diff as unmerged', () => {
+  const { driver } = repository()
+  for (const args of [['--help'], ['-h'], ['diff', '--help'], ['diff', '-h'], ['merge', '--help'], ['merge', '-h']]) {
+    const { status, stdout, stderr } = driver(...args)
+    expect({ status, stderr }, args.join(' ')).toEqual({ status: 0, stderr: '' })
+    expect(stdout).toMatch(/^Usage: carve git diff PATH /)
+  }
+  expect(driver('diff', file).stdout).toBe(`Unmerged path ${JSON.stringify(file)}\n`)
+})
+
+it('records an unmerged file that is named like the help flag', () => {
+  const { cwd, git, save } = repository()
+  save('* diff=carve\n', '.gitattributes')
+  const blob = git('hash-object', '-w', '.gitattributes').trim()
+  const stages = [1, 2, 3].map((stage) => `100644 ${blob} ${stage}\t--help\n`).join('')
+  expect(spawnSync('git', ['update-index', '--index-info'], { cwd, input: stages }).status).toBe(0)
+  expect(git('diff', '--cached')).toContain('Unmerged path "--help"')
+})
+
 it('preserves our bytes on no-op, conflict and driver failure', () => {
   const { driver, save, read } = repository()
   save('a\n', 'base')
