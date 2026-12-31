@@ -252,13 +252,13 @@ export function rootMetadataLosses(document: DocumentNode, diagnostics: Diagnost
   for (const name of ownData(document).sort()) diagnostics.push(rootLoss(`root data.${name}`, `/data/${pointerToken(name)}`))
 }
 
-/** The names of `document` that a node or its `data` uses. */
+/** The names that a node below `document` or the `data` of one uses. C2-W-167: the root `data` gives no declaration back. */
 function usedNames(document: DocumentNode): Set<string> {
   const used = new Set<string>()
   const pending: Node[] = [document]
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     if (isQualifiedExtension(node)) used.add(node.name)
-    if (node.data !== undefined) for (const name of Object.keys(node.data)) used.add(name)
+    if (node !== document && node.data !== undefined) for (const name of Object.keys(node.data)) used.add(name)
     if (node.type === 'text' && node.metadata === undefined) continue
     forEachSlot(node, (children) => { for (const child of children) pending.push(child) }, undefined, document.extensions)
   }
@@ -267,7 +267,7 @@ function usedNames(document: DocumentNode): Set<string> {
 
 /**
  * C2-W-117: the loss of the declared extensions, which no source spells. A parse declares the name of each extension node
- * again (C2-X-002), and what is lost of a node or of `data` is reported there. C2-A-193 and C2-A-214 ignore their namespaces.
+ * again (C2-X-002), and what is lost of a node or of its `data` is reported there. C2-A-193 and C2-A-214 ignore their namespaces.
  */
 export function declarationLosses(document: DocumentNode): Diagnostic[] {
   const declared = (document.extensions ?? []).filter(({ name, version }) =>
