@@ -273,12 +273,21 @@ function hasRefusal(output: WriteOutput): boolean {
   return output.diagnostics.some(entry => entry.code === 'writer-refused')
 }
 
-function unresolvedRepairs(document: DocumentNode, output: WriteOutput, repairs: readonly CodeRepair[]): CodeRepair[] {
+function unresolvedRepairs(document: DocumentNode, output: WriteOutput, repairs: readonly CodeRepair[],
+  expected: (value: string) => string = value => value): CodeRepair[] {
   const losses = valueLossPaths(output)
   const flagged = repairs.filter(repair => losses.has(repair.path))
   if (flagged.length === 0) return []
   const readback = buildSource(output.source, false).document
-  return flagged.filter(repair => codeAt(readback, repair.path)?.value !== codeAt(document, repair.path)?.value)
+  return flagged.filter(repair => {
+    const value = codeAt(document, repair.path)?.value
+    return value === undefined || codeAt(readback, repair.path)?.value !== expected(value)
+  })
+}
+
+/** C2-I-016: a space between a run and a backtick at the edge of the value is padding, so the span gives it back without. */
+function withoutPadding(value: string): string {
+  return value.replace(/^ (?=`)/u, '').replace(/(?<=`) $/u, '')
 }
 
 function finalBreakValue(value: string): string {
@@ -291,44 +300,51 @@ function firstBreakValue(value: string): string {
   return first < 0 ? value : `${value.slice(0, first + 1)}${value.slice(first + 1).replace(/\n/gu, ' ')}`
 }
 
+/** Tried in this order where the nearest value does not read back exactly. */
+const JOINED_VALUES: readonly ((value: string) => string)[] =
+  [firstBreakValue, finalBreakValue, value => value.replace(/\n/gu, ' ')]
+
 class CodeRepairFallback {
   private readonly candidate: DocumentNode
   private current: Written
   private readonly write: (tree: DocumentNode) => Written
+  /** The nearest value of each repair by its path. */
+  private readonly nearest: ReadonlyMap<string, string>
 
-  constructor(candidate: DocumentNode, current: Written, write: (tree: DocumentNode) => Written) {
+  constructor(candidate: DocumentNode, nearest: ReadonlyMap<string, string>, write: (tree: DocumentNode) => Written) {
     this.candidate = candidate
-    this.current = current
+    this.nearest = nearest
     this.write = write
+    this.current = write(candidate)
   }
 
   run(repairs: readonly CodeRepair[]): { current: Written, unresolved: CodeRepair[] } | null {
     if (hasRefusal(this.current.output)) return null
     let unresolved = this.unresolved(repairs)
-    if (unresolved.length > 0) {
-      this.apply(unresolved, firstBreakValue)
-      if (!hasRefusal(this.current.output)) unresolved = this.unresolved(unresolved)
+    for (const valueOf of JOINED_VALUES) {
+      unresolved = this.retry(unresolved, repair => valueOf(joinBlankLines(repair.value)))
     }
-    if (unresolved.length > 0) {
-      this.apply(unresolved, finalBreakValue)
-      if (!hasRefusal(this.current.output)) unresolved = this.unresolved(unresolved)
-    }
-    if (unresolved.length > 0) {
-      this.apply(unresolved, value => value.replace(/\n/gu, ' '))
-      if (!hasRefusal(this.current.output)) unresolved = this.unresolved(unresolved)
-    }
+    // The space at an edge is lost beside a backtick, which still keeps the span and its other characters.
+    unresolved = this.retry(unresolved, repair => this.nearest.get(repair.path) ?? repair.value, withoutPadding)
     if (hasRefusal(this.current.output)) return null
-    if (unresolved.length > 0) this.apply(unresolved)
+    if (unresolved.length > 0) this.apply(unresolved, repair => repair.value)
     return { current: this.current, unresolved }
   }
 
-  private unresolved(repairs: readonly CodeRepair[]): CodeRepair[] {
-    return unresolvedRepairs(this.candidate, this.current.output, repairs)
+  /** Writes other values for `repairs`, and returns those that still do not read back as `expected`. */
+  private retry(repairs: CodeRepair[], valueOf: (repair: CodeRepair) => string,
+    expected?: (value: string) => string): CodeRepair[] {
+    if (repairs.length === 0) return repairs
+    this.apply(repairs, valueOf)
+    return hasRefusal(this.current.output) ? repairs : this.unresolved(repairs, expected)
   }
 
-  /** Puts `valueOf` the lines without the blank ones in place of each value, or the value itself, whose loss the write reports. */
-  private apply(repairs: readonly CodeRepair[], valueOf?: (value: string) => string): void {
-    for (const repair of repairs) setValue(this.candidate, repair, valueOf?.(joinBlankLines(repair.value)) ?? repair.value)
+  private unresolved(repairs: readonly CodeRepair[], expected?: (value: string) => string): CodeRepair[] {
+    return unresolvedRepairs(this.candidate, this.current.output, repairs, expected)
+  }
+
+  private apply(repairs: readonly CodeRepair[], valueOf: (repair: CodeRepair) => string): void {
+    for (const repair of repairs) setValue(this.candidate, repair, valueOf(repair))
     this.current = this.write(this.candidate)
   }
 }
@@ -362,16 +378,16 @@ export function repairCodeLineFeeds(document: DocumentNode, first: Written, enab
   const repairs = repairsOf(document, checkedFirst.output.diagnostics)
   if (repairs.length === 0) return checkedFirst
   const candidate = cloneTree(document)
-  for (const repair of repairs) {
-    setValue(candidate, repair, new CodeValueRepair(joinBlankLines(repair.value), containerOf(document, repair.path)).nearest())
-  }
+  const nearest = new Map(repairs.map(repair => [repair.path,
+    new CodeValueRepair(joinBlankLines(repair.value), containerOf(document, repair.path)).nearest()]))
+  for (const repair of repairs) setValue(candidate, repair, nearest.get(repair.path) ?? repair.value)
   const passes = [first.stats]
   const trackedWrite = (tree: DocumentNode): Written => {
     const written = write(tree)
     passes.push(written.stats)
     return written
   }
-  const outcome = new CodeRepairFallback(candidate, trackedWrite(candidate), trackedWrite).run(repairs)
+  const outcome = new CodeRepairFallback(candidate, nearest, trackedWrite).run(repairs)
   if (outcome === null) return checkedFirst
   const { current, unresolved } = outcome
   const unresolvedPaths = new Set(unresolved.map(repair => repair.path))
