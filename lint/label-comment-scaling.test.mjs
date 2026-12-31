@@ -28,4 +28,11 @@ describe('comments in labels in linear time', () => {
     const measured = growth((work) => work(source), [parse, lint], 7)
     expect(measured.ratio, describeGrowth(measured)).toBeLessThan(7)
   }, 120_000)
+
+  // Reduced from a property test case: every pair of lines leaves an image and a note open around a comment.
+  it('lints open images and notes over many short lines in a small multiple of the parse time', () => {
+    const source = '![x\n*^[[=\n %% a[ ]\n'.repeat(24)
+    const measured = growth((work) => work(source), [parse, lint], 7)
+    expect(measured.ratio, describeGrowth(measured)).toBeLessThan(7)
+  }, 120_000)
 })

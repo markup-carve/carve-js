@@ -1,0 +1,11 @@
+{
+  "kind": "lint-superlinear",
+  "detail": "6.52, 20.00, 114.55 ms",
+  "seed": 1051505401,
+  "runSeed": 1794696020,
+  "engineCommit": "90d0f8ac72cfe106b9c8ffd47186a06edf026307",
+  "originalBytes": 4096,
+  "minimizedBytes": 4096,
+  "clause": "harness",
+  "id": "1aefac410a74478f"
+}
