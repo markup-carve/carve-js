@@ -114,8 +114,33 @@ function remapOrigins(copy: DocumentNode, includes: ReadonlyMap<IncludeNode, Inc
   }
 }
 
-/** The budget the copies of `from` left, for `to`, a new root a transform returned. */
+/**
+ * A copy of `nodes` that resolves where it is put as in the file it was taken from: a snippet copy in it keeps its
+ * scope, and any other root reads the file of `include`, or the document for null.
+ */
+export function cloneScoped<T extends Node>(nodes: readonly T[], include?: IncludeNode | null): T[] {
+  const copy = cloneTree([...nodes])
+  const pending: [readonly Node[], readonly Node[], IncludeNode | null | undefined][] = [[nodes, copy, include]]
+  for (let lists = pending.pop(); lists !== undefined; lists = pending.pop()) {
+    const [from, to, file] = lists
+    from.forEach((node, at) => {
+      const target = to[at]!
+      const own = COPY_SCOPE.get(node)
+      const scope = own === undefined ? file : own
+      if (scope !== undefined) COPY_SCOPE.set(target, scope)
+      if (node.type === 'text' && node.metadata === undefined) return
+      const slots: (readonly Node[])[] = []
+      forEachSlot(node, (children) => slots.push(children))
+      let slot = 0
+      forEachSlot(target, (children) => pending.push([slots[slot++]!, children, undefined]))
+    })
+  }
+  return copy
+}
+
+/** The budget the copies of `from` left and its marks, for `to`, a new root a transform returned. */
 export function carrySnippetBudget(from: DocumentNode, to: DocumentNode): void {
+  if (MARKED_VIEWS.has(from)) MARKED_VIEWS.add(to)
   const budget = SNIPPET_BUDGETS.get(from)
   if (budget !== undefined && !SNIPPET_BUDGETS.has(to)) SNIPPET_BUDGETS.set(to, budget)
 }

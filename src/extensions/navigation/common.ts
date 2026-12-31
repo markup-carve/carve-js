@@ -1,7 +1,8 @@
 import { pushReversed, spliceAll } from '../../arrays.ts'
-import { cloneTree, type DocumentNode, type HeadingNode, type Inline, type LinkNode, type Node, type XrefNode } from '../../ast.ts'
+import { cloneTree, type DocumentNode, forEachSlot, type HeadingNode, type IncludeNode, type Inline, type LinkNode,
+  type Node, type XrefNode } from '../../ast.ts'
 import { plainText } from '../../ast-text.ts'
-import { COPY_SCOPE } from '../../snippet-marks.ts'
+import { cloneScoped, COPY_SCOPE } from '../../snippet-marks.ts'
 
 const NOT_CHILDREN = new Set(['pos', 'segments', 'attrs', 'data', 'metadata', 'source', 'payload', 'props'])
 
@@ -94,16 +95,31 @@ export function isTopLevel(ancestors: readonly Node[]): boolean {
   return true
 }
 
+/** The scope of the document for `PlacedHeading`: null, or undefined where the view holds no include and so one scope. */
+export function documentScope(view: DocumentNode): null | undefined {
+  const pending: Node[] = [view]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (node.type === 'include') return null
+    forEachSlot(node, (children) => { for (const child of children) if (child.type !== 'text') pending.push(child) })
+  }
+  return undefined
+}
+
+/** A heading with the include whose file it is read in (C2-N-054), or the scope of the document. */
+export interface PlacedHeading { heading: HeadingNode, include: IncludeNode | null | undefined }
+
 /** C2-X-077, C2-N-075: the top-level headings in document order, those of an expanded include in its place. */
-export function topLevelHeadings(view: DocumentNode): HeadingNode[] {
-  const headings: HeadingNode[] = []
-  const collect = (nodes: readonly Node[]): void => {
+export function topLevelHeadings(view: DocumentNode): PlacedHeading[] {
+  const headings: PlacedHeading[] = []
+  const collect = (nodes: readonly Node[], include: PlacedHeading['include']): void => {
     for (const node of nodes) {
-      if (node.type === 'heading') headings.push(node)
-      else if (node.type === 'include' && node.children !== undefined) collect(node.children)
+      if (node.type === 'heading') {
+        const origin = COPY_SCOPE.get(node)
+        headings.push({ heading: node, include: origin === undefined ? include : origin })
+      } else if (node.type === 'include' && node.children !== undefined) collect(node.children, node)
     }
   }
-  collect(view.children)
+  collect(view.children, documentScope(view))
   return headings
 }
 
@@ -132,10 +148,11 @@ function isChrome(node: Node): boolean {
 
 /**
  * The display text a transform derives from a heading: a copy of its inlines without inserted chrome, notes and ids.
- * Links in it are unwrapped where it is written inside a link (C2-H-081).
+ * Links in it are unwrapped where it is written inside a link (C2-H-081). It resolves as in the file of the heading.
  */
-export function derivedInlines(children: readonly Inline[]): Inline[] {
-  const copy = cloneTree(children.filter((node) => !isChrome(node)))
+export function derivedInlines({ heading, include }: PlacedHeading): Inline[] {
+  const own = heading.children.filter((node) => !isChrome(node))
+  const copy = include === undefined ? cloneTree(own) : cloneScoped(own, include)
   const holder = { type: 'span', children: copy } as Node
   rewriteTree(holder, (node) => {
     if (isChrome(node) || node.type === 'footnote_ref' || node.type === 'inline_footnote') return []
@@ -176,25 +193,26 @@ export function removePair(node: Node, name: string): void {
   else node.attrs = attrs
 }
 
-/** The document or include whose definitions a node sees first (C2-N-054); a snippet copy keeps that of its origin (C2-N-092). */
-function fileOf(node: Node, ancestors: readonly Node[]): Node {
+/** The include whose definitions a node sees first (C2-N-054) or null. A snippet copy keeps that of its origin (C2-N-092). */
+export function fileOf(node: Node, ancestors: readonly Node[]): IncludeNode | null {
   for (let at = ancestors.length; at > 0; at--) {
     const origin = COPY_SCOPE.get(at === ancestors.length ? node : ancestors[at]!)
-    if (origin !== undefined) return origin ?? ancestors[0]!
-    if (ancestors[at - 1]!.type === 'include') return ancestors[at - 1]!
+    if (origin !== undefined) return origin
+    const around = ancestors[at - 1]!
+    if (around.type === 'include') return around
   }
-  return ancestors[0]!
+  return null
 }
 
 /** Whether a link is a reference that a heading resolved (C2-H-083), before or after `freezeReferences`. */
 export function headingReferences(view: DocumentNode): LinkNode[] {
-  const definitions = new Map<string, Set<Node>>()
-  const outer = new Map<Node, Node>()
-  const links: { link: LinkNode, file: Node }[] = []
+  const definitions = new Map<string, Set<IncludeNode | null>>()
+  const outer = new Map<IncludeNode, IncludeNode | null>()
+  const links: { link: LinkNode, file: IncludeNode | null }[] = []
   visitTree(view, (node, ancestors) => {
     if (node.type === 'include') outer.set(node, fileOf(node, ancestors))
     else if (node.type === 'link_reference_definition') {
-      const files = definitions.get(node.key) ?? new Set()
+      const files = definitions.get(node.key) ?? new Set<IncludeNode | null>()
       definitions.set(node.key, files.add(fileOf(node, ancestors)))
     } else if (node.type === 'link' && node.href?.startsWith('#') === true &&
       (node.key !== undefined || Object.values(node.data ?? {}).some((value) => frozenHeadingUse(value)?.kind === 'reference'))) {
@@ -204,8 +222,8 @@ export function headingReferences(view: DocumentNode): LinkNode[] {
   return links.filter(({ link, file }) => {
     const defining = link.key === undefined ? undefined : definitions.get(link.key)
     if (defining === undefined) return true
-    for (let at: Node | undefined = file; at !== undefined; at = outer.get(at)) if (defining.has(at)) return false
-    return true
+    for (let at = file; at !== null; at = outer.get(at) ?? null) if (defining.has(at)) return false
+    return !defining.has(null)
   }).map(({ link }) => link)
 }
 
@@ -240,10 +258,11 @@ export function freezeReferences(view: DocumentNode, owner: string): void {
 /** The display text of each heading id, read before a transform edits the headings. */
 export function headingTexts(view: DocumentNode): Map<string, Inline[]> {
   const texts = new Map<string, Inline[]>()
-  visitTree(view, (node) => {
+  const outside = documentScope(view)
+  visitTree(view, (node, ancestors) => {
     if (node.type !== 'heading') return
     const id = headingId(node)
-    if (id !== undefined && !texts.has(id)) texts.set(id, derivedInlines(node.children))
+    if (id !== undefined && !texts.has(id)) texts.set(id, derivedInlines({ heading: node, include: fileOf(node, ancestors) ?? outside }))
   }, false)
   return texts
 }
@@ -278,7 +297,7 @@ export function crossReferenceLink(xref: XrefNode, children: Inline[], owner: st
  * title. It copies no title again, so the copies stay linear in the input and a title that cites itself ends.
  */
 export function copiedTitle(title: readonly Inline[], texts: ReadonlyMap<string, Inline[]>, owner: string): Inline[] {
-  const holder = { type: 'span', children: cloneTree([...title]) } as Node & { children: Inline[] }
+  const holder = { type: 'span', children: cloneScoped(title) } as Node & { children: Inline[] }
   rewriteTree(holder, (node) => {
     const text = titleReferenced(node, texts)
     return text === undefined ? undefined : [crossReferenceLink(node as XrefNode, [{ type: 'text', value: plainText(text) }], owner)]

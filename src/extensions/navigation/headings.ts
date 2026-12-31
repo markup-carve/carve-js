@@ -105,11 +105,12 @@ export function headingNumbers(options: HeadingNumbersOptions = {}): ExtensionBu
       const numbers: number[] = []
       const byId = new Map<string, { number: string, title: Inline[] }>()
       // carve#6531: only top-level headings, the ones a section wraps (C2-H-026), and a number counts depth, not level.
-      for (const node of topLevelHeadings(view)) {
+      for (const placed of topLevelHeadings(view)) {
+        const node = placed.heading
         if (hasClass(node, 'unnumbered') || node.level < minLevel) continue
         const number = countHeading(levels, numbers, node.level)
         const id = headingId(node)
-        if (id !== undefined && !byId.has(id)) byId.set(id, { number, title: derivedInlines(node.children) })
+        if (id !== undefined && !byId.has(id)) byId.set(id, { number, title: derivedInlines(placed) })
         pinId(node)
         const span = chrome({ type: 'span', attrs: { classes: ['section-number'] }, children: [{ type: 'text', value: number }] } as Inline,
           NUMBERS)
