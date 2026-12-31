@@ -56,15 +56,14 @@ function columnEntry(column: TableColumnNode, field: 'align' | 'valign' | 'width
   return width === undefined ? '' : percentageText(width)
 }
 
-/** The value of `aligns`, `valigns` or `widths`: one entry per column up to the last column that has one (C2-B-211, C2-B-212). */
+/**
+ * The value of `aligns`, `valigns` or `widths`: one entry per column up to the last column that has one, or null where a
+ * column before it has none, as an empty entry makes the whole list invalid (C2-B-211, C2-B-212).
+ */
 function columnList(table: TableNode, field: 'align' | 'valign' | 'width'): string | null {
-  const columns = table.columns
-  let last = -1
-  columns.forEach((column, at) => {
-    if (columnEntry(column, field) !== '') last = at
-  })
-  if (last < 0) return null
-  return columns.slice(0, last + 1).map((column) => columnEntry(column, field)).join(',')
+  const entries = table.columns.map((column) => columnEntry(column, field))
+  while (entries.at(-1) === '') entries.pop()
+  return entries.length === 0 || entries.includes('') ? null : entries.join(',')
 }
 
 /**

@@ -9,6 +9,12 @@ Releases up to 0.1.6 are in [CHANGELOG-0.1.md](CHANGELOG-0.1.md).
 
 ## [Unreleased]
 
+## [0.2.5] - 2026-12-31
+
+### Fixes
+
+- HTML import and the writer no longer put an attribute line such as `\{widths=,30}` as visible text above a table. It happened in 0.2.4 when a column without a width or alignment stood before a column that has one. The writer leaves such a list out, and the report names the table's `columns` field once. Remove the line from files that 0.2.4 wrote (#7077, #7078).
+
 ## [0.2.4] - 2026-12-31
 
 ### Breaking
@@ -1027,7 +1033,8 @@ references and external fragment links need manual review. See the
 - Two touching backtick runs, such as adjacent code spans, are separated by an empty comment `{%  %}` (#1818, #1833) in the Carve writer and the HTML importer, instead of merging into one span.
 - The Markdown importer ends a fence in a list item where the item ends (#1823), measures a fence's indent from its item's content column (#1825), and writes a fence on an item's first line as code without converting its body (#1836).
 
-[Unreleased]: https://github.com/markup-carve/carve-js/compare/0.2.4...HEAD
+[Unreleased]: https://github.com/markup-carve/carve-js/compare/0.2.5...HEAD
+[0.2.5]: https://github.com/markup-carve/carve-js/compare/0.2.4...0.2.5
 [0.2.4]: https://github.com/markup-carve/carve-js/compare/0.2.3...0.2.4
 [0.2.3]: https://github.com/markup-carve/carve-js/compare/0.2.2...0.2.3
 [0.2.0]: https://github.com/markup-carve/carve-js/compare/0.1.17...0.2.0
