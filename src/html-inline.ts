@@ -376,6 +376,7 @@ export function* linkHtml(node: LinkNode, r: Render): ParentWriter {
   if (title !== undefined) structural.push(['title', title])
   const merged = withRel(r, withDefinition(node, definition), structural)
   pushAll(structural, referenceCarriers(r, node, key, definition))
+  const attrs = attributes(r, merged, { structural, origin: node, element: 'a' })
   r.linkDepth++
   const outer = r.linkSnippet
   r.linkSnippet = SNIPPET_MARKS.get(node)
@@ -384,7 +385,7 @@ export function* linkHtml(node: LinkNode, r: Render): ParentWriter {
   r.linkDepth--
   const notes = r.linkNotes.length === 0 ? '' : r.linkNotes.join('')
   if (notes !== '') r.linkNotes.length = 0
-  return `<a${attributes(r, merged, { structural, origin: node, element: 'a' })}>${html}</a>${notes}`
+  return `<a${attrs}>${html}</a>${notes}`
 }
 
 function image(node: ImageNode, r: Render): string {
@@ -565,11 +566,11 @@ function captionNumber(node: CaptionNumberNode, r: Render): string {
 
 /** C2-H-142. */
 function* ruby(node: RubyNode, r: Render): ParentWriter {
-  let html = ''
+  let html = `<ruby${attributes(r, node, {})}>`
   for (const pair of node.pairs) {
     html += `${yield pair.base}<rp>(</rp><rt>${yield pair.annotation}</rt><rp>)</rp>`
   }
-  return `<ruby${attributes(r, node, {})}>${html}</ruby>`
+  return `${html}</ruby>`
 }
 
 /**
@@ -586,10 +587,11 @@ function* inlineExtension(node: InlineExtensionNode, r: Render): ParentWriter {
     loss(r, node, 'extension-fallback-rendered', `Rendered the fallback of the extension "${name}", which has no matching renderer`)
   }
   const restoreRefs = r.failedExtension === node ? unresolveFallback(node) : undefined
+  // C2-X-035: the attributes of the node go on a span around its fallback.
+  const open = carriesAttributes(r, node) ? `<span${attributes(r, node, {})}>` : ''
   let fallback: string
   try { fallback = yield node.fallback ?? node.children } finally { restoreRefs?.() }
-  // C2-X-035: the attributes of the node go on a span around its fallback.
-  return carriesAttributes(r, node) ? `<span${attributes(r, node, {})}>${fallback}</span>` : fallback
+  return open === '' ? fallback : `${open}${fallback}</span>`
 }
 
 const SOFT_BREAKS = { newline: '\n', space: ' ', br: '<br>\n' } as const
