@@ -7,7 +7,7 @@ import { type Diagnostic, inDocumentOrder } from './diagnostics.ts'
 import { formKey } from './write-form-tables.ts'
 import { joinedCellLosses, lossAt, rowsOf, unnamedSpanLosses, withoutStandingSpans } from './write-joined-cells.ts'
 import { withSettledCells } from './write-standing-cells.ts'
-import { blockTicks, literalTickLosses, literalTicks } from './write-literal-ticks.ts'
+import { blockTicksOf, changedLeafLosses } from './write-escaped-ticks.ts'
 import { CODE_LIKE, CODE_MARK, ESCAPE_MARK } from './write-tables.ts'
 import { isLineComment } from './write-authored-content.ts'
 import { unescaped } from './write-live-losses.ts'
@@ -280,11 +280,12 @@ export function unusedCharacter(source: string, code: number): string {
  * front of one, which is written as two. With `apart`, those in an attribute block stay as they are.
  */
 function mark({ texts, joined }: Leaf, slash: string, tick: string, apart: boolean): void {
+  const blocks = apart ? blockTicksOf(texts, joined) : undefined
   let beforeTick = false
   for (const text of [...texts].reverse()) {
     const { value } = text
     let end = value.length
-    const bare = apart ? blockTicks(value) : undefined
+    const bare = blocks?.get(text)
     while (value[end - 1] === ESCAPE_MARK) end--
     text.value = value.slice(0, end).replace(/\\*`|\\+/gu, (run, at: number) =>
       run.endsWith(CODE_MARK) && bare?.has(at + run.length - 1) !== true ? slash.repeat(2 * run.length - 1) + tick : run) +
@@ -297,6 +298,10 @@ interface EscapedWrite<Written> {
   readonly second: Written
   /** The reports of the cells that the escapes join, where `back` is the read of the write. */
   readonly joinedIn: (back: DocumentNode) => Diagnostic[]
+  /** The leaves of the write with the stand-ins, as its source reads. */
+  readonly stood: () => Map<string, Leaf>
+  /** A key of one of them as that of the leaf with its backticks. */
+  readonly decode: (key: string) => string
 }
 
 /**
@@ -317,7 +322,11 @@ function writeEscaped<Written extends LossyWrite>(document: DocumentNode, first:
   const clean = (text: string): string => text.replaceAll(slash, '').replaceAll(tick, CODE_MARK).replaceAll(ESCAPE_MARK + ESCAPE_MARK, '')
   const known = new Set(written.output.diagnostics.map(({ path }) => path))
   const joinedIn = (back: DocumentNode): Diagnostic[] => joinedCellLosses(document, () => readOf(written), back, known, clean)
-  return { second: { ...written, output: { ...written.output, source }, read: undefined }, joinedIn }
+  // A key is JSON, which holds a backslash as two.
+  const decode = (key: string): string =>
+    key.replaceAll(slash + slash, ESCAPE_MARK + ESCAPE_MARK).replaceAll(slash, '').replaceAll(tick, CODE_MARK)
+  const second = { ...written, output: { ...written.output, source }, read: undefined }
+  return { second, joinedIn, stood: () => leavesOf(readOf(written), true), decode }
 }
 
 /** The tables of `document` whose rows, or the cells of one, have another count in `back`; all of them where no row can be paired. */
@@ -368,9 +377,13 @@ type Attempt<Written> = readonly [written: Written, left: Strays, held: number]
 
 type Gains = (back: DocumentNode) => boolean
 
+/** The path of a field that `treesEqual` compares and an escape can change. It leaves out others, as the target of a reference. */
+const COMPARED_FIELD = /\/(?:value|columns|colspan|rowspan|span)$/u
+
 /** `written`, which reads as its tree: a report of the write with the stand-ins is not one of its source. */
 function withoutLosses<Written extends LossyWrite>(written: Written): Written {
-  const diagnostics = written.output.diagnostics.filter(({ code }) => code !== 'structure-unspellable' && code !== 'field-unspellable')
+  const diagnostics = written.output.diagnostics.filter(({ code, path = '' }) =>
+    code !== 'structure-unspellable' && !(code === 'field-unspellable' && COMPARED_FIELD.test(path)))
   return { ...written, output: { ...written.output, diagnostics } }
 }
 
@@ -403,15 +416,19 @@ function writtenAgain<Written extends LossyWrite>(document: DocumentNode, whole:
   const taken = new Set([...leaves.values()].flatMap((leaf) => [...leaf.taken]))
   const othersOf = (written: Written): number => otherLosses(document, written, taken)
   const escaped = (wanted: (leaf: Leaf) => boolean, gains?: Gains): Attempt<Written> | undefined => {
+    const holdsBlockTick = (path: string): boolean => {
+      const leaf = leaves.get(path)
+      return leaf !== undefined && blockTicksOf(leaf.texts, leaf.joined).size > 0
+    }
     const chosen = [...leaves].flatMap(([path, leaf]) => wanted(leaf) && holdsMark(leaf) ? [path] : [])
     if (chosen.length === 0) return undefined
     const bulk = escapedWith(chosen, false, gains)
     const isWhole = bulk?.[0].output.diagnostics.length === 0
-    if (isWhole || !chosen.some((path) => leaves.get(path)?.texts.some(({ value }) => blockTicks(value).size > 0))) return bulk
+    if (isWhole || !chosen.some(holdsBlockTick)) return bulk
     return betterOf(bulk, escapedWith(chosen, true, gains))
   }
   const escapedWith = (chosen: readonly string[], apart: boolean, gains?: Gains): Attempt<Written> | undefined => {
-    const { second, joinedIn } = writeEscaped(document, first, new Set(chosen), apart, write)
+    const { second, joinedIn, stood, decode } = writeEscaped(document, first, new Set(chosen), apart, write)
     const back = readOf(second)
     const kept = heldNodes(leaves, back)
     if (gains?.(back) === false || kept < held || (kept === held && othersOf(second) > othersOf(first))) return undefined
@@ -419,9 +436,14 @@ function writtenAgain<Written extends LossyWrite>(document: DocumentNode, whole:
     const isBetter = left.count < strayed.count || (gains !== undefined && left.count === strayed.count && kept > held)
     if (treesEqual(document, back)) return [withoutLosses(second), left, kept]
     if (!isBetter) return undefined
-    const literal = literalTicks(leaves, chosen, leavesOf(back, true))
-    const losses = [...joinedIn(back), ...literalTickLosses(document, leaves, literal, second.output.diagnostics)]
-    return [withReports(document, second, back, losses, first), left, kept]
+    const joined = joinedIn(back)
+    const reported = withReports(document, second, back, joined, first)
+    const { diagnostics } = reported.output
+    const changed = changedLeafLosses(document, leaves, new Set(chosen), stood(), leavesOf(back, true), decode, pathsAbove(joined),
+      pathsAbove(diagnostics), diagnostics)
+    if (changed.length === 0) return [reported, left, kept]
+    const output = { ...reported.output, diagnostics: inDocumentOrder(document, [...diagnostics, ...changed]) }
+    return [{ ...reported, output }, left, kept]
   }
   // Where the source splits or joins leaves, the ones with a report stand for those with a stray span.
   // The other cells of their rows are escaped too where the source then holds more.
