@@ -31,6 +31,12 @@ const NEAR = 128
 /** The marks in a comment that start a comment. */
 const COMMENT_MARKS = /(^|[ \t\n\r\u00a0])%%/g
 
+/**
+ * Behind the last `]`: a reference label glued to it, or a footnote label, whose `[` no `!` takes for an image. An escaped
+ * mark counts, so a match is no proof.
+ */
+const STARTS_LABEL = /(?:^|\\)\]\[|(?:^|[^!]|\\!)\[\^/
+
 /** The first `]` from `from` on that no backslash escapes, or -1. */
 export function nextClose(text: string, from: number): number {
   let at = text.indexOf(']', from)
@@ -81,22 +87,31 @@ export class LabelScan {
     const { previous } = this
     this.previous = { start, end }
     if (!this.mayOpenLabel(previous, start)) return false
+    const possible = this.followsLabelStart(previous.start, start)
     if (this.open < previous.end) {
       if (this.leftOver < this.length) return false
-      const { holds, read } = readAsText(this.content, start, end)
-      this.leftOver -= Math.max(this.length, read / this.passesPerRead)
+      const { holds, cost } = this.readWhole(start, end, possible)
+      this.leftOver -= cost
       return holds
     }
     // C2-B-138: a comment alone on its line ends the atoms before it, which run on once it is text.
     const alone = /[\s>]/.test(this.content.source.charAt(start - 1))
     if (this.opener < start || alone) {
-      if (this.left < this.length) return readAsText(near(this.content, previous.start, end + NEAR), start, end).holds
-      const { holds, read } = readAsText(this.content, start, end)
-      this.left -= Math.max(this.length, read / this.passesPerRead)
+      if (this.left < this.length) return possible && readAsText(near(this.content, previous.start, end + NEAR), start, end).holds
+      const { holds, cost } = this.readWhole(start, end, possible)
+      this.left -= cost
       return holds
     }
+    if (!possible) return false
     this.cut ??= cutComments(this.content)
     return this.cut.has(this.content.source.indexOf('%%', start))
+  }
+
+  /** Reads the whole content for a comment. One that no label can hold takes no read but costs one, so the bound falls alike. */
+  private readWhole(start: number, end: number, possible: boolean): { holds: boolean, cost: number } {
+    if (!possible) return { holds: false, cost: this.length }
+    const { holds, read } = readAsText(this.content, start, end)
+    return { holds, cost: Math.max(this.length, read / this.passesPerRead) }
   }
 
   /** Passes over a comment that starts in no label. */
@@ -113,6 +128,14 @@ export class LabelScan {
     this.open = previous.start < this.image ? -1 : this.lastOpen(previous.start, previous.end)
     this.open = this.lastOpen(previous.end, at)
     return this.open >= 0
+  }
+
+  /** Whether what could start a label stands behind the last `]` before `to`; the comment at `from` holds one (C2-I-076). */
+  private followsLabelStart(from: number, to: number): boolean {
+    const text = this.content.source.slice(from, to)
+    let close = text.lastIndexOf(']')
+    while (close > 0 && escaped(text, close)) close = text.lastIndexOf(']', close - 1)
+    return STARTS_LABEL.test(text.slice(Math.max(close, 0)))
   }
 
   /** The last `[` before `to` that no `]` follows, where `open` is the one before `from`. */
