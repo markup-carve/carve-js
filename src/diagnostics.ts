@@ -209,7 +209,7 @@ function copiedFrom(frame: Frame): IncludeNode | null | undefined {
   if (frame.node.pos === undefined) return undefined
   for (let at: Frame | null = frame; at !== null && at.node.type !== 'include'; at = at.above) {
     const origin = COPY_SCOPE.get(at.node)
-    if (origin !== undefined) return origin === (frame.include?.node ?? null) ? undefined : origin
+    if (origin !== undefined) return origin === frame.include?.node || (origin === null && frame.file === undefined) ? undefined : origin
   }
   return undefined
 }
@@ -229,6 +229,8 @@ function pointers(document: DocumentNode, wanted: Set<Node>): Map<Node, Place> {
     if (include !== null) {
       copies.push({ place, include })
       if (!includes.has(include)) missing.add(include)
+      // Of two inclusions of one file, the one that a transform replaced is never found, and the place stands.
+      if (frame.node.pos?.file === frame.file) return place
     }
     return Object.assign(place, { file: frame.node.pos?.file, includedBy: NOT_INCLUDED })
   }

@@ -204,6 +204,17 @@ describe('a copied title', () => {
       [0, 1].map(() => ['p', [{ range: { startOffset: 20, endOffset: 38 } }]]))
   })
 
+  it('keeps the chain of includes where a later transform rebuilds the include', () => {
+    const { extensions } = headingNumbers()
+    const files = { p: 'See </#Hi-A>.\n\n= Hi ![A](file:x)\n' }
+    const rebuild = { name: 'x.rebuild', transform: (view: DocumentNode): DocumentNode => ({ ...view,
+      children: view.children.map((node) => node.type === 'include' ? { ...node } : node) }) }
+    const { diagnostics } = renderWithDocumentTransforms(parse('{{ p }}\n', { includes: { resolver: virtualResolver(files) } }),
+      [rebuild], { extensions, urlPolicy: { allow: ['https'] } })
+    const found = denied({ diagnostics })
+    expect(found.map(({ includedBy }) => includedBy)).toEqual([0, 1].map(() => [{ range: { startOffset: 0, endOffset: 7 } }]))
+  })
+
   it('calls the resolver once for each include', () => {
     const resolver = virtualResolver(PART)
     let calls = 0
