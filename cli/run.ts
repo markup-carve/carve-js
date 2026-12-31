@@ -567,7 +567,7 @@ function importOptions(args: ParsedArgs, allowed: ReadonlySet<string>): ImportOp
 
 /** C2-T-033 to C2-T-035: the importer, with the loss gate of `render`. */
 function importFile(display: string, bytes: Uint8Array, args: ParsedArgs): FileResult {
-  const input = importSource(bytes, args.values['from'])
+  const input = importSource(bytes, args.values['from'] === 'bbcode')
   const strict = args.values['strict-losses'] === true
   const allowed = allowedLosses(args)
   let result: ReturnType<typeof importRecord>

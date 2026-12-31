@@ -29,8 +29,8 @@ export function lenientText(bytes: Uint8Array): string {
 }
 
 /** C2-T-078: malformed BBCode bytes are refused; the other formats decode as Carve source does. */
-export function importSource(bytes: Uint8Array, from: unknown): string {
-  return from === 'bbcode' ? importText(bytes, from) : lenientText(bytes)
+export function importSource(bytes: Uint8Array, isBbcode: boolean): string {
+  return isBbcode ? importText(bytes, 'bbcode') : lenientText(bytes)
 }
 
 /** The texts of the included files the run read, by id, so that an entry of one counts its line there (C2-T-019). */

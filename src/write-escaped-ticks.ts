@@ -1,6 +1,6 @@
 // C2-W-088: what the escape of all backticks in write-stray-code.ts leaves out, and what it changes without a report.
 import { emptyMemo, readAttributeBlock } from './attributes.ts'
-import { type DocumentNode, isRecord, type Node, nodeAt, type TableRowNode, type TextNode } from './ast.ts'
+import { type DocumentNode, type Node, nodeAt, type TableRowNode, type TextNode } from './ast.ts'
 import { treeListKey } from './ast-json.ts'
 import type { Diagnostic } from './diagnostics.ts'
 import { braceBlockEnd } from './lines.ts'
@@ -71,7 +71,11 @@ function lostFields(own: Contents, reports: readonly Diagnostic[]): Map<string, 
     if (code !== 'field-unspellable' || path.endsWith('/value')) continue
     let end = path.lastIndexOf('/')
     while (end > 0 && !own.has(path.slice(0, end))) end = path.lastIndexOf('/', end - 1)
-    if (end > 0) fields.set(path.slice(0, end), [...fields.get(path.slice(0, end)) ?? [], path])
+    if (end <= 0) continue
+    const leaf = path.slice(0, end)
+    const lost = fields.get(leaf)
+    if (lost === undefined) fields.set(leaf, [path])
+    else lost.push(path)
   }
   return fields
 }
@@ -80,16 +84,14 @@ function lostFields(own: Contents, reports: readonly Diagnostic[]): Map<string, 
 function withoutFields(children: readonly Node[], path: string, lost: readonly string[]): Node[] {
   const copy = structuredClone([...children])
   for (const field of lost) {
-    const steps = field.slice(path.length + 1).split('/')
-    const name = steps.pop() ?? ''
-    let holder: unknown = copy
-    for (const step of steps) holder = isRecord(holder) || Array.isArray(holder) ? Reflect.get(holder, step) : undefined
-    if (isRecord(holder)) Reflect.deleteProperty(holder, name)
+    const end = field.lastIndexOf('/')
+    const holder = nodeAt({ children: copy }, `/children${field.slice(path.length, end)}`)
+    if (holder !== null) Reflect.deleteProperty(holder, field.slice(end + 1))
   }
   return copy
 }
 
-/** The place of the first text of `own` that `read` holds with another value, where nothing else differs. */
+/** The place of the one text of `own` that `read` holds with another value, where nothing else differs. */
 function changedText(own: readonly Node[], read: readonly Node[]): number | undefined {
   const texts = (nodes: readonly Node[]): string => nodes.map((node) => node.type === 'text' ? node.value : '\u0000').join('')
   const others = (nodes: readonly Node[]): string => keyOf(nodes.filter(({ type }) => type !== 'text'))
@@ -98,7 +100,7 @@ function changedText(own: readonly Node[], read: readonly Node[]): number | unde
   let start = 0
   for (const [at, node] of own.entries()) {
     const value = node.type === 'text' ? node.value : '\u0000'
-    if (!held.startsWith(value, start)) return node.type === 'text' ? at : undefined
+    if (!held.startsWith(value, start)) return node.type === 'text' && held.slice(start).endsWith(texts(own.slice(at + 1))) ? at : undefined
     start += value.length
   }
   return undefined

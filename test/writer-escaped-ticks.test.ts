@@ -108,3 +108,18 @@ it('C2-W-124: a changed text is reported at its value', () => {
   expect(diagnostics.map(({ code, path }) => [code, path]), source).toEqual([
     ['field-unspellable', '/children/0/children/0/children/0/children/1/children/0/children/1/value']])
 })
+
+it('C2-W-011: two changed texts of a cell are reported at the cell', () => {
+  const { tree, cells } = lastRow(SPLIT)
+  const text = cells[1]?.[0]
+  if (text === undefined) throw new Error()
+  const block = '{k="\\`"} '
+  const at = block.indexOf('\\') + 1
+  const parts = [block.slice(0, at), block.slice(at), block.slice(0, at), `${block.slice(at)}\`\` \`\``]
+    .map((part): TextNode => ({ type: 'text', value: part }))
+  const table = JSON.parse(JSON.stringify(tree, (_, field: unknown) =>
+    Array.isArray(field) && field.includes(text) ? parts : field)) as DocumentNode
+  const { source, diagnostics } = writeWithDiagnostics(table)
+  expect(diagnostics.map(({ code, path }) => [code, path]), source).toEqual([
+    ['structure-unspellable', '/children/0/children/0/children/0/children/1/children/0']])
+})
