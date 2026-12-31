@@ -29,7 +29,7 @@ import { headingSlugs } from './markdown-slugs.ts'
 import { collectNoteLabels } from './note-labels.ts'
 
 import {
-  allowedDestination, dispatch, eachNode, type Exporter, footnoteDefinitions, isUnresolved, loss, nested,
+  allowedDestination, dispatch, eachNode, expansionKey, type Exporter, footnoteDefinitions, isUnresolved, loss, nested,
   plainInlineText,
   profileAdmitsBlock, rawDropped, slotsHoldInclude, stripBidi, unexpandedInclude, withoutStrong
 } from './common.ts'
@@ -46,6 +46,8 @@ export interface MarkdownState {
   nextInlineNote: number
   referenced: Set<string>
   abbrDepth: number
+  /** The (term, expansion) pairs written as `<abbr>` or refused by the derived-text budget, which reports that. */
+  usedExpansions: Set<string>
   /** Above 0 while the children of an inline node are written. */
   inlineLevel: number
   /** The delimiter runs open around the inline being written. */
@@ -377,8 +379,13 @@ const BLOCKS: NodeHandlers<string, MarkdownState> = {
     const text = m.quoteDepth > 0 ? raw.replace(/\n$/u, '') : trimEndLine(raw)
     return text === '' ? '' : `${text}\n\n`
   },
-  abbreviation_def: (node, m) => profileAdmitsBlock(m.x, node.type)
-    ? `*[${escapeHtml(node.key)}]: ${escapeHtml(node.expansion)}\n\n` : '',
+  abbreviation_def: (node, m) => {
+    // The uses can follow the definition, so `dropUsedDefinitions` takes this back once they are written.
+    if (profileAdmitsBlock(m.x, node.type)) {
+      loss(m.x, node, 'structure-unspellable', 'Dropped an abbreviation definition with no use in Markdown')
+    }
+    return ''
+  },
   link_reference_definition: (node, m) => {
     if (!profileAdmitsBlock(m.x, node.type)) return ''
     if (m.referenced.has(node.key)) return ''
@@ -696,6 +703,20 @@ function footnoteSection(m: MarkdownState): string {
   return out
 }
 
+/** Takes back the loss of each abbreviation definition whose expansion a use took. */
+function dropUsedDefinitions({ x, usedExpansions }: MarkdownState): void {
+  if (usedExpansions.size === 0) return
+  const { entries, nodes } = x.losses
+  let kept = 0
+  for (const [at, node] of nodes.entries()) {
+    if (node?.type === 'abbreviation_def' && usedExpansions.has(expansionKey(node.key, node.expansion))) continue
+    entries[kept] = entries[at]!
+    nodes[kept++] = node
+  }
+  entries.length = kept
+  nodes.length = kept
+}
+
 function frontmatter(x: Exporter): string {
   if (!profileAdmitsBlock(x, 'frontmatter')) return ''
   const node = x.document.children.find((child) => child.type === 'frontmatter')
@@ -751,12 +772,13 @@ export function exportMarkdown(x: Exporter, roundtrip = false): string {
   const noteLabels = gfmNoteLabels(x)
   for (const label of noteLabels.values()) keys.reservedFootnoteKeys.add(label)
   const m: MarkdownState = {
-    x, slugs: headingSlugs(x), abbrDepth: 0, inlineLevel: 0, open: [], starSeparated: false, htmlBoundary: false,
+    x, slugs: headingSlugs(x), abbrDepth: 0, usedExpansions: new Set(), inlineLevel: 0, open: [], starSeparated: false, htmlBoundary: false,
     starChildren: undefined, combinedStrong: false, singleLine: 0, quoteDepth: 0, roundtrip, carrierDepth: 0, admonitionDepth: 0,
     underscorePairs: undefined, autolinks: undefined, autolinkLine: false, verse: false, noteLabels,
     inlineNotes: new Map(), nextInlineNote: 1, ...keys,
   }
   const written = `${blocks(m, x.document.children)}${footnoteSection(m)}`
+  dropUsedDefinitions(m)
   const body = trimEndLine(written.replace(/^\n+/u, ''))
   const head = frontmatter(x)
   if (body === '') return head === '' ? '' : `${head.trimEnd()}\n`

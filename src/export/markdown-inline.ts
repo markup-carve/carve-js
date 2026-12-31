@@ -14,7 +14,7 @@ import { verseLeadTextIndex, verseSpacing } from '../verse.ts'
 import { autolinkEscapes, pushReversed } from './markdown-autolinks.ts'
 
 import {
-  allowedDestination, commentDeniedLink, commentLinkText, descend, dispatch, drawDerived, isSkippedBreak, isUnresolved,
+  allowedDestination, commentDeniedLink, commentLinkText, descend, dispatch, drawDerived, expansionKey, isSkippedBreak, isUnresolved,
   loss, noteLabel, rawDropped, referenceLabel, smartText, stripBidi, xrefText
 } from './common.ts'
 
@@ -861,7 +861,9 @@ const INLINES: NodeHandlers<string | InlineWriter, MarkdownState> = {
   abbreviation: (node, m) => {
     const term = escapeHtml(node.key)
     const expansion = node.expansion ?? m.x.resolution.expansionOf.get(node)
-    if (m.abbrDepth > 0 || expansion === undefined || !drawDerived(m.x, node, expansion)) return term
+    if (m.abbrDepth > 0 || expansion === undefined) return term
+    m.usedExpansions.add(expansionKey(node.key, expansion))
+    if (!drawDerived(m.x, node, expansion)) return term
     return `<abbr title="${escapeAttribute(expansion)}">${term}</abbr>`
   },
   ruby: function* (node) {
