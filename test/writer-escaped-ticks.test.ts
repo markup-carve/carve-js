@@ -118,5 +118,7 @@ it.each(['', ' '])('C2-W-124: a changed text is reported at its value, with %j a
 
 it('C2-W-011: two changed texts of a cell are reported at the cell', () => {
   const [start, end] = ['{k="\\', '`"} ']
-  expect(reportsOf(() => [start, end, start, `${end}\`\` \`\``])).toEqual([['structure-unspellable', CELL]])
+  for (const parts of [[start, end, start, `${end}\`\` \`\``], [start, '`', ' `"} `` ``']]) {
+    expect(reportsOf(() => parts), parts.join('')).toEqual([['structure-unspellable', CELL]])
+  }
 })
