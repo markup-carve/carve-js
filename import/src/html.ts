@@ -218,7 +218,7 @@ function htmlPre(node: Html.Element, context: HtmlContext): Block[] {
   }
   let value = ''
   for (const child of content(node)) {
-    const text = codeValue(child, context)
+    const text = codeValue(child, context, '\n')
     if (!code || child === code) value += text
   }
   const title = attr(node, 'title')

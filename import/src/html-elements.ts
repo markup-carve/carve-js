@@ -1,6 +1,6 @@
 // The table "Elements" of spec/0.2/import-html.md (C2-M-056, C2-M-057), `elements` of data/import-html.json.
 import { defaultTreeAdapter, serializeOuter, type DefaultTreeAdapterTypes as Html } from 'parse5'
-import { CARRIERS, content, has, ignoredCarrier, isComment, isElement, isRawSpan, isText, plain, report,
+import { CARRIERS, content, has, ignoredCarrier, isComment, isElement, isRawSpan, isText, report,
   type HtmlContext } from './html-dom.ts'
 
 export type Treatment = 'map' | 'div' | 'span' | 'unwrap' | 'raw' | 'drop'
@@ -70,15 +70,31 @@ export function keepsRaw(node: Html.ChildNode, context: HtmlContext): boolean {
   return false
 }
 
-/** C2-M-030, C2-M-066: code keeps ordinary descendant text, but raw descendants follow the normal HTML treatment. */
-export function codeValue(node: Html.ChildNode, context: HtmlContext): string {
-  if (isText(node)) return node.value
-  if (isComment(node)) { keepsRaw(node, context); return '' }
-  if (!isElement(node)) return ''
-  if (node.tagName === 'input' || node.tagName === 'span' && isRawSpan(node) || treatment(node) === 'raw') {
-    return keepsRaw(node, context) ? plain(node) : ''
+interface CodeFrame { nodes: readonly Html.ChildNode[], at: number, raw: boolean }
+
+/** Whether the element is one whose text `keepsRaw` decides on; the elements in it are not asked again. */
+function isRawCode(node: Html.Element): boolean {
+  return node.tagName === 'input' || node.tagName === 'span' && isRawSpan(node) || treatment(node) === 'raw'
+}
+
+/**
+ * C2-M-030, C2-M-066: code keeps ordinary descendant text, but raw descendants follow the normal HTML treatment.
+ * C2-M-022: each `<br>` is `lineBreak`, a line feed in `<pre>` and a space in a code span.
+ */
+export function codeValue(node: Html.ChildNode, context: HtmlContext, lineBreak: '\n' | ' '): string {
+  let value = ''
+  const open: CodeFrame[] = [{ nodes: [node], at: 0, raw: false }]
+  for (let frame = open.at(-1); frame !== undefined; frame = open.at(-1)) {
+    const child = frame.nodes[frame.at++]
+    if (child === undefined) open.pop()
+    else if (isText(child)) value += child.value
+    else if (isElement(child)) {
+      const raw = !frame.raw && isRawCode(child)
+      if (child.tagName === 'br') value += lineBreak
+      else if (!raw || keepsRaw(child, context)) open.push({ nodes: content(child), at: 0, raw: raw || frame.raw })
+    } else if (!frame.raw && isComment(child)) keepsRaw(child, context)
   }
-  return content(node).map(child => codeValue(child, context)).join('')
+  return value
 }
 
 /** C2-M-057: an element of the treatment `drop` is reported unless its row says otherwise. */
