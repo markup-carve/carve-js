@@ -53,6 +53,7 @@ describe('cells of a GFM row beyond the header are reported (carve#9004, C2-T-08
     ['an empty dropped cell', '| a |\n|---|\n| 1 | |\n', ['| 1 | |'], [message(2, '')]],
     ['an empty cell between others', '| a |\n|---|\n| 1 | 2 | | 4 |\n', ['| 1 | 2 | | 4 |'], [message(2, '2 |  | 4')]],
     ['a row without closing pipe at the end of the input', '| a |\n|---|\n| 1 | 2', ['| 1 | 2'], [message(2, '2')]],
+    ['a byte-order mark', '\uFEFF| a |\n|---|\n| 1 | xyz |\n', ['| 1 | xyz |'], [message(2, 'xyz')]],
     ['CRLF lines', '| a |\r\n|---|\r\n| 1 | 2 |\r\n', ['| 1 | 2 |'], [message(2, '2')]],
     ['two tables', '| a |\n|---|\n| 1 | 2 |\n\n| a |\n|---|\n| 1 |\n| 3 | 4 |\n', ['| 1 | 2 |', '| 3 | 4 |'],
       [message(2, '2'), message(3, '4')]],
@@ -62,6 +63,12 @@ describe('cells of a GFM row beyond the header are reported (carve#9004, C2-T-08
     const result = read(input)
     expect(result.rows).toEqual(rows)
     expect(result.messages).toEqual(messages)
+  })
+
+  it('places the loss of a fence behind a byte-order mark', () => {
+    const { losses, rows } = read('\uFEFF```js title\nx\n```\n')
+    expect(losses.map(entry => entry.code)).toEqual(['import-attribute-dropped'])
+    expect(rows).toEqual(['title'])
   })
 
   it.each<[string, string, From]>([

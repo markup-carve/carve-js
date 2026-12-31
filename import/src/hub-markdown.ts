@@ -150,15 +150,21 @@ function recordTableReferences(sink: Sink, prepared: MarkdownEvents, enableMath:
   sink.references = withTableMedia(sink.references, cells, prepared.linkRows, prepared.originalOffset)
 }
 
+/** Offsets of tokens in the input: micromark drops a leading byte-order mark and counts from the character behind it. */
+function tokenOffset(input: string, { originalOffset }: MarkdownEvents): (at: number) => number {
+  const mark = input.charCodeAt(0) === 0xFEFF ? 1 : 0
+  return at => originalOffset(at + mark)
+}
+
 function recordFenceMeta(sink: Sink, input: string, prepared: MarkdownEvents): void {
-  const losses = fenceMetaLosses(prepared.events, input, prepared.originalOffset)
-  if (losses.length > 0) (sink.losses ??= []).push(...losses)
+  const losses = fenceMetaLosses(prepared.events, input, tokenOffset(input, prepared))
+  if (losses.length > 0) sink.losses = [...sink.losses ?? [], ...losses]
 }
 
 function recordExcessCells(sink: Sink, input: string, format: 'markdown' | 'gfm', prepared: MarkdownEvents): void {
   if (format !== 'gfm' || !hasGfmTableMarker(input)) return
-  const losses = excessCellLosses(prepared.events, input, prepared.originalOffset)
-  if (losses.length > 0) (sink.losses ??= []).push(...losses)
+  const losses = excessCellLosses(prepared.events, input, tokenOffset(input, prepared))
+  if (losses.length > 0) sink.losses = [...sink.losses ?? [], ...losses]
 }
 
 function recordSemanticTags(sink: Sink, format: 'markdown' | 'gfm', source: string, events: readonly Event[]): void {
