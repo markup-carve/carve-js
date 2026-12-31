@@ -57,6 +57,17 @@ describe('JSON of a deep tree (C2-A-165, C2-A-171, C2-A-217)', () => {
     })(quotes(3))`)).toBe(true)
   }, 60_000)
 
+  it('reads extension data nested deeper than the call stack', () => {
+    expect(fresh(`(() => {
+      const levels = 20000
+      const document = { ...parse('x\\n'), extensions: undefined }
+      const data = '['.repeat(levels) + ']'.repeat(levels)
+      const json = encodeEnvelope({ ...document, data: { 'example.foo': 0 }, extensions: [{ name: 'example.foo', version: '1.0', required: false, slots: [] }] })
+      const text = json.replace('"example.foo":0', () => '"example.foo":' + data)
+      return [text.length - json.length, refusal(() => encodeEnvelope(decodeTree(text)) === text)]
+    })()`)).toEqual([39_999, true])
+  }, 60_000)
+
   it('refuses a tree that holds itself', () => {
     const document = parse('> x\n')
     const quote = document.children[0] as unknown as { children: unknown[] }

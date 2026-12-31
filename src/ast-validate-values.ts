@@ -340,19 +340,31 @@ export function positiveNumber(value: Value, path: string, zero: boolean): void 
   }
 }
 
+interface JsonLevel { item: object, at: string, entries: readonly (readonly [string, Value])[], next: number }
+
+/** The value may be nested deeper than the call stack, so the open levels are a list. */
 export function checkJson(value: Value, path: string): void {
   const active = new Set<object>()
-  const visit = (item: Value, at: string): void => {
+  const open: JsonLevel[] = []
+  const enter = (item: Value, at: string): void => {
     if (item === null || typeof item === 'string' || typeof item === 'boolean') return
     if (typeof item === 'number' && Number.isFinite(item)) return
     if (typeof item !== 'object') fail(at, 'not JSON')
     if (active.has(item)) fail(at, 'a cycle is not JSON')
     active.add(item)
-    if (Array.isArray(item)) item.forEach((entry, index) => visit(entry, `${at}/${index}`))
-    else for (const [name, entry] of Object.entries(item)) visit(entry, `${at}/${pointerKey(name)}`)
-    active.delete(item)
+    const entries: [string, Value][] = []
+    if (Array.isArray(item)) item.forEach((entry, index) => { entries.push([`${index}`, entry]) })
+    else for (const entry of Object.entries(item)) entries.push(entry)
+    open.push({ item, at, entries, next: 0 })
   }
-  visit(value, path)
+  enter(value, path)
+  for (let level = open.at(-1); level !== undefined; level = open.at(-1)) {
+    const entry = level.entries[level.next++]
+    if (entry === undefined) {
+      active.delete(level.item)
+      open.pop()
+    } else enter(entry[1], `${level.at}/${pointerKey(entry[0])}`)
+  }
 }
 
 /** C2-A-014: `major.minor` without a leading zero. C2-A-018, C2-A-019: the major is 3; a higher minor is accepted. */
