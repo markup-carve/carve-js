@@ -375,6 +375,13 @@ describe('autolink', () => {
       '<a href="mailto:c@d.org">mailto:c@d.org</a>!</p>')
   })
 
+  it.each(['MAILTO:a@b.co', 'Mailto:a@b.co', 'mailto:A@B.co'])('reads the mailto scheme of %s in any case and keeps it as written', (url) => {
+    expect(render(`Mail ${url}, or c@d.org.\n`, { extensions: [autolink().extensions[0]!] })).toBe(
+      `<p>Mail <a href="${url}">${url}</a>, or <a href="mailto:c@d.org">c@d.org</a>.</p>`)
+    expect(render(`Mail ${url}, or c@d.org.\n`, { extensions: [autolink().extensions[0]!] })).toBe(
+      render(`Mail <${url}>, or <c@d.org>.\n`))
+  })
+
   it('leaves code, links and words that only contain a scheme alone', () => {
     const src = '`https://x.org` [https://y.org](/p) xhttps://z.org\n'
     expect(render(src, { extensions: [autolink().extensions[0]!] })).toBe(render(src))
