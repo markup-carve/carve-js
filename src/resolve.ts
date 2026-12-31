@@ -122,6 +122,8 @@ export interface Walk {
   supplied: boolean
   /** False for a parsed tree that holds no snippet node, which then has no copy and no definition (C2-N-090, C2-N-092). */
   snippets: boolean
+  /** Whether the tree may be deeper than the call stack, with snippet copies or a chain of included files (C2-A-171). */
+  deep: boolean
   children?: Visit[]
   resolution: Resolution
   footnotes: Map<string, FootnoteNode>
@@ -129,6 +131,8 @@ export interface Walk {
   scope: Scope
   /** The scope of each reference and note body that stands in an included file. */
   scopes: Map<Node, Scope>
+  /** The scopes read for inactive content before the walk reaches their include, which reports its duplicates then. */
+  inactiveScopes: Map<IncludeNode, Scope>
   document: DocumentNode
   /** The include around each include, found once a snippet copy needs the scope of a file not yet visited. */
   includeParents: Map<IncludeNode, IncludePlace> | null
@@ -280,10 +284,11 @@ function visitDirective(node: DirectiveNode, walk: Walk): void {
 /** C2-N-053: the scope of an included file, with its own definitions; the first of a key wins within the file (C2-N-060). */
 function fileScope(walk: Walk, node: IncludeNode, outer: Scope, reportDuplicates = true): Scope {
   // A snippet copy that stands before the include asks for its scope first (C2-N-092).
-  const known = walk.scopes.get(node)
+  const known = walk.scopes.get(node) ?? (reportDuplicates ? undefined : walk.inactiveScopes.get(node))
   if (known !== undefined) return known
   const scope: Scope = { outer, definitions: new Map(), footnotes: new Map(), abbreviations: new Map() }
   if (reportDuplicates) walk.scopes.set(node, scope)
+  else walk.inactiveScopes.set(node, scope)
   const reports = reportDuplicates && !FALLBACK_COPIES.has(node)
   for (const child of node.children ?? []) {
     if (child.type === 'abbreviation_def') {
@@ -538,14 +543,14 @@ interface Visit extends Pick<Walk, 'scope' | 'rendered' | 'extensionDepth' | 'nu
 }
 
 function visit(walk: Walk, node: Node, parent: Node | null, before?: () => void): void {
-  if (!walk.snippets) { before?.(); return visitNode(walk, node, parent) }
+  if (!walk.deep) { before?.(); return visitNode(walk, node, parent) }
   const { scope, rendered, extensionDepth, numberedFigures } = walk
   const entry = { node, parent, scope, rendered, extensionDepth, numberedFigures, before }
   if (walk.children !== undefined) {
     walk.children.push(entry)
     return
   }
-  // An admitted copy can span many individually bounded inline contents. Notes start a separate walk.
+  // An admitted copy can span many individually bounded inline contents, and a chain of includes many files. Notes start a separate walk.
   const pending = [entry]
   const children: Visit[] = []
   walk.children = children
@@ -743,12 +748,12 @@ function newWalk(
   return {
     declarations: document.extensions ?? [], resolution, footnotes, supplied: facts === null,
     scope: { outer: null, definitions: resolution.definitions, footnotes, abbreviations: new Map() }, scopes: new Map(),
-    document, includeParents: null,
+    inactiveScopes: new Map(), document, includeParents: null,
     headings: [], references: [], xrefs: [], captions: [], idOrder: null, noteRefs: [], titled: [],
     identified: [], idLog: [], noteLogs: new Map(), unwrittenIds: new Map(), passedOver: false,
     notesDirective: null, numberedFigures: 0, symbols, resolvableLeaves: facts?.resolvableLeaves ?? null, parent: null,
     markupLine: facts?.markupLine ?? null, renderers, admitted, rendered: false, extensionDepth: 0, noteOwner: 0,
-    snippets: facts?.snippets ?? true,
+    snippets: facts?.snippets ?? true, deep: facts === null || facts.snippets || facts.includes.length > 0,
   }
 }
 

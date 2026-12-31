@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { DocumentNode } from '../src/ast.ts'
 import { writeWithDiagnostics } from '../src/index.ts'
+import { usedExtensions } from './support/tree.ts'
 
 const text = (value: string) => ({ type: 'text', value })
 const raw = (value: string) => ({ type: 'citation_group', raw: value, children: [] })
@@ -10,7 +11,7 @@ const value = (path: string) => `field-unspellable /children/0/children/${path}/
 
 function written(children: readonly object[]): { source: string, losses: string[] } {
   const document: unknown = { type: 'document', astVersion: '3.0', children: [{ type: 'paragraph', children }],
-    extensions: [{ name: 'ex.e', version: '1', required: false, slots: [] }] }
+    extensions: usedExtensions([{ name: 'ex.e', version: '1', required: false, slots: [] }], children) }
   const { source, diagnostics } = writeWithDiagnostics(document as DocumentNode)
   return { source, losses: diagnostics.map(({ code, path }) => `${code} ${path ?? ''}`) }
 }

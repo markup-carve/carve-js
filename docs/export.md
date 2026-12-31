@@ -50,6 +50,7 @@ tree has positions, its byte `range`. The codes:
 | `raw-html-escaped` | markdown | raw HTML, written escaped so it cannot become live markup |
 | `table-header-row-demoted`, `table-header-cell-demoted` | markdown | a header row or cell after the first row |
 | `markdown-abbreviation-dropped` | markdown | an abbreviation definition that no abbreviation uses, left out |
+| `markdown-metadata-dropped` | markdown | a metadata block that is not the leading frontmatter of the document, left out |
 | `list-style-dropped` | markdown | an ordered list style other than decimal |
 | `table-span-flattened` | all | a cell spanning rows or columns |
 | `raw-format-dropped` | all | raw content in a format the target does not write (ANSI shows it dimmed instead) |
@@ -69,6 +70,9 @@ The Markdown target is CommonMark with the GFM tables, task lists, strikethrough
 - An abbreviation definition is left out. Each use carries the expansion in its `<abbr>`, so a used definition is no
   loss; one that is never used is reported as `markdown-abbreviation-dropped`. Markdown read back into Carve therefore has no
   definition, and a use of the term added to the Markdown file later gets no expansion.
+- A leading frontmatter, the first block of the document, becomes the frontmatter of the file. Any other metadata block
+  is left out and reported as `markdown-metadata-dropped`, each one of an included file too. A later block never moves to
+  the top.
 - Deletions are written `~~d~~`, as strikethrough is. Either becomes `<del>` where the tildes would not read back, such
   as beside another deletion.
 - Admonitions and directives write their title as a bold line and then their blocks; a div does the same and is
@@ -118,6 +122,7 @@ intended:
 | `heading` (ANSI) | the rule takes the grapheme width (spec 0.2 C2-W-119) | 0.1 counted code points |
 | `autolink` | the text as written, `mailto:` kept where the source had it | 0.1 dropped `mailto:` from the shown text |
 | `abbreviation_def` (Markdown) | left out; reported where it has no use | 0.1 wrote the line, which Markdown readers show as text |
+| `frontmatter` (Markdown) | written only where it leads the document; any other block is left out and reported | a later block describes a part of the document, not the whole file |
 | `list_item` (Markdown) | an empty item writes its bare marker | 0.1 kept a trailing space |
 | `strong`, `emphasis`, `strike`, `delete` (Markdown) | the HTML element where a run beside a symbol or emoji does not flank for cmark-gfm, CommonMark 0.31 and micromark alike | 0.1 wrote `a😀**!b**`, which GitHub reads as literal asterisks |
 

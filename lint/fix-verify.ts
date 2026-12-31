@@ -1,6 +1,7 @@
 // Applying the fixes of one pass, and the check that each leaves its construct in the fixed source.
 import { type Node } from '../src/ast.ts'
 import { parse } from '../src/index.ts'
+import { alwaysHolds, braced } from './fix-bare-marks.ts'
 import { EditMap, type Edit, type Region } from './fix-map.ts'
 
 const encoder = new TextEncoder()
@@ -23,6 +24,8 @@ export interface Plan {
   node: Node['type']
   /** The node starts at `at`, rather than only covering it. */
   starts: boolean
+  /** For a span that may be written bare or braced: where it ends in the source before the fix. */
+  spanEnd?: number
 }
 
 export interface Candidate {
@@ -72,15 +75,6 @@ function containsSpan(group: SpanGroup | undefined, at: number): boolean {
   return (group.maxEnds[low - 1] ?? -1) > at
 }
 
-function heldBySpan(candidate: Candidate, at: number, group: SpanGroup | undefined,
-  index: number, text: SpanGroup | undefined): boolean {
-  if (candidate.plan.starts && group?.spans[index]?.start === at) return true
-  if (!candidate.plan.starts && (group?.maxEnds[index] ?? -1) >= at) return true
-  // A two-star pair next to a word is literal both before and after the fix. Its single-star
-  // replacement need not form a strong node (C2-I-049), but must remain text at that place.
-  return candidate.rule === 'markdown-strong-double-star' && containsSpan(text, at)
-}
-
 interface Positioned { type?: string, pos?: { startOffset: number, endOffset: number }, caption?: Positioned }
 
 function spans(bytes: Uint8Array): Span[] {
@@ -121,31 +115,77 @@ function spanIndex(bytes: Uint8Array): SpanIndex {
   return new Map([...byType].map(([type, found]) => [type, spanGroup(found)]))
 }
 
-function holds(candidate: Candidate, at: number, index: SpanIndex): boolean {
-  const group = index.get(candidate.plan.node)
-  if (group === undefined && candidate.rule !== 'markdown-strong-double-star') return false
+/** The index of the last span that starts at or before `at`, or -1. */
+function lastFrom({ spans: found }: SpanGroup, at: number): number {
   let low = 0
-  let high = group?.spans.length ?? 0
+  let high = found.length
   while (low < high) {
     const middle = (low + high) >>> 1
-    if (group!.spans[middle]!.start <= at) low = middle + 1
+    if (found[middle]!.start <= at) low = middle + 1
     else high = middle
   }
-  return heldBySpan(candidate, at, group, low - 1, index.get('text'))
+  return low - 1
+}
+
+function holds(candidate: Candidate, at: number, index: SpanIndex): boolean {
+  const group = index.get(candidate.plan.node)
+  if (group === undefined) return false
+  const last = lastFrom(group, at)
+  return candidate.plan.starts ? group.spans[last]?.start === at : (group.maxEnds[last] ?? -1) >= at
+}
+
+/** The span starts and ends where the fix wrote its marks. Its range takes in the attributes behind the last mark. */
+function holdsWhole(candidate: Candidate, map: EditMap, index: SpanIndex, output: Uint8Array): boolean {
+  const at = map.before(candidate.plan.at)
+  if (!holds(candidate, at, index)) return false
+  if (candidate.plan.spanEnd === undefined) return true
+  const group = index.get(candidate.plan.node)
+  const found = group?.spans[lastFrom(group, at)]?.end ?? -1
+  const end = map.before(candidate.plan.spanEnd)
+  return found === end || (found > end && output[end] === 0x7b)
 }
 
 /** The fixes that hold, and the nodes of the source with them applied. */
 export interface Verified { chosen: Candidate[], index: SpanIndex }
 
-/** A fix holds only where its node stands in the fixed source; the others are left for the author. Null where none holds. */
-export function verified(bytes: Uint8Array, chosen: readonly Candidate[]): Verified | null {
+/** The rounds that may drop fixes with one form. */
+const DROP_ROUNDS = 4
+
+/**
+ * The rounds that each brace or leave out only the spans that failed. After them all bare ones that can fail are braced,
+ * and after as many again all braced ones are left out.
+ */
+const SPAN_ROUNDS = 10
+
+/** The fixes of the next round: a bare span that failed is braced, and a braced one is left out and added to `spanless`. */
+function respelled(kept: readonly Candidate[], failing: (candidate: Candidate) => boolean, round: number, spanless: Set<number>,
+  bytes: Uint8Array): Candidate[] {
+  const unsure = (candidate: Candidate): boolean => failing(candidate) || !alwaysHolds(bytes, candidate)
+  return kept.flatMap((candidate) => {
+    if (candidate.plan.spanEnd === undefined) return failing(candidate) ? [] : [candidate]
+    const form = braced(candidate)
+    if (!(round < (form === null ? 2 * SPAN_ROUNDS : SPAN_ROUNDS) ? failing(candidate) : unsure(candidate))) return [candidate]
+    if (form !== null) return [form]
+    spanless.add(candidate.range.start)
+    return []
+  })
+}
+
+/**
+ * A fix holds only where its node stands in the fixed source; the others are left for the author. Null where none holds.
+ * `spanless` takes the starts of the findings that make no span in either form.
+ */
+export function verified(bytes: Uint8Array, chosen: readonly Candidate[], spanless: Set<number> = new Set()): Verified | null {
   let kept = [...chosen]
-  for (let round = 0; round < 4 && kept.length > 0; round++) {
-    const index = spanIndex(apply(bytes, kept))
+  let drops = 0
+  for (let round = 0; kept.length > 0; round++) {
+    const output = apply(bytes, kept)
+    const index = spanIndex(output)
     const map = editMap(kept)
-    const holding = kept.filter((candidate) => holds(candidate, map.before(candidate.plan.at), index))
-    if (holding.length === kept.length) return { chosen: kept, index }
-    kept = holding
+    const failed = new Set(kept.filter((candidate) => !holdsWhole(candidate, map, index, output)))
+    if (failed.size === 0) return { chosen: kept, index }
+    if ([...failed].some((candidate) => candidate.plan.spanEnd === undefined) && ++drops === DROP_ROUNDS) return null
+    kept = respelled(kept, (candidate) => failed.has(candidate), round, spanless, bytes)
   }
   return null
 }

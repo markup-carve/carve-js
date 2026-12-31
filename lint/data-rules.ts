@@ -1,7 +1,9 @@
 import { type RuleId } from './catalog.ts'
 import { columnOf } from '../src/layout-lines.ts'
 import { type ModelAttribute, attributeRecords } from './data-attributes.ts'
-import { buildModel, DataWalk, type LineModel, linePaths, type ModelBlock, type ModelInline, type ModelLine, type Walked } from './data-model.ts'
+import {
+  buildModel, DataWalk, type LineModel, linePaths, type ModelBlock, type ModelInline, type ModelLine, quoteDepth, type Walked,
+} from './data-model.ts'
 import { DATA_RULES, type DataRule, useRecords, VERBATIM_LEAVES } from './data-tables.ts'
 import { type LintContext } from './types.ts'
 import { type Node } from '../src/ast.ts'
@@ -127,8 +129,9 @@ function reportListQuoteFence(line: ModelLine, context: LintContext): void {
   const match = /^([ \t]*)(::: >[\s\S]*?)[ \t]*$/.exec(line.text)
   if (match === null) return
   const start = line.start + match[1]!.length
-  const ownerColumn = prev.ancestor_ids.map((id) => context.layouts.get(id)?.contentColumn)
-    .find((column) => column !== undefined)
+  // A column inside the quote counts from its mark (C2-B-003), so the owner is the item around the quote.
+  const ownerColumn = prev.ancestor_ids.filter((id) => quoteDepth(id, context.nodeTypes) <= line.quote_depth)
+    .map((id) => context.layouts.get(id)?.contentColumn).find((column) => column !== undefined)
   if (ownerColumn === undefined || columnOf(context.source, start, line.quote_depth) < ownerColumn) return
   context.report('quote-fence-ends-the-quote-above', start, start + match[2]!.length, '')
 }

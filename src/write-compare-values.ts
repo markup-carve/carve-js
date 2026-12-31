@@ -11,6 +11,9 @@ import { firstFrom } from './write-inline-text.ts'
 const NODE_SLOTS: readonly string[] = ['children', 'caption']
 const IGNORED_DATA = new Set(['carve.source', 'carve.style', 'carve.annotation'])
 
+/** C2-A-193: whether the writer ignores the namespace `name`. */
+export const isIgnoredData = (name: string): boolean => IGNORED_DATA.has(name)
+
 /** C2-A-193: the names of the `data` of `node` that the writer does not ignore. */
 export function ownData(node: Node): string[] {
   return Object.keys(node.data ?? {}).filter((key) => !IGNORED_DATA.has(key))

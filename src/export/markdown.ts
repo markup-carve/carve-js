@@ -4,14 +4,15 @@ import { maxOf } from '../arrays.ts'
 
 import {
   clean, escapeHtml, escapeRawHtml, escapeText, inlineLiteral, escapeTitle, destinationText,
-  hasAttributes, delimited, inlines, verseLine, singleLine, quoted
+  hasAttributes, delimited, inlines, verseLine, singleLine
 } from './markdown-inline.ts'
 import { trimEndLine, trimLine } from './markdown-line.ts'
 
 import { trimSpaceTabEnd } from '../source.ts'
 
 import {
-  type Block, type BlockExtensionNode, type CaptionNode, type CodeBlockNode, type DocumentNode, type HeadingNode, type Inline,
+  type Block, type BlockExtensionNode, type CaptionNode, type CodeBlockNode, type DocumentNode, type FrontmatterNode, type HeadingNode,
+  type Inline,
   type InlineFootnoteNode, type ListNode, type Node, type NodeHandlers, SOURCE_ORDER, type TableCellNode, type TableNode,
   type TableRowNode, forEachSlot
 } from '../ast.ts'
@@ -26,10 +27,10 @@ import { isCandidate } from './markdown-autolinks.ts'
 
 import { gfmNoteLabels } from './markdown-note-labels.ts'
 import { headingSlugs } from './markdown-slugs.ts'
-import { collectNoteLabels } from './note-labels.ts'
+import { collectNoteLabels, writtenLists } from './note-labels.ts'
 
 import {
-  allowedDestination, dispatch, eachNode, expansionKey, type Exporter, footnoteDefinitions, isUnresolved, loss, nested,
+  allowedDestination, descend, dispatch, eachNode, expansionKey, type Exporter, footnoteDefinitions, isUnresolved, loss,
   plainInlineText,
   profileAdmitsBlock, rawDropped, slotsHoldInclude, stripBidi, unexpandedInclude, withoutStrong
 } from './common.ts'
@@ -154,9 +155,10 @@ function blocks(m: MarkdownState, list: readonly Node[]): string {
  * compares with the last block it wrote.
  */
 function writeBlocks(run: BlockRun, list: readonly Node[]): void {
-  nested(run.m.x, () => {
-    for (const node of list) writeBlock(run, node)
-  })
+  // No callback, whose frames would overflow the call stack before the depth limit refuses the tree.
+  const { x } = run.m
+  descend(x)
+  try { for (const node of list) writeBlock(run, node) } finally { x.depth-- }
 }
 
 function writeBlock(run: BlockRun, node: Node): void {
@@ -351,7 +353,7 @@ const BLOCKS: NodeHandlers<string, MarkdownState> = {
     return text === '' ? '' : `${text}\n\n`
   },
   code_block: (node, m) => captioned(m, node, codeBlock(m, node), node.caption, '\n'),
-  block_quote: (node, m) => captioned(m, node, quoted(m, () => quote(blocks(m, node.children))), node.caption, '\n\n'),
+  block_quote: (node, m) => captioned(m, node, blockQuote(m, node.children), node.caption, '\n\n'),
   list: (node, m) => list(m, node, listMark(node)),
   thematic_break: (_node, _m) => '---\n\n',
   table: (node, m) => table(m, node),
@@ -384,6 +386,10 @@ const BLOCKS: NodeHandlers<string, MarkdownState> = {
     if (profileAdmitsBlock(m.x, node.type)) {
       loss(m.x, node, 'markdown-abbreviation-dropped', 'Dropped an abbreviation definition that nothing uses in Markdown')
     }
+    return ''
+  },
+  frontmatter: (node, m) => {
+    metadataLoss(m.x, node)
     return ''
   },
   link_reference_definition: (node, m) => {
@@ -465,6 +471,11 @@ function codeBlock(m: MarkdownState, node: CodeBlockNode): string {
   const separator = delimiter.startsWith('~') && info.startsWith('~') ? ' ' : ''
   const body = content === '' || content.endsWith('\n') ? content : `${content}\n`
   return `${delimiter}${separator}${info}\n${body}${delimiter}\n\n`
+}
+
+function blockQuote(m: MarkdownState, children: readonly Block[]): string {
+  m.quoteDepth++
+  try { return quote(blocks(m, children)) } finally { m.quoteDepth-- }
 }
 
 function quote(inner: string): string {
@@ -717,10 +728,29 @@ function dropUsedDefinitions({ x, usedExpansions }: MarkdownState): void {
   nodes.length = kept
 }
 
+function metadataLoss(x: Exporter, node: FrontmatterNode): void {
+  if (node === x.leadingFrontmatter || !profileAdmitsBlock(x, node.type)) return
+  loss(x, node, 'markdown-metadata-dropped', 'Dropped a metadata block that is not the leading frontmatter in Markdown')
+}
+
+/** Reports the metadata blocks of files that a note definition includes which is not written, such as a repeated one. */
+function unwrittenNoteMetadata(x: Exporter): void {
+  // Only an expanded include brings metadata into a note, and `notes` is set where the document holds one.
+  if (x.notes === undefined) return
+  const written = new Set<Node>(footnoteDefinitions(x))
+  const pending: { node: Node, lost: boolean }[] = [{ node: x.document, lost: false }]
+  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+    const { node } = next
+    // A snippet can refer to a note inside one that is not written, so each note decides for itself.
+    const lost = node.type === 'footnote' ? !written.has(node) : next.lost
+    if (lost && node.type === 'frontmatter') metadataLoss(x, node)
+    for (const child of writtenLists(x, node).flat().reverse()) pending.push({ node: child, lost })
+  }
+}
+
 function frontmatter(x: Exporter): string {
-  if (!profileAdmitsBlock(x, 'frontmatter')) return ''
-  const node = x.document.children.find((child) => child.type === 'frontmatter')
-  if (node === undefined) return ''
+  const node = x.leadingFrontmatter
+  if (node === undefined || !profileAdmitsBlock(x, node.type)) return ''
   const value = node.value.endsWith('\n') ? node.value.slice(0, -1) : node.value
   return `---${node.format === 'yaml' ? '' : node.format}\n${value}\n---\n\n`
 }
@@ -779,6 +809,7 @@ export function exportMarkdown(x: Exporter, roundtrip = false): string {
   }
   const written = `${blocks(m, x.document.children)}${footnoteSection(m)}`
   dropUsedDefinitions(m)
+  unwrittenNoteMetadata(x)
   const body = trimEndLine(written.replace(/^\n+/u, ''))
   const head = frontmatter(x)
   if (body === '') return head === '' ? '' : `${head.trimEnd()}\n`

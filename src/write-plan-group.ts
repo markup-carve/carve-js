@@ -13,7 +13,7 @@ import { escapeAuthoredLines } from './write-authored-lint.ts'
 import { RecoveryLimit } from './write-readback.ts'
 import { cellSpelling } from './write-table.ts'
 import { writeBlocks } from './write-block-sequence.ts'
-import { exhausted } from './write-check.ts'
+import { chargeReadback, exhausted } from './write-check.ts'
 import { caretLineEscapes } from './write-carets.ts'
 import { hasTextMark } from './write-lint.ts'
 import { bareNoteCarets, groupEnd, spellJoinedSigns, spellPendingNotes } from './write-group-shape.ts'
@@ -22,7 +22,8 @@ import { addAsked } from './write-layout-sidecar.ts'
 import { type Asked, pairEscapes } from './write-pairs.ts'
 import {
   acceptReadback, addPlanned, alignRecoveredTables, authoredGroupReadsBack,
-  finishRecoveredRows, groupEqual, noteReason, onlyAtomAttributeLosses, planReason, plannedCrLoss, sourceSlots, planWrite, readsBack,
+  finishRecoveredRows, groupEqual, roundSources,
+  noteReason, onlyAtomAttributeLosses, planReason, plannedCrLoss, sourceSlots, planWrite, readsBack,
   readsBackLazily, repairableNodes, type RepairTarget, restoreEscapes, retryRecordedRows, settledPlan,
 } from './write-plan-readback.ts'
 import type { Plan } from './write-plan.ts'
@@ -414,11 +415,11 @@ function settleLosses(w: Writer, group: DocumentNode['children'], first: boolean
     // Already verified inline slots outside the leaf blocks of C2-W-088 keep their canonical spelling.
     const rest = affectedLeaves(group, null).filter((leaf) => isAuthoredBlock(leaf) && !failing.has(leaf))
     const tested = authoredTrials(w, group, first)
-    if (authoredReadsBack(w, group, first, leaves, tested, true) || retryRecordedRows(w, group, first) ||
+    if (failingReadsBack(w, group, first, leaves, tested) || retryRecordedRows(w, group, first) ||
       readsBackLazily(w, group, first) ||
       authoredReadsBack(w, group, first, rest, tested, false)) {
       restoreRecoveredReferences(w, group, first)
-      const lint = () => finishWriterLint(w, group, first, end)
+      const lint = () => { if (!isAllAuthored(w, group)) finishWriterLint(w, group, first, end) }
       finishRecoveredRows(w, group, first, facts === null ? escapes : null, tested.content, lint)
       acceptReadback(w, group, mark)
       return true
@@ -509,6 +510,59 @@ function authoredReadsBack(w: Writer, group: readonly Node[], first: boolean, le
     if (readsBack(w, group, first)) return true
   }
   return false
+}
+
+/** `authoredReadsBack` of the blocks that did not read back. */
+function failingReadsBack(w: Writer, group: readonly Node[], first: boolean, leaves: readonly Node[],
+  tested: AuthoredTrials): boolean {
+  return leaves.length <= MAX_VERBATIM_TRIALS && misreadsCaption(w, group, first, leaves.at(-1))
+    ? authoredReadsBackTogether(w, group, first, leaves, tested)
+    : authoredReadsBack(w, group, first, leaves, tested, true)
+}
+
+/**
+ * The last state of `authoredReadsBack`, for a group in which no state before it reads back. The reads that this saves
+ * stay part of the work budget (C2-W-133).
+ */
+function authoredReadsBackTogether(w: Writer, group: readonly Node[], first: boolean, leaves: readonly Node[],
+  tested: AuthoredTrials): boolean {
+  const source = `${first ? '' : '\n'}${w.lines.join('\n')}\n`
+  for (let before = leaves.length - 1; before > 0; before--) chargeReadback(w, source)
+  if (exhausted(w)) return false
+  for (const leaf of leaves) selectAuthoredLeaf(w, leaf, tested.content(leaf))
+  resetLines(w)
+  writeBlocks(w, group, '', 0, false)
+  if (tested.last !== null && sameLines(w.lines, tested.last)) return false
+  tested.last = w.lines.slice()
+  return readsBack(w, group, first)
+}
+
+/**
+ * Whether the parse of the written group holds another caption than its only block. A caption starts at the only line of
+ * the group that starts with `^` and reads nothing above it, so no other spelling of the block repairs it.
+ */
+function misreadsCaption(w: Writer, group: readonly Node[], first: boolean, last: Node | undefined): boolean {
+  const host = group.length === 1 ? group[0] : undefined
+  const caption = host && writtenCaption(host)
+  const parsed = w.parsed
+  if (!host || !caption || !parsed || parsed.children.length !== 1 || childNodes(caption)[0] !== last) return false
+  if (roundSources.get(parsed) !== `${first ? '' : '\n'}${w.lines.join('\n')}\n`) return false
+  if (w.lines.filter((line) => line.startsWith('^')).length !== 1 || w.lines.some((line) => line.includes('\r'))) return false
+  const read = parsed.children[0] && writtenCaption(parsed.children[0])
+  return read !== undefined && !groupEqual(w, childNodes(caption), childNodes(read))
+}
+
+/** Whether every text of `group` stands in a leaf block written as authored, which the lint leaves as it is. */
+function isAllAuthored(w: Writer, group: readonly Node[]): boolean {
+  if (w.authoredLeaves.size === 0) return false
+  const pending: Node[] = [...group]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (node.type === 'text') return false
+    // A title is the authored part of its host, whose blocks stand beside it.
+    if (w.authoredLeaves.has(node) && inlineTitleOf(node) === undefined) continue
+    forEachSlot(node, (children) => { for (const child of children) pending.push(child) })
+  }
+  return true
 }
 
 /** Skip a redundant spelling before it consumes a whole-group rewrite. */

@@ -1,3 +1,4 @@
+import { type ExpandedHeadings } from './expanded-headings.ts'
 import type { Line } from '../src/lint-source.ts'
 export type { Line } from '../src/lint-source.ts'
 import { type HeadingNode, type Node } from '../src/ast.ts'
@@ -77,6 +78,8 @@ export interface LintContext {
   dataWalk?: DataWalk
   /** The resolved tree of the parse, which the id records render (C2-W-150). */
   resolved?: ResolvedTree
+  /** The headings and references as the render resolves them, where a heading holds a snippet use. */
+  expanded?: ExpandedHeadings
   state: {
     footnoteKeys: Map<string, string>
     attachedLines: Set<number>

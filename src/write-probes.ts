@@ -9,7 +9,7 @@ import { writeInlines } from './write-inline.ts'
 import type { Writer } from './write-state.ts'
 import { openersBefore } from './write-bracket-chain.ts'
 import { escapeKinds, escapePartnerClosers } from './write-kinds.ts'
-import { parseChunk, exhausted, unrepeatable } from './write-readback.ts'
+import { CACHED_SOURCE, parseChunk, exhausted, unrepeatable } from './write-readback.ts'
 
 import { type Check, createCheck, standIn } from './write-check-state.ts'
 
@@ -173,7 +173,7 @@ export function trialProbeBatch(c: Check, w: Pick<Writer, 'escapes'>, expected: 
   let charged = 0
   for (let at = 0; at <= size; at++) {
     const source = `${writeInlines(probe, expected, flags)}\n`
-    if (source.length <= 8192 && c.w.parseCache.trees.has(source)) return null
+    if (source.length <= CACHED_SOURCE && c.w.parseCache.trees.has(source)) return null
     charged += source.length
     if (at === size) break
     const [node, offset] = candidates[at]!

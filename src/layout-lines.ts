@@ -1,9 +1,11 @@
 // Line geometry for the source-layout record (spec/0.2/source-layout.md): line bounds, the columns
 // of the block chapter, blank-line counts and UTF-8 byte offsets.
-import { BYTE_ORDER_MARK, CR, GREATER, SPACE } from './chars.ts'
-import { skipSpaces } from './lines.ts'
+import { BRACKET_OPEN, BYTE_ORDER_MARK, COLON, CR, GREATER, HYPHEN, SPACE, STAR } from './chars.ts'
+import {
+  bulletMarkerEnd, descriptionMarkEnd, footnoteMarkerEnd, orderedDelimiter, orderedMarkerEnd, skipSpaces, taskBoxEnd,
+} from './lines.ts'
 import { isAscii, isSecondHalf, unitBytes } from './positions.ts'
-import { advanceColumn, isSpaceOrTab } from './source.ts'
+import { advanceColumn } from './source.ts'
 
 /** The offset of the first character of the line that holds `pos`. */
 export function lineStartOf(src: string, pos: number): number {
@@ -26,25 +28,48 @@ interface Prefix {
   marks: number
 }
 
-/** C2-B-003: reads at most `quotes` quote marks from `start`, each with its one space. */
-export function readPrefix(src: string, start: number, end: number, quotes: number): Prefix {
+function columnAfter(src: string, from: number, to: number, column: number): number {
+  for (let pos = from; pos < to; pos++) {
+    // Columns count code points, so the second half of a pair adds none; an unpaired half is one.
+    if (!isSecondHalf(src, pos)) column = advanceColumn(column, src.charCodeAt(pos))
+  }
+  return column
+}
+
+function quoteMarkEnd(src: string, pos: number, end: number): number {
+  return pos + 1 < end && src.charCodeAt(pos + 1) === SPACE ? pos + 2 : pos + 1
+}
+
+/** The offset behind the marker of an item, a description or a footnote, and behind the task box of an item, or -1. */
+function markerContent(src: string, pos: number, end: number): number {
+  const code = src.charCodeAt(pos)
+  if (code === COLON) return descriptionMarkEnd(src, pos, end)
+  if (code === BRACKET_OPEN) return footnoteMarkerEnd(src, pos, end)
+  const delimiter = code === HYPHEN || code === STAR ? -1 : orderedDelimiter(src, pos, end)
+  const content = delimiter < 0 ? bulletMarkerEnd(src, pos, end) : orderedMarkerEnd(src, pos, delimiter, end)
+  if (content < 0) return -1
+  const box = taskBoxEnd(src, skipSpaces(src, content, end), end)
+  return box < 0 ? content : box
+}
+
+/**
+ * C2-B-003: reads at most `quotes` quote marks from `start`, each with its one space. With `markers`, the line is a
+ * marker line, where a quote mark can stand behind the markers of the containers around it.
+ */
+export function readPrefix(src: string, start: number, end: number, quotes: number, markers = false): Prefix {
   // C2-B-165: a byte-order mark takes no column.
   const from = start === 0 && src.charCodeAt(0) === BYTE_ORDER_MARK ? 1 : start
   const prefix: Prefix = { pos: from, column: 0, origin: 0, marks: 0 }
   while (prefix.marks < quotes) {
-    let pos = prefix.pos
-    let column = prefix.column
-    while (pos < end && isSpaceOrTab(src.charCodeAt(pos))) column = advanceColumn(column, src.charCodeAt(pos++))
-    if (pos >= end || src.charCodeAt(pos) !== GREATER) break
-    pos++
-    column++
-    if (pos < end && src.charCodeAt(pos) === SPACE) {
-      pos++
-      column++
-    }
-    prefix.pos = pos
-    prefix.column = column
-    prefix.origin = column
+    const pos = skipSpaces(src, prefix.pos, end)
+    if (pos >= end) break
+    const quote = src.charCodeAt(pos) === GREATER
+    const behind = quote ? quoteMarkEnd(src, pos, end) : markers ? markerContent(src, pos, end) : -1
+    if (behind < 0) break
+    prefix.column = columnAfter(src, prefix.pos, behind, prefix.column)
+    prefix.pos = behind
+    if (!quote) continue
+    prefix.origin = prefix.column
     prefix.marks++
   }
   return prefix
@@ -52,14 +77,8 @@ export function readPrefix(src: string, start: number, end: number, quotes: numb
 
 /** C2-B-003 to C2-B-005: the zero-based column of `offset` inside `quotes` open quotes. Tab stops count from the start of the line. */
 export function columnOf(src: string, offset: number, quotes: number): number {
-  const prefix = readPrefix(src, lineStartOf(src, offset), offset, quotes)
-  let column = prefix.column
-  for (let pos = prefix.pos; pos < offset; pos++) {
-    const code = src.charCodeAt(pos)
-    // Columns count code points, so the second half of a pair adds none; an unpaired half is one.
-    if (!isSecondHalf(src, pos)) column = advanceColumn(column, code)
-  }
-  return column - prefix.origin
+  const prefix = readPrefix(src, lineStartOf(src, offset), offset, quotes, true)
+  return columnAfter(src, prefix.pos, offset, prefix.column) - prefix.origin
 }
 
 /** True when the line `[start, end)` carries exactly `quotes` quote marks and nothing else but spaces and tabs. */

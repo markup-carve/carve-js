@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Block, DocumentNode, Inline, LineNode, TextNode } from '../src/ast.ts'
 import { formatWithDiagnostics, writeWithDiagnostics } from '../src/index.ts'
+import { usedExtensions } from './support/tree.ts'
 
 const text = (value: string, fields: Partial<TextNode> = {}): Inline => ({ type: 'text', value, ...fields })
 const caps = (...children: Inline[]): Inline => ({ type: 'small_caps', children })
@@ -13,8 +14,8 @@ const soft: Inline = { type: 'soft_break' }
 const own = { data: { 'x.y': 1 } }
 
 function write(children: Block[], fields: Partial<DocumentNode> = {}): [source: string, losses: string[]] {
-  const document: DocumentNode = { type: 'document', astVersion: '3.0', children, extensions: ['x.y', 'a.b', 'carve.annotation'].map((name) =>
-    ({ name, version: '1', required: false, slots: [] })), ...fields }
+  const document: DocumentNode = { type: 'document', astVersion: '3.0', children, extensions: usedExtensions(
+    ['x.y', 'a.b', 'carve.annotation'].map((name) => ({ name, version: '1', required: false, slots: [] })), children, fields), ...fields }
   const before = structuredClone(document)
   const { source, diagnostics } = writeWithDiagnostics(document)
   expect(document).toEqual(before)

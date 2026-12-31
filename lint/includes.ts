@@ -2,6 +2,7 @@
 // parsed, and each finding names its file, a range in that file and a tree path through the includes that reached it.
 import { cloneTree, forEachSlot, type DocumentNode, type IncludeNode, type Node } from '../src/ast.ts'
 import { parse, parseWithDiagnostics, resolveTree } from '../src/api.ts'
+import { pushReversed } from '../src/arrays.ts'
 import { type Diagnostic } from '../src/diagnostics.ts'
 import { type IncludeConfig, includeSettings, type IncludeResolver, type IncludeSettings } from '../src/include-settings.ts'
 import { fileLines, type LineRange, lineRange, regionRange } from '../src/include-source.ts'
@@ -134,33 +135,46 @@ function recordReference(node: Node, file: string, inclusion: string, scope: Ref
   if (used !== null) found.used.add(used)
 }
 
-function walkReferences(node: Node, path: string, file: string, inclusion: string, scope: ReferenceScope,
-  found: ReferenceFindings, inSnippet = false): void {
-  recordReference(node, file, inclusion, scope, found, inSnippet)
-  const belowSnippet = inSnippet || node.type === 'snippet_definition'
-  if (node.type === 'include' && node.children !== undefined) {
-    const innerFile = node.file ?? file
-    const inner = scopeOf(node.children, innerFile, scope)
+/**
+ * Calls `enter` for `root` and every node below it in document order. `enter` gives the context of the node's `children`;
+ * its other slots keep the context of the node. A chain of includes is deeper than the call stack (C2-A-171).
+ */
+function walkWithin<C>(root: Node, start: C, enter: (node: Node, path: string, context: C) => C): void {
+  const pending = [{ node: root, path: '', context: start }]
+  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+    const { node, path, context } = next
+    const inner = enter(node, path, context)
+    const below: typeof pending = []
     forEachSlot(node, (nodes, step, single) => {
-      nodes.forEach((child, index) => walkReferences(child, `${path}/${step}${single ? '' : `/${index}`}`,
-        step === 'children' ? innerFile : file, step === 'children' ? path : inclusion,
-        step === 'children' ? inner : scope, found, belowSnippet))
+      const around = step === 'children' ? inner : context
+      nodes.forEach((child, index) => {
+        below.push({ node: child, path: single ? `${path}/${step}` : `${path}/${step}/${index}`, context: around })
+      })
     })
-    return
+    pushReversed(pending, below)
   }
-  forEachSlot(node, (nodes, step, single) => {
-    nodes.forEach((child, index) => walkReferences(child, `${path}/${step}${single ? '' : `/${index}`}`,
-      file, inclusion, scope, found, belowSnippet))
+}
+
+interface ReferencePlace { file: string, inclusion: string, scope: ReferenceScope, inSnippet: boolean }
+
+function walkReferences(document: DocumentNode, scope: ReferenceScope, found: ReferenceFindings): void {
+  walkWithin<ReferencePlace>(document, { file: '', inclusion: '', scope, inSnippet: false }, (node, path, at) => {
+    recordReference(node, at.file, at.inclusion, at.scope, found, at.inSnippet)
+    if (node.type === 'snippet_definition') return { ...at, inSnippet: true }
+    if (node.type !== 'include' || node.children === undefined) return at
+    const file = node.file ?? at.file
+    return { ...at, file, inclusion: path, scope: scopeOf(node.children, file, at.scope) }
   })
 }
 
 /** The source file of each note definition in a resolved render view. */
-function noteFiles(node: Node, file: string, files: Map<Node, string>): void {
-  if (node.type === 'footnote') files.set(node, file)
-  forEachSlot(node, (nodes, step) => {
-    const childFile = node.type === 'include' && step === 'children' ? node.file ?? file : file
-    for (const child of nodes) noteFiles(child, childFile, files)
+function noteFiles(document: Node): Map<Node, string> {
+  const files = new Map<Node, string>()
+  walkWithin(document, '', (node, _path, file) => {
+    if (node.type === 'footnote') files.set(node, file)
+    return node.type === 'include' ? node.file ?? file : file
   })
+  return files
 }
 
 /** The resolved expansion decides which file's definition a reference actually uses (C2-N-054, C2-N-055). */
@@ -168,12 +182,11 @@ function referenceFindings(document: DocumentNode): ReferenceFindings {
   const found: ReferenceFindings = { observed: new Set(), unresolved: new Set(), used: new Set(), snippets: usedNames(document),
     losing: new Set() }
   const root = scopeOf(document.children, '', null)
-  walkReferences(document, '', '', '', root, found)
+  walkReferences(document, root, found)
   if (holdsSnippetUse(document)) {
     const view = cloneTree(document)
     const resolved = resolveTree(view)
-    const files = new Map<Node, string>()
-    noteFiles(resolved.document, '', files)
+    const files = noteFiles(resolved.document)
     for (const note of resolved.resolution.notes) {
       if (note.definition === null) continue
       const file = files.get(note.definition)
@@ -354,22 +367,16 @@ function lintCodeChild(visit: Visit, node: IncludeNode, text: string, path: stri
   })
 }
 
-function walk(visit: Visit, node: Node, path: string, file: string | undefined,
-  chain: NonNullable<Diagnostic['includedBy']>): void {
-  let childChain = chain
-  let childFile = file
-  if (node.type === 'include' && node.children !== undefined) {
-    childChain = node.pos === undefined ? chain : [...chain, { ...(file === undefined ? {} : { file }),
+interface FilePlace { file: string | undefined, chain: NonNullable<Diagnostic['includedBy']> }
+
+function lintFiles(visit: Visit, document: DocumentNode): void {
+  walkWithin<FilePlace>(document, { file: undefined, chain: [] }, (node, path, at) => {
+    if (node.type !== 'include' || node.children === undefined) return at
+    const chain = node.pos === undefined ? at.chain : [...at.chain, { ...(at.file === undefined ? {} : { file: at.file }),
       range: { startOffset: node.pos.startOffset, endOffset: node.pos.endOffset } }]
-    childFile = node.file
     if (node.options?.code !== undefined) visit.codePaths.push(`${path}/children/`)
-    lintInclude(visit, node, path, childChain)
-  }
-  forEachSlot(node, (nodes, step, single) => {
-    const nextFile = step === 'children' ? childFile : file
-    const nextChain = step === 'children' ? childChain : chain
-    if (single) walk(visit, nodes[0]!, `${path}/${step}`, nextFile, nextChain)
-    else nodes.forEach((child, index) => walk(visit, child, `${path}/${step}/${index}`, nextFile, nextChain))
+    lintInclude(visit, node, path, chain)
+    return { file: node.file, chain }
   })
 }
 
@@ -390,7 +397,7 @@ export function lintIncludes(source: string, value: unknown, root: LintResult, l
   for (const key of winningKeys(expanded.tree)) references.losing.delete(key)
   const visit: Visit = { texts, lintFile, lintPayload, references, seen: new Set(), out: [], codePaths: [],
     parts: [] }
-  walk(visit, expanded.tree, '', undefined, [])
+  lintFiles(visit, expanded.tree)
   // The file lint pass selects source lines and sections. Keep only expansion findings that it cannot produce.
   const expansion = expanded.diagnostics.filter((entry) => entry.code.startsWith('include-') ||
     visit.codePaths.some((path) => entry.path?.startsWith(path) === true))

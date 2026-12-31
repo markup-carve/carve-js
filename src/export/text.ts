@@ -9,7 +9,7 @@ import {
 import { braceBlock } from '../write-attributes.ts'
 import {
   allowedDestination, commentDeniedLink, commentLinkText, dispatch, drawDerived, eachNode, type Exporter, footnoteDefinitions,
-  expansionKey, insideLink,
+  descend, expansionKey, insideLink,
   isSkippedBreak, isUnresolved, loss, nested, noteLabel, profileAdmitsBlock, rawDropped, referenceLabel, slotsHoldInclude, smartText,
   stripBidi, unexpandedInclude, withoutStrong, xrefText,
 } from './common.ts'
@@ -108,11 +108,15 @@ function withoutFinalBreak(children: readonly Inline[]): readonly Inline[] {
 }
 
 function blocks(s: TextState, list: readonly Node[]): string {
-  return nested(s.x, () => {
+  // No callback, whose frames would overflow the call stack before the depth limit refuses the tree.
+  descend(s.x)
+  try {
     let out = ''
     for (const node of list) out += block(s, node)
     return out
-  })
+  } finally {
+    s.x.depth--
+  }
 }
 
 function inlines(s: TextState, list: readonly Inline[]): string {

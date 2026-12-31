@@ -1,13 +1,15 @@
 import { groupId } from '../group-id.ts'
 import { pushAll } from '../../arrays.ts'
-import { type Attrs, type Block, type BlockExtensionNode, cloneTree, type DirectiveNode, type DocumentNode, type HeadingNode,
+import { type Attrs, type Block, type BlockExtensionNode, type DirectiveNode, type DocumentNode,
   type Inline, type InlineExtensionNode, type ListItemNode, type ListNode, type Node } from '../../ast.ts'
 import { coreFallback } from '../core-fallback.ts'
 import { element, fragment, type OutputAttribute, type OutputNode, text } from '../output.ts'
 import { bundleOf, type ExtensionBundle } from '../standard/bundle.ts'
 import { type ExtensionRenderer, type ExtensionRenderHost } from '../types.ts'
 import { utf8Length } from '../../positions.ts'
-import { declare, derivedInlines, headingId, rewriteTree, visitTree } from './common.ts'
+import { cloneScoped } from '../../snippet-marks.ts'
+import { declare, derivedInlines, documentScope, fileOf, headingId, isTopLevel, type PlacedHeading, rewriteTree, topLevelHeadings,
+  visitTree } from './common.ts'
 
 /** Options of {@link tableOfContents}. */
 export interface TableOfContentsOptions {
@@ -35,9 +37,9 @@ interface Entry {
   text: Inline[]
 }
 
-function entry(heading: HeadingNode): Entry | null {
-  const id = headingId(heading)
-  return id === undefined ? null : { level: heading.level, id, text: derivedInlines(heading.children) }
+function entry(placed: PlacedHeading): Entry | null {
+  const id = headingId(placed.heading)
+  return id === undefined ? null : { level: placed.heading.level, id, text: derivedInlines(placed) }
 }
 
 function emptyList(ordered: boolean): ListNode {
@@ -96,16 +98,16 @@ export function tableOfContents(options: TableOfContentsOptions = {}): Extension
     slots: { list: { kind: 'block' } }, children: 'none',
     documentTransform: { transform(view: DocumentNode): DocumentNode {
       const entries: Entry[] = []
-      for (const node of view.children) {
-        if (node.type !== 'heading' || node.level < minLevel || node.level > maxLevel) continue
-        const found = entry(node)
+      for (const placed of topLevelHeadings(view)) {
+        if (placed.heading.level < minLevel || placed.heading.level > maxLevel) continue
+        const found = entry(placed)
         if (found !== null) entries.push(found)
       }
       const list = entryList(entries, ordered)
       if (list === null) return view
       declare(view, TOC, ['list'])
       const toc: BlockExtensionNode = { type: 'block_extension', name: TOC, version: '1', children: [],
-        attrs: { classes: [options.cssClass ?? 'toc'] }, slots: { list: [list] }, fallback: coreFallback([cloneTree(list)], true) }
+        attrs: { classes: [options.cssClass ?? 'toc'] }, slots: { list: [list] }, fallback: coreFallback(cloneScoped([list]), true) }
       if (Object.keys(props).length > 0) toc.props = { ...props }
       if (options.position === 'bottom') view.children.push(toc)
       else view.children.unshift(toc)
@@ -178,7 +180,7 @@ function placement(directive: DirectiveNode, plan: PlacementPlan, budget: { left
   const body: Block[] = directive.children
   const fallback: Block[] = []
   if (directive.title !== undefined) {
-    fallback.push({ type: 'paragraph', children: [{ type: 'strong', children: coreFallback(cloneTree(directive.title), true) }] })
+    fallback.push({ type: 'paragraph', children: [{ type: 'strong', children: coreFallback(cloneScoped(directive.title), true) }] })
   }
   pushAll(fallback, coreFallback(fallbackBody, true))
   // Both the registered renderer and the renderer-free fallback read the same bounded list slot.
@@ -239,12 +241,13 @@ export function tocPlacement(): ExtensionBundle {
     slots: { title: { kind: 'inline', optional: true }, body: { kind: 'block' }, list: { kind: 'block' } },
     documentTransform: { transform(view: DocumentNode): DocumentNode {
       const entries: Entry[] = []
+      const outside = documentScope(view)
       let directives = 0
       visitTree(view, (node, ancestors) => {
         if (node.type === 'directive' && node.kind === 'toc') directives++
         // carve#6531: the placed table lists the top-level headings, as tableOfContents does.
-        if (node.type !== 'heading' || ancestors.length > 1) return
-        const found = entry(node)
+        if (node.type !== 'heading' || !isTopLevel(ancestors)) return
+        const found = entry({ heading: node, include: fileOf(node, ancestors) ?? outside })
         if (found !== null) entries.push(found)
       }, false)
       if (directives === 0) return view
@@ -257,13 +260,13 @@ export function tocPlacement(): ExtensionBundle {
       const budget = { left: Math.max(PLACEMENT_BUDGET_BYTES, PLACEMENT_BUDGET_FACTOR * sourceBytes) }
       const openLevels: number[] = []
       const rewritePlacement = (node: Node, ancestors: readonly Node[]): Node[] | undefined => {
-        if (node.type === 'heading' && ancestors.length === 1) {
+        if (node.type === 'heading' && isTopLevel(ancestors)) {
           while (openLevels.length > 0 && openLevels[openLevels.length - 1]! >= node.level) openLevels.pop()
           openLevels.push(node.level)
         }
         if (node.type !== 'directive' || node.kind !== 'toc') return undefined
         // The authored body renders before this nav. Transform nested placements first, then charge this one.
-        const fallbackBody = cloneTree(node.children)
+        const fallbackBody = cloneScoped(node.children)
         rewriteTree(node, rewritePlacement, false, false, [...ancestors])
         const { minLevel, maxLevel } = windowOf(node.attrs)
         const key = minLevel * 10 + maxLevel

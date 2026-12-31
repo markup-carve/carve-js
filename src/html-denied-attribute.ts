@@ -2,7 +2,7 @@ import { rendererOrigin } from './resolve-extension.ts'
 import { forEachSlot, type Node } from './ast.ts'
 import { emptyMemo, readAttributeBlock } from './attributes.ts'
 import type { ByteRange } from './byte-range.ts'
-import { markTopLevelRange } from './diagnostics.ts'
+import { markTopLevelRange, standIn } from './diagnostics.ts'
 import type { Render } from './html-attributes.ts'
 import { definitionDestinationEnd, isLinkDefinition, skipSpaceRun } from './lines.ts'
 import { unitBytes, utf8Length } from './positions.ts'
@@ -15,9 +15,12 @@ class SourceRanges {
   /** The range of each dropped attribute by its node, which every copy of a snippet node asks for again. */
   readonly dropped = new Map<Node, Map<string, ByteRange | undefined>>()
   readonly source: string
+  /** The included file `source` is the text of, or undefined for the top-level source. */
+  readonly file: string | undefined
 
-  constructor(source: string) {
+  constructor(source: string, file: string | undefined) {
     this.source = source
+    this.file = file
     this.offsets = new Uint32Array(utf8Length(source) + 1)
     let byte = 0
     for (let at = 0; at < source.length; at++) {
@@ -29,17 +32,35 @@ class SourceRanges {
 
   text(node: Node): string {
     const pos = node.pos
-    if (pos === undefined || pos.file !== undefined) return ''
+    if (pos === undefined || pos.file !== this.file) return ''
     return this.source.slice(this.offsets[pos.startOffset], this.offsets[pos.endOffset])
   }
 }
 
-const ranges = new WeakMap<Render, SourceRanges>()
+const ranges = new WeakMap<Render, Map<string | undefined, SourceRanges>>()
 
-function index(r: Render, source: string): SourceRanges {
-  let found = ranges.get(r)
-  if (found?.source !== source) ranges.set(r, found = new SourceRanges(source))
+function index(r: Render, source: string, file?: string): SourceRanges {
+  let files = ranges.get(r)
+  if (files === undefined) ranges.set(r, files = new Map<string | undefined, SourceRanges>())
+  let found = files.get(file)
+  if (found?.source !== source) files.set(file, found = new SourceRanges(source, file))
   return found
+}
+
+/** C2-N-063: the text that the position of `node` counts in: its included file, or the top-level source. */
+export function positionedSource(r: Render, node: Node): string | undefined {
+  const file = node.pos?.file
+  if (file !== undefined) return r.files?.get(file)
+  return typeof r.source === 'string' ? r.source : undefined
+}
+
+/**
+ * The source of `holder`, which holds the destination of `node`. None where the two stand in different files: a range is
+ * counted in the file of the node that the path names (C2-N-063).
+ */
+function holderSource(r: Render, node: Node, holder: Node): SourceRanges | undefined {
+  const source = positionedSource(r, holder)
+  return source === undefined || holder.pos?.file !== standIn(node).pos?.file ? undefined : index(r, source, holder.pos?.file)
 }
 
 function span(node: Node, text: string, from: number, to: number): ByteRange {
@@ -47,11 +68,11 @@ function span(node: Node, text: string, from: number, to: number): ByteRange {
   return { startOffset, endOffset: startOffset + utf8Length(text.slice(from, to)) }
 }
 
-function report(r: Render, range: ByteRange): void {
+function report(r: Render, range: ByteRange, file?: string): void {
   const entry = r.losses.entries.at(-1)
   if (entry === undefined) return
   entry.range = { ...range }
-  markTopLevelRange(entry)
+  if (file === undefined) markTopLevelRange(entry)
 }
 
 function destinationSpan(node: Node, text: string): ByteRange | undefined {
@@ -68,12 +89,13 @@ function destinationSpan(node: Node, text: string): ByteRange | undefined {
   return undefined
 }
 
-export function definitionRange(r: Render, node: Node): void {
-  if (typeof r.source !== 'string') return
-  const source = index(r, r.source)
-  if (!source.definitions.has(node)) source.definitions.set(node, destinationSpan(node, source.text(node)))
-  const range = source.definitions.get(node)
-  if (range !== undefined) report(r, range)
+/** Locates the last entry, about the reference `node`, at the destination of its `definition`. */
+export function definitionRange(r: Render, node: Node, definition: Node): void {
+  const source = holderSource(r, node, definition)
+  if (source === undefined) return
+  if (!source.definitions.has(definition)) source.definitions.set(definition, destinationSpan(definition, source.text(definition)))
+  const range = source.definitions.get(definition)
+  if (range !== undefined) report(r, range, source.file)
 }
 
 function rawOffset(text: string, at: number, length: number): number {
@@ -188,14 +210,15 @@ export function droppedAttributeRange(r: Render, node: Node, name: string, value
 
 /** C2-H-159: map the decoded token through the winning attribute's source spelling. */
 export function deniedAttributeRange(r: Render, node: Node, name: string, value: string, from: number, to: number): void {
-  if (typeof r.source !== 'string') return
   const owner = attributeOwner(r, node, name)
-  const text = index(r, r.source).text(owner)
+  const source = holderSource(r, node, owner)
+  if (source === undefined) return
+  const text = source.text(owner)
   let at = -1
   for (const { equals } of new WrittenBlocks(text, name, value).keys) {
     if (equals === undefined) continue
     const quote = text[equals + 1]
     at = equals + (quote === '"' || quote === "'" ? 2 : 1)
   }
-  if (at >= 0) report(r, span(owner, text, rawOffset(text, at, from), rawOffset(text, at, to)))
+  if (at >= 0) report(r, span(owner, text, rawOffset(text, at, from), rawOffset(text, at, to)), source.file)
 }

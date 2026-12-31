@@ -163,6 +163,12 @@ function isEmptyParagraph(node: Node): boolean {
     node.children.every((child) => child.type === 'soft_break' || (child.type === 'text' && child.value === ''))
 }
 
+/** Whether `node` takes no block of the parse, which has `read` in its place: soft breaks alone, or CRs that meet another block. */
+function takesNoBlock(node: Node, read: Node | undefined): boolean {
+  if (isBlankCrParagraph(node)) return read?.type !== 'paragraph'
+  return isEmptyParagraph(node) && childNodes(node).some(({ type }) => type === 'soft_break')
+}
+
 const BLANK_LINE = /^[ \t]*\r?$/u
 
 type WriteContent = (node: Node & { children: Node[] }) => string
@@ -212,7 +218,8 @@ export function withoutBlankParagraphs(c: Check, es: readonly Node[], as: readon
   const whole: AlignedBlocks = { es, as, split: new Map() }
   if (kept.length === es.length) return whole
   const aligned = withoutSplitParts(kept, as, write)
-  if (es.length <= as.length && aligned.split.size === 0) return whole
+  // A colon run that ends a line block early leaves as many blocks as the tree has, though blank lines take none of them.
+  if (es.length <= as.length && aligned.split.size === 0 && !es.some((node, at) => takesNoBlock(node, as[at]))) return whole
   for (const node of es) {
     if (isBlankCrParagraph(node)) loseBlankCrLines(c, node)
     else if (isEmptyParagraph(node)) loseEmptyParagraph(c, node)

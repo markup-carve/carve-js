@@ -5,7 +5,8 @@ import type { ContentOutput, ElementOutput, OutputAttribute, OutputNode } from '
 import type { ExtensionRenderer } from './extensions/types.ts'
 import { followsHostDepth } from './extensions/block-indent.ts'
 import {
-  deniesUrl, escapeAttribute, escapeText, type ContentRequest, type ContentWriter, type ExtensionContent,
+  deniesUrl, escapeAttribute, escapeText, type ContentRequest, type ContentWriter, type ExtensionBlocks,
+  type ExtensionContent,
   type ExtensionWriter, keyValue, loss,
   prefixAttribute, type Render, urlListValue,
 } from './html-attributes.ts'
@@ -210,7 +211,7 @@ function writeAttributes(r: Render, element: string, pairs: readonly (readonly [
 }
 
 /** The core HTML of blocks at `depth`, every line as the core writes it there (a raw HTML line keeps its column). */
-function* blocksHtml(r: Render, { blocks: nodes, depth, relative }: BlockRequest): ContentWriter<string> {
+function* blocksHtml(r: Render, { blocks: nodes, depth, relative }: ExtensionBlocks): ContentWriter<string> {
   const directive = r.directiveBody
   const indent = directive?.indent ?? ''
   if (directive && !relative) directive.indent = ''
@@ -249,13 +250,17 @@ function* nextBlock(
 ): Generator<ExtensionContent, IteratorResult<BlockRequest, ContentResult>, string> {
   let result = failure === undefined ? writer.next(input) : writer.throw(failure)
   while (!result.done) {
-    if ('blocks' in result.value) return { done: false, value: result.value }
+    if (!('content' in result.value)) return { done: false, value: result.value }
     let html: string
     try { html = yield result.value }
     catch (error) { result = writer.throw(error); continue }
     result = writer.next(html)
   }
   return result
+}
+
+function requestedWriter(r: Render, request: BlockRequest): ContentWriter<ContentResult> {
+  return 'writer' in request ? request.writer : blocksHtml(r, request)
 }
 
 /** A host can put more registered renderers in a block. Keep their suspended writers off the JS stack. */
@@ -277,7 +282,7 @@ export function* resumeContent(r: Render, root: ContentWriter<ContentResult>): E
     failure = undefined
     if (!result.done) {
       stack.push(writer)
-      writer = blocksHtml(r, result.value)
+      writer = requestedWriter(r, result.value)
       input = ''
       continue
     }

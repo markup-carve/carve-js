@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { Block, DocumentNode, Inline } from '../src/ast.ts'
 import { format, parse, writeWithDiagnostics } from '../src/index.ts'
 import { expectBuiltInputScansLinearly, perfIt } from './helpers/scaling.ts'
+import { usedExtensions } from './support/tree.ts'
 
 const text = (value: string): Inline => ({ type: 'text', value })
 const strong = (...children: Inline[]): Inline => ({ type: 'strong', children })
@@ -16,7 +17,7 @@ const soft: Inline = { type: 'soft_break' }
 function written(...paragraphs: Inline[][]): [source: string, ...losses: string[]] {
   const children = paragraphs.map((inlines): Block => ({ type: 'paragraph', children: inlines }))
   const tree: DocumentNode = { type: 'document', astVersion: '3.0', children,
-    extensions: [{ name: 'ex.own', version: '1', required: false, slots: [] }] }
+    extensions: usedExtensions([{ name: 'ex.own', version: '1', required: false, slots: [] }], children) }
   const { source, diagnostics } = writeWithDiagnostics(tree)
   return [source, ...diagnostics.map(({ code, path }) => `${code.replace('-unspellable', '')} ${path}`)]
 }

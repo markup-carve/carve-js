@@ -10,7 +10,7 @@ function value(attrs: Attrs | undefined, key: string): string | undefined {
 
 function count(attrs: Attrs | undefined, key: string): number {
   const written = value(attrs, key)
-  return written !== undefined && /^[0-9]+$/u.test(written) ? Math.min(Number(written), 10_000) : 0
+  return written !== undefined && /^[0-9]+$/u.test(written) ? Number(written) : 0
 }
 
 function alignment(written: string | undefined): 'left' | 'right' | 'center' | undefined {

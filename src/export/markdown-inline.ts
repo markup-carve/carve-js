@@ -546,15 +546,6 @@ export function singleLine<T>(m: MarkdownState, run: () => T): T {
   }
 }
 
-export function quoted<T>(m: MarkdownState, run: () => T): T {
-  m.quoteDepth++
-  try {
-    return run()
-  } finally {
-    m.quoteDepth--
-  }
-}
-
 function* element(tag: string, node: Node & { children: Inline[] }, base: readonly string[] = []): InlineWriter {
   return `<${tag}${htmlAttributes(node.attrs, base)}>${yield node.children}</${tag}>`
 }

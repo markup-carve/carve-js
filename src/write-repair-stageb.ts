@@ -15,12 +15,14 @@ import { commentOpeners } from './write-comment-openers.ts'
 import { earlierOpeners, laterClosers } from './write-closer-chain.ts'
 import { stageBInitialBlank } from './write-first-blank.ts'
 import { changes, createCheck } from './write-check-state.ts'
-import { earlyTextNoteClosers, parseChunk, repairBracketContent, repairNestedClosers, type Check } from './write-check.ts'
+import {
+  CACHED_SOURCE, chargeReadback, earlyTextNoteClosers, parseChunk, repairBracketContent, repairNestedClosers, type Check,
+} from './write-check.ts'
 import { checkLeafLines, lostWrapperOnly, writeFirst } from './write-group-shape.ts'
 import { constructKinds, dropTextBraceRepairs, escapeKinds, escapeReportedKinds, type ReportedKinds } from './write-kinds.ts'
 import { addEscapes, setForm } from './write-layout-sidecar.ts'
 import { hasLineEndCrs } from './write-line-end-cr.ts'
-import { groupEqual } from './write-plan-readback.ts'
+import { groupEqual, roundSources } from './write-plan-readback.ts'
 import {
   compareGroup, finishWriterLint, onlyFieldDifferences, reportUnread, restoreGroup, saveGroup, tryFirstBlank, type SavedGroup,
 } from './write-repair-group.ts'
@@ -251,6 +253,13 @@ function fallbackOpeners(w: Pick<Writer, 'switches'>, choices: StageBChoices, ve
   return [...choices.reported, ...verified.constructs].filter(([node, at]) => !moved.get(node)?.has(at))
 }
 
+/** The parse of `source`. Where only the reported openers were asked for, that is the bulk candidate and its parse again. */
+function parseUnlessBulk(w: Writer, source: string, bulk: DocumentNode | null): DocumentNode {
+  if (bulk === null || source.length <= CACHED_SOURCE || roundSources.get(bulk) !== source) return parseChunk(w, source)
+  chargeReadback(w, source)
+  return bulk
+}
+
 /** Keep only reported openers when the complete candidate did not read back. */
 function stageBFallback(w: Writer, document: DocumentNode, bare: Check, verified: Check, original: SavedGroup, group: readonly Node[],
   first: boolean, end: number, lossStart: number, choices: StageBChoices, start: number): void {
@@ -259,6 +268,7 @@ function stageBFallback(w: Writer, document: DocumentNode, bare: Check, verified
     reportStageBLosses(w, group, verified, verified, lossStart)
     return
   }
+  const bulk = w.parsed
   if (settleNoteForm(w, leafBlocks(group), (clear, escapes) => {
     const saved = saveGroup(w, 0)
     clear()
@@ -278,7 +288,7 @@ function stageBFallback(w: Writer, document: DocumentNode, bare: Check, verified
   repairFallbackPartners(w, group, reported)
   resetLines(w)
   writeBlocks(w, group, '', 0, false)
-  w.parsed = parseChunk(w, `${first && !w.blankFirst ? '' : '\n'}${w.lines.join('\n')}\n`)
+  w.parsed = parseUnlessBulk(w, `${first && !w.blankFirst ? '' : '\n'}${w.lines.join('\n')}\n`, bulk)
   const fallback = compareGroup(w, document, group, first && !w.blankFirst, true, w.parsed)
   if (fallback.readsBack) {
     finishWriterLint(w, group, first && !w.blankFirst, end)

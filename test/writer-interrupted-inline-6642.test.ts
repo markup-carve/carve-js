@@ -76,9 +76,10 @@ it('does not blame a following code paragraph for a split text value', () => {
   ])
 })
 
-it('still escapes the following footnote block after an explicit break', () => {
+// C2-W-166: the second paragraph reads back bare, so it takes no backslash for the line of the first one.
+it('keeps the following footnote block bare after an explicit break', () => {
   const tree = parse('[^f]: t\n- a\n\n  {.x}\n  \ntail\n')
-  expect(write(tree)).toBe('[^f]: t\n  \\- a\n\n  \\{.x}\n\ntail\n')
+  expect(write(tree)).toBe('[^f]: t\n  \\- a\n\n  {.x}\n\ntail\n')
 })
 
 it.each([

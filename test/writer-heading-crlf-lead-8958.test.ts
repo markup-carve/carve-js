@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Block, DocumentNode, Inline } from '../src/ast.ts'
 import { parse, writeWithDiagnostics } from '../src/index.ts'
+import { usedExtensions } from './support/tree.ts'
 
 const text = (value: string): Inline => ({ type: 'text', value })
 const caps = (...children: Inline[]): Inline => ({ type: 'small_caps', children })
@@ -14,7 +15,7 @@ const a: Block = { type: 'paragraph', children: [text('a')] }
 /** The source, and the code and path of each loss without `children`. */
 function write(...children: Block[]): [string, string[]] {
   const document: DocumentNode = { type: 'document', astVersion: '3.0', children,
-    extensions: [{ name: 'x.y', version: '1', required: false, slots: [] }] }
+    extensions: usedExtensions([{ name: 'x.y', version: '1', required: false, slots: [] }], children) }
   const { source, diagnostics } = writeWithDiagnostics(document)
   return [source, diagnostics.map(({ code, path }) => `${code.split('-')[0]} ${path!.replaceAll('/children', '')}`)]
 }
