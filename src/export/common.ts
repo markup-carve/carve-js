@@ -445,7 +445,7 @@ export function drawDerived(x: Exporter, node: Node, text: string): boolean {
 
 /** One key for a term and its expansion. */
 export function expansionKey(term: string, expansion: string): string {
-  return `${term}\u0000${expansion}`
+  return `${term.length}:${term}${expansion}`
 }
 
 /** The destination of a link or an image, empty where the URL policy denies its scheme (reported on `node`). */

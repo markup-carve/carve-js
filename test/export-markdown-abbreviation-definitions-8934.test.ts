@@ -68,3 +68,13 @@ describe('Markdown export of abbreviation definitions (carve#8934)', () => {
     expect(toMarkdown(parse('- A\n\n*[A]: one\n\n- b\n')).output).toBe('- <abbr title="one">A</abbr>\n\n* b\n')
   })
 })
+
+it('C2-T-084: a definition whose key and text join to the same string as a used one is still reported', () => {
+  const tree = parse('A\n\n*[A]: one\n')
+  const [paragraph, used] = tree.children
+  if (paragraph === undefined || used?.type !== 'abbreviation_def') throw new Error()
+  const first = { ...used, key: 'A', expansion: 'B\u0000C' }
+  const second = { ...used, key: 'A\u0000B', expansion: 'C' }
+  const { diagnostics } = toMarkdown({ ...tree, children: [paragraph, first, second] })
+  expect(diagnostics.map(({ code, path }) => [code, path])).toEqual([['markdown-abbreviation-dropped', '/children/2']])
+})
