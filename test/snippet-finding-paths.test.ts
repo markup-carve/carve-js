@@ -48,8 +48,8 @@ describe('render findings around snippet copies', () => {
     const includes = ({ path }: { path: string }) => Object.hasOwn(files, path) ? { text: files[path]!, id: path } : { error: 'not-found' as const }
     const { diagnostics } = renderWithDiagnostics('hello javascript:a\n\n{{ c.crv }}\n\n{{ $v }} javascript:a\n', { includes })
     expect(diagnostics.map((entry) => [entry.path, entry.file, entry.range])).toEqual([
-      ['/children/1/children/1/children/0/href', 'c.crv', { startOffset: 25, endOffset: 42 }],
-      ['/children/1/children/0/children/0/href', 'c.crv', { startOffset: 6, endOffset: 23 }],
+      ['/children/1/children/1/children/0/href', 'c.crv', { startOffset: 29, endOffset: 41 }],
+      ['/children/1/children/0/children/0/href', 'c.crv', { startOffset: 10, endOffset: 22 }],
     ])
   })
 
