@@ -88,7 +88,7 @@ export { type ExportTarget } from '../target-names.ts'
 export const EXPORT_LOSS_CODES: readonly DiagnosticCode[] = [
   'markdown-container-flattened', 'markdown-caption-flattened', 'markdown-attributes-dropped', 'fence-title-dropped', 'raw-html-escaped',
   'table-header-row-demoted', 'table-header-cell-demoted', 'list-style-dropped', 'table-span-flattened', 'ruby-flattened',
-  'editorial-comment-flattened',
+  'editorial-comment-flattened', 'markdown-abbreviation-dropped',
 ]
 
 /** The bound of a recursive walk, above the parser's own nesting limit, for supplied trees. */

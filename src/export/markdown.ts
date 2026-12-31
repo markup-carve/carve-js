@@ -382,7 +382,7 @@ const BLOCKS: NodeHandlers<string, MarkdownState> = {
   abbreviation_def: (node, m) => {
     // The uses can follow the definition, so `dropUsedDefinitions` takes this back once they are written.
     if (profileAdmitsBlock(m.x, node.type)) {
-      loss(m.x, node, 'structure-unspellable', 'Dropped an abbreviation definition with no use in Markdown')
+      loss(m.x, node, 'markdown-abbreviation-dropped', 'Dropped an abbreviation definition that nothing uses in Markdown')
     }
     return ''
   },

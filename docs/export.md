@@ -49,7 +49,7 @@ tree has positions, its byte `range`. The codes:
 | `fence-title-dropped` | markdown | the title of a code block without a language |
 | `raw-html-escaped` | markdown | raw HTML, written escaped so it cannot become live markup |
 | `table-header-row-demoted`, `table-header-cell-demoted` | markdown | a header row or cell after the first row |
-| `structure-unspellable` | markdown | an abbreviation definition that no abbreviation uses, left out |
+| `markdown-abbreviation-dropped` | markdown | an abbreviation definition that no abbreviation uses, left out |
 | `list-style-dropped` | markdown | an ordered list style other than decimal |
 | `table-span-flattened` | all | a cell spanning rows or columns |
 | `raw-format-dropped` | all | raw content in a format the target does not write (ANSI shows it dimmed instead) |
@@ -67,7 +67,7 @@ The Markdown target is CommonMark with the GFM tables, task lists, strikethrough
 - Underline, superscript, subscript, highlight, insertions, small caps, ruby and abbreviations are inline
   HTML: `<u>`, `<sup>`, `<sub>`, `<mark>`, `<ins>`, `<span class="smallcaps">`, `<ruby>`, `<abbr>`.
 - An abbreviation definition is left out. Each use carries the expansion in its `<abbr>`, so a used definition is no
-  loss; one that is never used is reported as `structure-unspellable`. Markdown read back into Carve therefore has no
+  loss; one that is never used is reported as `markdown-abbreviation-dropped`. Markdown read back into Carve therefore has no
   definition, and a use of the term added to the Markdown file later gets no expansion.
 - Deletions are written `~~d~~`, as strikethrough is. Either becomes `<del>` where the tildes would not read back, such
   as beside another deletion.

@@ -862,8 +862,8 @@ const INLINES: NodeHandlers<string | InlineWriter, MarkdownState> = {
     const term = escapeHtml(node.key)
     const expansion = node.expansion ?? m.x.resolution.expansionOf.get(node)
     if (m.abbrDepth > 0 || expansion === undefined) return term
-    m.usedExpansions.add(expansionKey(node.key, expansion))
     if (!drawDerived(m.x, node, expansion)) return term
+    m.usedExpansions.add(expansionKey(node.key, expansion))
     return `<abbr title="${escapeAttribute(expansion)}">${term}</abbr>`
   },
   ruby: function* (node) {

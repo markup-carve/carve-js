@@ -30,7 +30,8 @@ describe('exports read the resolved render view (carve#6917)', () => {
     for (const run of exports) {
       const result = withSnippetLimits({ derivedTextBytes: 39 }, () => run(tree))
       expect(result.output.split('\n')[0]).toBe('X A')
-      expect(result.diagnostics.map((item) => item.code)).toEqual(['derived-text-budget'])
+      expect(result.diagnostics.map((item) => item.code)).toEqual(
+        run === toMarkdown ? ['derived-text-budget', 'markdown-abbreviation-dropped'] : ['derived-text-budget'])
     }
   })
 
@@ -39,7 +40,8 @@ describe('exports read the resolved render view (carve#6917)', () => {
     for (const run of exports) {
       const result = withSnippetLimits({ derivedTextBytes: 2 }, () => run(tree))
       expect(result.output).toContain('{{ $x }} A')
-      expect(result.diagnostics.map((item) => item.code)).toEqual(['derived-text-budget'])
+      expect(result.diagnostics.map((item) => item.code)).toEqual(
+        run === toMarkdown ? ['derived-text-budget', 'markdown-abbreviation-dropped'] : ['derived-text-budget'])
     }
   })
 })
