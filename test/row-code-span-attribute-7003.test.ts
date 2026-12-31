@@ -20,6 +20,23 @@ it.each([
   expect(below).toContain('<p>| ')
 })
 
+// carve-rs 0.2.4 gives the same HTML for these lines.
+it.each([
+  ['a value in single quotes', "| `a|b|{title='c`|d'}", "<p>| <code>a|b|{title='c</code>|d’}</p>"],
+  ['a header cell', '|= `a|b|{title="c`|d"}', '<p>|= <code>a|b|{title="c</code>|d”}</p>'],
+  ['an attribute block in front of the span', '|{k="v"} `a|b|{title="c`|d"}', '<p>|{k="v"} <code>a|b|{title="c</code>|d”}</p>'],
+  ['another part in front of the title', '| `a|b|{t=x title="c`|d"}', '<p>| <code>a|b|{t=x title="c</code>|d”}</p>'],
+  ['a second backtick in the value', '| `a|b|{title="c`|`d"}', '<p>| <code>a|b|{title="c</code>|`d”}</p>'],
+  ['two runs of other lengths', '| ``a|b`|{title="c``|`d"}', '<p>| <code>a|b`|{title="c</code>|`d”}</p>'],
+])('C2-B-166, C2-B-169: reads the line from left to right with %s', (_name, line, html) => {
+  expect(render(`${line}\n`)).toBe(html)
+})
+
+it('C2-B-169: a pipe behind the quoted value closes the row, and the code span takes the pipes before it', () => {
+  expect(render('| `a|{title="c`|d"}|\n').replaceAll(/\n\s*/g, ''))
+    .toBe('<table><tbody><tr><td><code>a|{title="c</code></td><td>d”}</td></tr></tbody></table>')
+})
+
 it.each([
   ['no backtick in the value', '| `a|b|{title="c|d"}', '<tr title="c|d"><td>`a</td><td>b</td></tr>'],
   ['a run of another length in the value', '| `a|b|{title="c``|d"}', '<tr title="c``|d"><td>`a</td><td>b</td></tr>'],
