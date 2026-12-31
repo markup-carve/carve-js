@@ -409,7 +409,7 @@ export interface RenderedDocument {
 export function renderDocument(
   document: DocumentNode, settings: Settings, resolution: Resolution, losses: Findings, bidi: boolean, source?: string | number,
   taskLabels?: ReadonlyMap<ListItemNode, string>, fragments?: string[], rootOwners?: readonly number[],
-  derived: DerivedBudget = startDerivedBudget(document),
+  derived: DerivedBudget = startDerivedBudget(document), files?: ReadonlyMap<string, string>,
 ): RenderedDocument {
   const rule = PROFILES.get(settings.profile)
   const linksAllowed = rule === undefined ||
@@ -418,7 +418,7 @@ export function renderDocument(
     settings, resolution, taskLabels, out: '', count: 0, losses, linkRel: rule?.linkRel ?? '', linksAllowed, linkDepth: 0,
     linkNotes: [], abbrDepth: 0, verse: false,
     backlinkHost: null, backlinks: '', bidi, longDescriptions: [], extensionIds: 0,
-    document, source, snippets: SNIPPET_BUDGETS.has(document), derived, xrefTextCache: new Map(),
+    document, source, files, byteCursors: new Map(), snippets: SNIPPET_BUDGETS.has(document), derived, xrefTextCache: new Map(),
     silenced: new Set(),
     usedIds: Object.keys(settings.renderers).length === 0 
       ? { ids: new Set(), prefixes: new Set(), generated: new Set(), log: [] } : authoredIds(document),

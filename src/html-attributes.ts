@@ -3,7 +3,7 @@ import type { RenderedExtensions } from './rendered-extensions.ts'
 import { generatedValue } from './html-diff-values.ts'
 import { rendererOrigin } from './resolve-extension.ts'
 import { destinationRange, destinationSearchStart } from './destination-range.ts'
-import { definitionRange, deniedAttributeRange, droppedAttributeRange } from './html-denied-attribute.ts'
+import { definitionRange, deniedAttributeRange, droppedAttributeRange, positionedSource } from './html-denied-attribute.ts'
 import { SNIPPET_CARRIERS } from './snippet-marks.ts'
 import {
   type Block, type BlockExtensionNode, type DocumentNode, type FootnoteNode, type Inline,
@@ -84,8 +84,10 @@ export interface Render {
   /** C2-H-201: the tree, its budget for derived text (-1 until a node draws), what remains, and whether one did not fit. */
   document: DocumentNode
   source: string | number | undefined
-  /** Maps the byte offsets of the loss ranges in `source`. */
-  byteCursor?: ByteCursor
+  /** The text of each included file by its id. */
+  files: ReadonlyMap<string, string> | undefined
+  /** Maps the byte offsets of the loss ranges in `source`, and in each included file by its id. */
+  byteCursors: Map<string | undefined, ByteCursor>
   /** C2-H-215: whether the snippet pass expanded the document, so an element may carry snippet carriers. */
   snippets: boolean
   /** C2-H-201: the derived-text budget of the render, shared with the profile pass. */
@@ -272,26 +274,38 @@ export function escapeAttribute(text: string): string {
   return from === 0 ? text : out + text.slice(from)
 }
 
+function cursorIn(r: Render, source: string, file: string | undefined): ByteCursor {
+  let cursor = r.byteCursors.get(file)
+  if (cursor === undefined) r.byteCursors.set(file, cursor = new ByteCursor(source))
+  return cursor
+}
+
+/** Gives `entry` a range that was found in the text of `file`, or in the top-level source. */
+function setRange(entry: Diagnostic, range: Range, file: string | undefined): void {
+  entry.range = range
+  if (file === undefined) markTopLevelRange(entry)
+}
+
 /** C2-W-138 uses the original bytes of the part named by the finding. */
 function sourceRange(r: Render, entry: Diagnostic, node: Node, needle: string, length: number): void {
-  if (typeof r.source !== 'string' || node.pos === undefined) return
-  const { startOffset: from, endOffset: to } = node.pos
-  if (r.byteCursor?.src !== r.source) r.byteCursor = new ByteCursor(r.source)
+  const source = positionedSource(r, node)
+  if (source === undefined || node.pos === undefined) return
+  const { startOffset: from, endOffset: to, file } = node.pos
+  // In an included file only a denied destination is located below its node.
+  if (file !== undefined && entry.code !== 'destination-denied') return
+  const cursor = cursorIn(r, source, file)
   if (entry.code === 'destination-denied' && (node.type === 'link' || node.type === 'image') && node.refForm === undefined) {
     const base = destinationSearchStart(node, from, to)
-    const raw = r.source.slice(r.byteCursor.stringOffset(base), r.byteCursor.stringOffset(to))
+    const raw = source.slice(cursor.stringOffset(base), cursor.stringOffset(to))
     const range = destinationRange(raw, needle, base, node)
-    if (range !== undefined) {
-      entry.range = range
-      markTopLevelRange(entry)
-    }
+    if (range !== undefined) setRange(entry, range, file)
     return
   }
-  const start = r.source.indexOf(needle, r.byteCursor.stringOffset(from))
+  const start = source.indexOf(needle, cursor.stringOffset(from))
   if (start < 0) return
-  const startOffset = r.byteCursor.byteOffset(start)
-  entry.range = { startOffset, endOffset: startOffset + utf8Length(r.source.slice(start, start + length)) }
-  markTopLevelRange(entry)
+  const startOffset = cursor.byteOffset(start)
+  if (file !== undefined && startOffset >= to) return
+  setRange(entry, { startOffset, endOffset: startOffset + utf8Length(source.slice(start, start + length)) }, file)
 }
 
 type Range = NonNullable<Findings['entries'][number]['range']>
@@ -313,8 +327,7 @@ function nodeRange(r: Render, entry: Findings['entries'][number], node: Node, ne
   }
   const range = ranges.get(key)
   if (range === undefined) return
-  entry.range = { ...range }
-  markTopLevelRange(entry)
+  setRange(entry, { ...range }, authored.pos.file)
 }
 
 /** C2-H-132: a render loss on `node`, or on the document when it is null. */
@@ -400,7 +413,7 @@ export function isDenied(r: Render, url: string, node: Node): boolean {
   const definition = (node.type === 'link' || node.type === 'image') && node.key !== undefined
     ? r.resolution.definitionOf.get(rendererOrigin(node)) ?? r.resolution.definitions.get(node.key) : undefined
   if (definition === undefined) nodeRange(r, entry, node, url, url.length)
-  else definitionRange(r, definition)
+  else definitionRange(r, node, definition)
   return true
 }
 

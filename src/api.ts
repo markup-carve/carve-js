@@ -68,6 +68,8 @@ export interface ResolvedTree {
   readonly bidi: boolean
   /** C2-H-201: the source of a parsed tree, or its byte length. */
   readonly source?: string | number
+  /** The text of each included file of a parsed tree by its id. */
+  readonly files?: ReadonlyMap<string, string>
   /** The labels of task items whose blocks a profile degraded before the render, read from the authored items. */
   readonly taskLabels?: ReadonlyMap<ListItemNode, string>
   /** Whether the tree is already in the form the profile writes, so the render does not degrade it. */
@@ -227,7 +229,8 @@ function resolveStage(parsed: ParsedTree, settings: Settings, lint = false): Res
   // A degraded node turns source that the inline scan did not read into text.
   const bidi = parsed.facts === null || rule !== NO_PROFILE || parsed.facts.bidi
   const source = parsed.source
-  return { document: parsed.document, settings, resolution, losses, bidi, ...(source === undefined ? {} : { source }) }
+  return { document: parsed.document, settings, resolution, losses, bidi, ...(source === undefined ? {} : { source }),
+    ...(parsed.files === undefined ? {} : { files: parsed.files }) }
 }
 
 /**
@@ -297,7 +300,7 @@ function renderProfiledText(resolved: ResolvedTree, reportShift: boolean, fragme
   }
   const rule = profileRule(settings)
   if (rule === NO_PROFILE || resolved.profiled) return renderDocument(document, settings, resolved.resolution, losses,
-    resolved.bidi, resolved.source, resolved.taskLabels, fragments, sourceOwners)
+    resolved.bidi, resolved.source, resolved.taskLabels, fragments, sourceOwners, undefined, resolved.files)
   const { xrefTexts, derived, charge } = profileTexts(resolved)
   const { reported } = derived
   const placement = resolved.resolution.notes.length === 0 ? undefined : firstNotesDirective(document.children)
@@ -315,7 +318,7 @@ function renderProfiledText(resolved: ResolvedTree, reportShift: boolean, fragme
     const taskLabels = labels === undefined || labels.size === 0 ? run.taskLabels : new Map([...run.taskLabels, ...labels])
     const from = losses.entries.length
     const rendered = renderDocument(document, settings, resolution, losses, resolved.bidi, resolved.source, taskLabels, fragments,
-      run.rootOwners?.map((index) => sourceOwners?.[index] ?? index), derived)
+      run.rootOwners?.map((index) => sourceOwners?.[index] ?? index), derived, resolved.files)
     placed = rendered.written.notes.length > 0
     return { ...rendered, losses: run.losses.merge(rendered.losses, from, rendered.written) }
   } finally {
@@ -791,7 +794,8 @@ function transformedRender(
   const final = validated ? separatePlaces(view) : resolved.document
   // A node that the transforms left as written keeps its position, so its losses are still found in the source.
   const stage = expandStage(final, { ...inputStage(final, settings, true, validated),
-    ...(parsed.source === undefined ? {} : { source: parsed.source }) }, settings, true)
+    ...(parsed.source === undefined ? {} : { source: parsed.source }),
+    ...(parsed.files === undefined ? {} : { files: parsed.files }) }, settings, true)
   const rendered = plainRender(final, settings, validated, 0, false, true, stage)
   const diagnostics = transformedDiagnostics(settings, sourceDiagnostics, failures, shiftDiagnostics, rendered.diagnostics)
   const capped = capDiagnostics(diagnostics, settings)
