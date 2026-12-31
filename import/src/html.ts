@@ -212,8 +212,9 @@ function blockElement(node: Html.Element, context: HtmlContext): Block[] {
 function htmlPre(node: Html.Element, context: HtmlContext): Block[] {
   const code = elements(node).find(child => child.nodeName === 'code')
   const classes = code ? classList(code) : []
-  const language = classes.find(name => name.startsWith('language-'))?.slice(9)
-  if (code && (code.attrs.some(entry => entry.name !== 'class') || classes.some(name => !name.startsWith('language-')))) {
+  const languageClass = classes.find(name => name.startsWith('language-'))
+  const language = languageClass?.slice(9)
+  if (code && (code.attrs.some(entry => entry.name !== 'class') || classes.some(name => name !== languageClass))) {
     report(context, code, 'import-attribute-dropped', 'Code element attributes other than language dropped')
   }
   let value = ''
