@@ -17,4 +17,9 @@ describe('a Markdown file reads the same with a byte-order mark', () => {
       expect(marked.constructs).toEqual(moved(plain.constructs))
     }
   })
+
+  it('keeps a second mark as text', () => {
+    expect(importDocument('\uFEFF\uFEFF# h\n', { from: 'gfm' }).tree.children).toMatchObject([
+      { type: 'paragraph', children: [{ type: 'text', value: '\uFEFF# h' }] }])
+  })
 })

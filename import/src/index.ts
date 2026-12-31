@@ -108,7 +108,8 @@ export function importRecord(input: string, options: ImportOptions): ImportResul
   validateDialectOptions(options)
   return runImport(options.from, options, () => {
     const markdown = options.from === 'markdown' || options.from === 'gfm'
-    if (!markdown || typeof input !== 'string' || input.charCodeAt(0) !== 0xFEFF) return importByFormat(input, options)
+    // A second mark is text, and micromark would drop it as the first one of the shorter input.
+    if (!markdown || typeof input !== 'string' || !/^\uFEFF(?!\uFEFF)/u.test(input)) return importByFormat(input, options)
     return behindByteOrderMark(importByFormat(input.slice(1), options))
   })
 }
