@@ -9,7 +9,7 @@ import {
 import { braceBlock } from '../write-attributes.ts'
 import {
   allowedDestination, commentDeniedLink, commentLinkText, dispatch, drawDerived, eachNode, type Exporter, footnoteDefinitions,
-  insideLink,
+  expansionKey, insideLink,
   isSkippedBreak, isUnresolved, loss, nested, noteLabel, profileAdmitsBlock, rawDropped, referenceLabel, slotsHoldInclude, smartText,
   stripBidi, unexpandedInclude, withoutStrong, xrefText,
 } from './common.ts'
@@ -105,10 +105,6 @@ function prefixLines(content: string, prefix: string): string {
 /** The content of a line of a line block, whose own line end stands for a final hard break. */
 function withoutFinalBreak(children: readonly Inline[]): readonly Inline[] {
   return children.at(-1)?.type === 'hard_break' ? children.slice(0, -1) : children
-}
-
-function pairKey(term: string, expansion: string): string {
-  return `${term}\u0000${expansion}`
 }
 
 function blocks(s: TextState, list: readonly Node[]): string {
@@ -219,7 +215,7 @@ const BLOCKS: NodeHandlers<string, TextState> = {
   abbreviation_def: (node, s) => {
     if (!profileAdmitsBlock(s.x, node.type)) return ''
     // A definition whose expansion this run writes beside its occurrences loses its line.
-    if (s.expandedBefore.has(pairKey(node.key, node.expansion))) return ''
+    if (s.expandedBefore.has(expansionKey(node.key, node.expansion))) return ''
     return `${style(s, `*[${clean(s, node.key)}]: ${clean(s, node.expansion)}`, DIM)}\n\n`
   },
   link_reference_definition: (node, s) => {
@@ -482,7 +478,7 @@ const INLINES: NodeHandlers<string, TextState> = {
     const term = clean(s, node.key)
     const expansion = node.expansion ?? s.x.resolution.expansionOf.get(node)
     if (s.abbrDepth > 0 || expansion === undefined || !drawDerived(s.x, node, expansion)) return term
-    s.expanded.add(pairKey(node.key, expansion))
+    s.expanded.add(expansionKey(node.key, expansion))
     return `${term}${style(s, ` (${clean(s, expansion)})`, DIM)}`
   },
   ruby: (node, s) => {
