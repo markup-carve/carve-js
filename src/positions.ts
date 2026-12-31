@@ -50,13 +50,19 @@ export function utf8Length(src: string): number {
 
 const ASCII_CHUNK = new Uint8Array(4096)
 
+function encodesAsAscii(part: string): boolean {
+  const { read, written } = ENCODER.encodeInto(part, ASCII_CHUNK)
+  return read === part.length && written === part.length
+}
+
+/** Whether each character of `part`, no longer than `ASCII_CHUNK`, is one byte. A minimal host has only `encode`. */
+const isAsciiPart = 'encodeInto' in ENCODER ? encodesAsAscii : (part: string): boolean => utf8Length(part) === part.length
+
 /** Whether every string offset of `src` is its byte offset. A long source is read in parts, so that no copy of it is made. */
 export function isAscii(src: string): boolean {
   if (src.length < 128) return utf8Length(src) === src.length
   for (let at = 0; at < src.length; at += ASCII_CHUNK.length) {
-    const part = src.slice(at, at + ASCII_CHUNK.length)
-    const { read, written } = ENCODER.encodeInto(part, ASCII_CHUNK)
-    if (read !== part.length || written !== part.length) return false
+    if (!isAsciiPart(src.slice(at, at + ASCII_CHUNK.length))) return false
   }
   return true
 }
