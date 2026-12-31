@@ -5,7 +5,7 @@ import {
 } from '../ast.ts'
 
 function value(attrs: Attrs | undefined, key: string): string | undefined {
-  return attrs?.keyValues?.find(([name]) => name === key)?.[1]
+  return attrs?.keyValues?.find(([name]) => name.toLowerCase() === key)?.[1]
 }
 
 function count(attrs: Attrs | undefined, key: string): number {
