@@ -88,6 +88,7 @@ function spans(bytes: Uint8Array): Span[] {
       const end = type === 'code_block' ? caption?.pos?.startOffset : undefined
       result.push({ type, start: pos.startOffset, end: end ?? pos.endOffset })
     }
+    if (caption !== undefined) pending.push(caption)
     for (const value of Object.values(node)) if (Array.isArray(value)) pending.push(...(value as unknown[]))
   }
   return result
