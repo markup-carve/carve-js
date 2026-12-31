@@ -280,11 +280,32 @@ jobs:
       - uses: actions/checkout@v7
       - run: ./scripts/check-spec-pin-is-tag.sh spec
 
+  # The publish job repeats this check, but only after the tag exists: notes that fail there leave a tag without a package.
+  release-notes:
+    name: The draft release notes match the changelog
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      # A draft release is invisible to a token without push access; nothing here writes.
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.x'
+
+      - name: The release notes match this version's changelog
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/run-release-notes-gate.sh "$RELEASE_TAG"
+
   tag:
     name: Create the tag
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    needs: [npm-credential, spec-pin]
+    needs: [npm-credential, spec-pin, release-notes]
     environment: release
     permissions:
       contents: write
