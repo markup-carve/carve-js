@@ -3,8 +3,8 @@
 import { cloneShared } from '../clone.ts'
 import { CarveError } from '../error.ts'
 import {
-  type BlockExtensionNode, captionOf, type DocumentNode, type FootnoteNode, type FootnoteRefNode, type HeadingNode, type ImageNode,
-  type IncludeNode, type Inline, isInlineParent, type LinkNode, type Node,
+  type BlockExtensionNode, captionOf, type DocumentNode, type FootnoteNode, type FootnoteRefNode, type FrontmatterNode, type HeadingNode,
+  type ImageNode, type IncludeNode, type Inline, isInlineParent, type LinkNode, type Node,
   type NodeHandlers, type SmartPunctuationNode,
 } from '../ast.ts'
 import { type TreeSummary, validateTree } from '../ast-validate.ts'
@@ -89,7 +89,7 @@ export { type ExportTarget } from '../target-names.ts'
 export const EXPORT_LOSS_CODES: readonly DiagnosticCode[] = [
   'markdown-container-flattened', 'markdown-caption-flattened', 'markdown-attributes-dropped', 'fence-title-dropped', 'raw-html-escaped',
   'table-header-row-demoted', 'table-header-cell-demoted', 'list-style-dropped', 'table-span-flattened', 'ruby-flattened',
-  'editorial-comment-flattened', 'markdown-abbreviation-dropped',
+  'editorial-comment-flattened', 'markdown-abbreviation-dropped', 'markdown-metadata-dropped',
 ]
 
 /** The bound of a recursive walk, above the parser's own nesting limit, for supplied trees. */
@@ -99,6 +99,8 @@ export interface Exporter {
   target: ExportTarget
   profile: Profile
   document: DocumentNode
+  /** The first child of the document where it is frontmatter (C2-T-086), read before a profile can empty a block above another one. */
+  leadingFrontmatter: FrontmatterNode | undefined
   resolution: Resolution
   smartTypography: boolean
   /** The quote glyphs smart typography writes, or null for those of C2-H-078. */
@@ -203,6 +205,10 @@ function checkExportOption(name: string, value: unknown, own: readonly string[],
   throw unreadOption(name)
 }
 
+function leadingFrontmatter({ children: [first] }: DocumentNode): FrontmatterNode | undefined {
+  return first?.type === 'frontmatter' ? first : undefined
+}
+
 /** Validates `document`, then expands and resolves a copy, so the caller's tree is not changed. */
 export function startExport(
   target: ExportTarget, document: DocumentNode, options: (ExportOptions & MarkdownSocialOptions) | undefined,
@@ -222,6 +228,7 @@ export function startExport(
     resolve(copy, ids, null, {}, {}, admitted))
   const derivedBudget = snippetBudget?.budget ?? derivedTextBudget(document, undefined)
   return {
+    leadingFrontmatter: leadingFrontmatter(copy),
     target, profile: options?.profile ?? 'full', document: copy, resolution,
     smartTypography, quotes, urlPolicy: options?.urlPolicy ?? {},
     ...linkSettings(options),

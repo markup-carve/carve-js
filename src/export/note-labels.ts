@@ -35,7 +35,7 @@ function extensionLists(x: Exporter, node: BlockExtensionNode | InlineExtensionN
 }
 
 /** The lists below a node that the export writes, in source order. */
-function writtenLists(x: Exporter, node: Node): (readonly Node[])[] {
+export function writtenLists(x: Exporter, node: Node): (readonly Node[])[] {
   if (node.type === 'block_extension' || node.type === 'inline_extension') return extensionLists(x, node)
   if (node.type === 'include' && node.children !== undefined) return [node.children]
   if (node.type === 'snippet_definition') return []
