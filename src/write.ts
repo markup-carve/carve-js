@@ -53,7 +53,7 @@ import { splitLineBlocks } from './write-split-lines.ts'
 import { type AuthoredSource, createWriter, lose, markLosses, type ReadbackWriter, type Writer, type WriterFacts } from './write-state.ts'
 import { tableFormat } from './write-table.ts'
 import { TableRepair, writtenChildren } from './write-table-repair.ts'
-import { joinOf, loseChangedTexts, loseLineEnds, losePartsAsOne, placesNamed } from './write-text-losses.ts'
+import { declarationLosses, joinOf, loseChangedTexts, loseLineEnds, losePartsAsOne, placesNamed } from './write-text-losses.ts'
 import { spaceSnippetBreaks } from './write-snippet-lines.ts'
 import { escapeLiveText, withoutLiveText } from './write-live-text.ts'
 import { withoutStrayCode } from './write-stray-code.ts'
@@ -559,7 +559,10 @@ type WriteArguments = [document: DocumentNode, options: WriteOptions | undefined
 
 /** Writes a tree that is known to be valid. A field of a text that source has no place for never reaches the writer. */
 export function writeTreeWithStats(...[document, options, ...rest]: WriteArguments): Written {
-  return withEmptyHeadings(document, options, (tree, settings) => writeWithHeadings(tree, settings, ...rest))
+  const written = withEmptyHeadings(document, options, (tree, settings) => writeWithHeadings(tree, settings, ...rest))
+  // The fields of the root stand in front of its blocks (C2-W-158).
+  written.output.diagnostics.unshift(...declarationLosses(document))
+  return written
 }
 
 function writeWithHeadings(...args: WriteArguments): Written {

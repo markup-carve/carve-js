@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Block, DocumentNode, Inline, ListItemNode } from '../src/ast.ts'
 import { writeWithDiagnostics } from '../src/index.ts'
+import { usedExtensions } from './support/tree.ts'
 
 const text = (value: string): Inline => ({ type: 'text', value })
 const code = (value: string): Inline => ({ type: 'code', value })
@@ -13,7 +14,7 @@ const paragraph = (...children: Inline[]): Block => ({ type: 'paragraph', childr
 
 function written(children: DocumentNode['children']): [source: string, losses: string[]] {
   const { source, diagnostics } = writeWithDiagnostics({ type: 'document', astVersion: '3.0', children,
-    extensions: [{ name: 'x.w', version: '1', required: false, slots: [] }] })
+    extensions: usedExtensions([{ name: 'x.w', version: '1', required: false, slots: [] }], children) })
   return [source, diagnostics.map(({ code: name, path }) => `${name[0]} ${path ?? ''}`)]
 }
 

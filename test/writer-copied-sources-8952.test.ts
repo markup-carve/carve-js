@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { Block, DocumentNode, Inline } from '../src/ast.ts'
 import { parse, writeWithDiagnostics } from '../src/index.ts'
 import { LINEARITY_LIMIT, linearityExcess } from './support/linearity.ts'
+import { usedExtensions } from './support/tree.ts'
 
 const text = (value: string): Inline => ({ type: 'text', value })
 const link = (href: string): Inline => ({ type: 'link', href, children: [text('OK')] })
@@ -18,7 +19,8 @@ const quote = (...children: Block[]): Block => ({ type: 'block_quote', children 
 const heading = (...children: Inline[]): Block => ({ type: 'heading', level: 2, children })
 const split = text('a\n\nb')
 const tree = (...children: Block[]): DocumentNode => ({
-  type: 'document', astVersion: '3.0', extensions: [{ name: 'a.b', version: '1', required: false, slots: [] }], children,
+  type: 'document', astVersion: '3.0', children,
+  extensions: usedExtensions([{ name: 'a.b', version: '1', required: false, slots: [] }], children),
 })
 
 /** The source, and the path of each loss without its `children` steps. A path to a field ends in its name. */

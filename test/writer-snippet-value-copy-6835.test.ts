@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import type { DocumentNode } from '../src/ast.ts'
 import { writeWithDiagnostics } from '../src/index.ts'
+import { usedExtensions } from './support/tree.ts'
 
 const doc = (children: unknown[]): DocumentNode => ({ type: 'document', astVersion: '3.0', children } as DocumentNode)
 const text = (value: string): unknown => ({ type: 'text', value })
@@ -57,7 +58,7 @@ describe('carve-js#6835: a snippet value on one line', () => {
   const box = (fields: object): unknown => ({ type: 'inline_extension', name: 'test.box', version: '1', children: [], ...fields })
   const value = (...children: unknown[]): [string, string[]] => written({
     ...doc([{ type: 'snippet_definition', name: 'v', children }]),
-    extensions: [{ name: 'test.box', version: '1', required: false, slots: [] }],
+    extensions: usedExtensions([{ name: 'test.box', version: '1', required: false, slots: [] }], children),
   })
   const lost = (...paths: string[]): string[] => paths.map((path) => `structure-unspellable /children/0${path && `/children/${path}`}`)
 

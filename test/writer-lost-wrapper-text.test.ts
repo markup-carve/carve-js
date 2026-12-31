@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { formatWithDiagnostics, parse, writeWithDiagnostics } from '../src/index.ts'
 import type { DocumentNode, Inline, SmallCapsNode, TextNode } from '../src/ast.ts'
+import { usedExtensions } from './support/tree.ts'
 
 const text = (value: string): TextNode => ({ type: 'text', value })
 const caps = (...children: Inline[]): SmallCapsNode => ({ type: 'small_caps', children })
@@ -12,7 +13,8 @@ const extension = (...fallback: Inline[]): Inline => ({ type: 'inline_extension'
 
 function written(block: DocumentNode['children'][number]): [string, string[]] {
   const document: DocumentNode = {
-    type: 'document', astVersion: '3.0', extensions: [{ name: 'test.box', version: '1', required: false, slots: [] }], children: [block],
+    type: 'document', astVersion: '3.0', children: [block],
+    extensions: usedExtensions([{ name: 'test.box', version: '1', required: false, slots: [] }], block),
   }
   const before = structuredClone(document)
   const { source, diagnostics } = writeWithDiagnostics(document)

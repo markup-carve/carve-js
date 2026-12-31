@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Block, DocumentNode, FootnoteNode, Inline, InlineExtensionNode, ListNode } from '../src/ast.ts'
 import { format, writeWithDiagnostics } from '../src/index.ts'
+import { usedExtensions } from './support/tree.ts'
 
 const EXTENSIONS = [{ name: 'x.y', version: '1', required: false, slots: [] }]
 const text = (value: string): Inline => ({ type: 'text', value })
@@ -14,7 +15,7 @@ const b = paragraph(text('b'))
 
 /** The source, which `fmt` keeps, and the paths of the lost nodes without `children`. */
 function write(...children: DocumentNode['children']): [string, string[]] {
-  const document: DocumentNode = { type: 'document', astVersion: '3.0', extensions: EXTENSIONS, children }
+  const document: DocumentNode = { type: 'document', astVersion: '3.0', extensions: usedExtensions(EXTENSIONS, children), children }
   const { source, diagnostics } = writeWithDiagnostics(document)
   expect(format(source)).toBe(source)
   expect(new Set(diagnostics.map(({ code }) => code))).toEqual(new Set(['structure-unspellable']))
