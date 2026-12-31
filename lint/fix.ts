@@ -491,6 +491,7 @@ export function fixOptions(options: LintOptions): LintOptions {
 }
 
 const MAX_PASSES = 10
+const BULLET = 'djot-plus-bullet'
 
 /** A pass counts its fixes in a map; `fixSource` turns the total into the record of `FixResult`. */
 interface PassCounts { output: string, applied: Map<string, number> }
@@ -568,12 +569,13 @@ interface ClosedPassResult extends PassCounts {
   index: SpanIndex | null
 }
 
-/** Whether edits of an incomplete rule are now withheld. */
-function excludeIncomplete(result: RunResult, { keys: excluded, rules }: Withheld, limit: RuleLimit): boolean {
+/** Whether edits of an incomplete rule are now withheld. `complete` names a rule that may leave findings. */
+function excludeIncomplete(result: RunResult, { keys: excluded, rules }: Withheld, limit: RuleLimit, complete?: string): boolean {
   const { kept } = result
   const remaining: ReadonlySet<string> = new Set(result.findings.filter(({ code, range }) => range === undefined || kept === null ||
     !meets(kept, code, { start: range.startOffset, end: range.endOffset })).map((finding) => finding.code))
   const incomplete = new Set([...result.applied.keys()].filter((rule) => rule !== 'snippet-in-heading-id'
+    && rule !== complete
     && rule !== 'deprecated-semantic-name-form' && rule !== 'fence-title-syntax' && remaining.has(rule)))
   let grew = false
   for (const candidate of chosenOf(result)) {
@@ -603,6 +605,8 @@ class ClosedPass {
   readonly #limit = new RuleLimit()
   #labelRounds = 0
   #exclusions = 0
+  /** The keys of the bullets withheld because one of them cannot be fixed; `unfinished` where the passes did not suffice. */
+  #bullets: 'untried' | 'tried' | 'unfinished' | readonly string[] = 'untried'
   /** `strict`: every new finding withholds its cause, also a separator row that a bullet shows. */
   #guard: 'bullets' | 'without breaks' | 'strict' = 'bullets'
 
@@ -622,20 +626,47 @@ class ClosedPass {
     for (;;) {
       const result = runPasses(this.#source, this.#settings, this.#withheld, this.#original)
       if (result.applied.size === 0) {
-        if (this.#retriesStrictly()) continue
+        if (this.#retries()) continue
         break
       }
       const lost = this.#lostSites(result)
       if (lost === null) continue
       // Do not report a rule as fixed when an unfixable occurrence of that rule remains.
       // Withhold all of its edits together; independent rules can still be applied.
-      if (excludeIncomplete(result, this.#withheld, this.#limit) || this.#leavesBreaks(result)) continue
+      if (this.#excludesIncomplete(result) || this.#leavesBreaks(result)) continue
       const bad = [...lost, ...this.#addedSites(result)]
       if (bad.length === 0) return { ...result, settled: this.#settled(result) }
       const count = 2 ** Math.max(0, this.#exclusions++ - SINGLE_EXCLUSIONS)
       if (!excludeCause(bad, this.#withheld.keys, chosenOf(result), count)) break
     }
     return { output: this.#source, applied: new Map(), settled: true, findings: this.#original, batches: [], index: null }
+  }
+
+  /** C2-T-049: a `+` that opens no item with `-` either holds back no other bullet. The other rules are fixed first. */
+  #excludesIncomplete(result: RunResult): boolean {
+    const { applied, batches } = result
+    if (batches.length === MAX_PASSES) this.#bullets = 'unfinished'
+    const bullets = applied.has(BULLET) && this.#bullets !== 'unfinished'
+    const alone = bullets && applied.size === 1
+    const before = new Set(this.#withheld.keys)
+    if (!excludeIncomplete(result, this.#withheld, this.#limit, alone ? BULLET : undefined)) return false
+    if (bullets && this.#bullets === 'untried') {
+      this.#bullets = chosenOf(result).filter(({ rule, key }) => rule === BULLET && !before.has(key) && this.#withheld.keys.has(key))
+        .map(({ key }) => key)
+    }
+    return true
+  }
+
+  #retries(): boolean {
+    return this.#retriesStrictly() || this.#retriesBullets()
+  }
+
+  /** Where nothing else was left to fix, the bullets that were withheld for one of them are tried alone. */
+  #retriesBullets(): boolean {
+    if (typeof this.#bullets === 'string' || this.#bullets.length === 0) return false
+    for (const key of this.#bullets) this.#withheld.keys.delete(key)
+    this.#bullets = 'tried'
+    return true
   }
 
   #read(source: string, bytes: Uint8Array): References {
