@@ -36,9 +36,7 @@ function recordFenceToken(records: FenceRecord[], kind: Event[0], token: Event[1
 
 function fenceRecords(events: readonly Event[], source: string): FenceRecord[] {
   const records: FenceRecord[] = []
-  // micromark drops a leading byte-order mark and counts from the character behind it.
-  const text = source.charCodeAt(0) === 0xFEFF ? source.slice(1) : source
-  for (const [kind, token] of events) recordFenceToken(records, kind, token, text)
+  for (const [kind, token] of events) recordFenceToken(records, kind, token, source)
   for (const record of records) {
     const glued = /^([A-Za-z0-9_+.-]+)(:line-numbers(?:=[1-9][0-9]*)?|\{[^}]+\})$/u.exec(record.info)
     const options = fenceLineOptions([glued?.[2], record.meta].filter(Boolean).join(' '))

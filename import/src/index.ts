@@ -106,7 +106,20 @@ export function importRecord(input: string, options: ImportOptions): ImportResul
   checkHeadingIds(options)
   checkAlignmentClasses(options)
   validateDialectOptions(options)
-  return runImport(options.from, options, () => importByFormat(input, options))
+  return runImport(options.from, options, () => {
+    const markdown = options.from === 'markdown' || options.from === 'gfm'
+    if (!markdown || typeof input !== 'string' || input.charCodeAt(0) !== 0xFEFF) return importByFormat(input, options)
+    return behindByteOrderMark(importByFormat(input.slice(1), options))
+  })
+}
+
+/** A byte-order mark is no text of a Markdown file; the ranges still count its three bytes. The object keeps its loss count. */
+function behindByteOrderMark(result: ImportResult): ImportResult {
+  const move = <T extends { range?: { startOffset: number, endOffset: number } }>(entry: T): T => entry.range === undefined ? entry
+    : { ...entry, range: { startOffset: entry.range.startOffset + 3, endOffset: entry.range.endOffset + 3 } }
+  result.diagnostics = result.diagnostics.map(move)
+  if (result.constructs !== undefined) result.constructs = result.constructs.map(move)
+  return result
 }
 
 function importByFormat(input: string, options: ImportOptions): ImportResult {

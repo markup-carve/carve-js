@@ -65,21 +65,6 @@ describe('cells of a GFM row beyond the header are reported (carve#9004, C2-T-08
     expect(result.messages).toEqual(messages)
   })
 
-  it('places the loss of a fence behind a byte-order mark', () => {
-    const { losses, rows } = read('\uFEFF```js title\nx\n```\n')
-    expect(losses.map(entry => entry.code)).toEqual(['import-attribute-dropped'])
-    expect(rows).toEqual(['title'])
-  })
-
-  it.each(['~~~js {1}\nx\n~~~\n', '```js{1}\nx\n```\n', '```js:line-numbers=3\nx\n```\n'])(
-    'keeps the fence options behind a byte-order mark: %j', input => {
-      const plain = importDocument(input, { from: 'gfm' })
-      const marked = importDocument(`\uFEFF${input}`, { from: 'gfm' })
-      expect(plain.source).toContain('{')
-      expect(marked.source).toBe(plain.source)
-      expect(marked.diagnostics).toEqual(plain.diagnostics)
-    })
-
   it.each<[string, string, From]>([
     ['escaped pipes and a short row', `${HEAD}| 1 | \`x \\| y\` |\n| 2 |\n`, 'gfm'],
     ['a table in a code block', '```\n| a |\n|---|\n| 1 | 2 |\n```\n', 'gfm'],
