@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 
-const main = join(import.meta.dirname, '../main.ts')
+const main = process.env['CARVE_CLI_TEST_ENTRY'] ?? join(import.meta.dirname, '../main.ts')
 const dir = mkdtempSync(join(tmpdir(), 'carve-stdout-'))
 const file = join(dir, 'long.crv')
 writeFileSync(file, 'a long line of text for the pipe\n\n'.repeat(20000))

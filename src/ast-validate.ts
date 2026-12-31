@@ -4,6 +4,7 @@
 // in the ast-validate-*.ts modules.
 import { AST_VERSION, type DocumentNode, type HeadingNode, INLINE_PARENTS, isRecord, pointerKey } from './ast.ts'
 import { utf8Length } from './positions.ts'
+import { INCLUDE_DEPTH } from './include-tables.ts'
 import { MAX_DEPTH } from './state.ts'
 import { DEPTH_CAP } from './inline-tables.ts'
 import { type ExtensionDefinition, type ExtensionSlot } from './extensions/types.ts'
@@ -259,19 +260,24 @@ function checkList(value: Value, path: string, content: Content, walk: Walk, par
     coreFallback: walk.coreFallback, tree: walk.tree, parent, blocks: walk.blocks ?? 0, inlines: walk.inlines ?? 0,
     files: walk.files ?? 0 }
   const children = requireArray(value, path)
-  // A view with nested copies is deeper than the call stack.
-  if (walk.tree.copies !== undefined && inner.depth % DEPTH_CAP === 0) {
+  // A view with nested copies is deeper than the call stack. A list behind one that was put off waits too, for the order.
+  if (walk.tree.pending.length > 0 || (walk.tree.copies !== undefined && inner.depth % DEPTH_CAP === 0)) {
     walk.tree.pending.push(() => { checkChildren(children, path, allowed, inner) })
     return
   }
   checkChildren(children, path, allowed, inner)
 }
 
-function checkChildren(children: readonly Value[], path: string, allowed: readonly string[], inner: Walk): void {
-  for (let index = 0; index < children.length; index++) {
+function checkChildren(children: readonly Value[], path: string, allowed: readonly string[], inner: Walk, from = 0): void {
+  const { pending } = inner.tree
+  for (let index = from; index < children.length; index++) {
     const child = children[index]
     if (child === undefined && !(index in children)) continue
     checkNode(child, `${path}/${index}`, allowed, inner)
+    if (pending.length > 0 && index + 1 < children.length) {
+      pending.push(() => { checkChildren(children, path, allowed, inner, index + 1) })
+      return
+    }
   }
 }
 
@@ -304,6 +310,7 @@ function checkOptionalChildren(node: Fields, type: string, path: string, walk: W
   if (content === undefined) fail(`${path}/children`, `${type} holds no children`)
   if (node['file'] === undefined) fail(`${path}/file`, 'an expanded include names its file')
   const files = (walk.files ?? 0) + 1
+  if (files > INCLUDE_DEPTH) fail(path, `more than ${INCLUDE_DEPTH} included files are nested`, 'too-deep')
   const check = (): void => {
     checkList(node['children'], `${path}/children`, content, { ...walk, depth: -1, blocks: 0, inlines: 0, files })
   }
@@ -403,9 +410,13 @@ function combinedDeclarations(document: Fields, envelope?: Readonly<Record<strin
   return [...root, ...outside]
 }
 
-/** The checks that a deep tree put off, each of which can put off more. */
+/** The checks that a deep tree put off, in document order. What a check puts off itself stands before the rest. */
 function checkPending({ pending }: TreeFacts): void {
-  for (let check = pending.pop(); check !== undefined; check = pending.pop()) check()
+  const waiting: (() => void)[] = []
+  do {
+    for (let check = pending.pop(); check !== undefined; check = pending.pop()) waiting.push(check)
+    waiting.pop()?.()
+  } while (waiting.length > 0 || pending.length > 0)
 }
 
 function checkRoot(document: Fields, tree: TreeFacts, contents: number): void {

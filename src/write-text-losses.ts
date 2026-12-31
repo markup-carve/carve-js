@@ -267,10 +267,10 @@ function usedNames(document: DocumentNode): Set<string> {
 
 /**
  * C2-W-117: the loss of the declared extensions, which no source spells. A parse declares the name of each extension node
- * again (C2-X-002), and what is lost of a node or of `data` is reported there. C2-A-193 ignores its namespaces.
+ * again (C2-X-002), and what is lost of a node or of `data` is reported there. C2-A-193 and C2-A-214 ignore their namespaces.
  */
 export function declarationLosses(document: DocumentNode): Diagnostic[] {
-  const declared = (document.extensions ?? []).filter(({ name }) => !isIgnoredData(name))
+  const declared = (document.extensions ?? []).filter(({ name }) => name !== 'carve.range' && !isIgnoredData(name))
   if (declared.length === 0) return []
   const used = usedNames(document)
   return declared.some(({ name }) => !used.has(name)) ? [rootLoss('the document extensions', '/extensions')] : []

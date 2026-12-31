@@ -68,4 +68,9 @@ describe('the extension list of a supplied document', () => {
     target.children[1] = paragraph({ type: 'text', value: 'new' }, { type: 'soft_break' }, { type: 'text', value: 'line' })
     expect(createSourcePatch({ source, tree, layout }, target, { extensions }).status).toBe('ready')
   })
+
+  it.each(['carve.source', 'carve.style', 'carve.annotation', 'carve.range'])('is not reported for %s, which the writer ignores', (name) => {
+    const tree = parse('a\n')
+    expect(written({ ...tree, extensions: [{ ...NOTES, name }] })[1]).toEqual([])
+  })
 })
