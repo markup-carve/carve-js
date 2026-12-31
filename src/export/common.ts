@@ -1,5 +1,6 @@
 // What the Markdown, plain-text and ANSI exports share: the resolved copy of the tree, the loss record and the text
 // of the nodes whose output does not depend on the target.
+import { cloneShared } from '../clone.ts'
 import { CarveError } from '../error.ts'
 import {
   type BlockExtensionNode, captionOf, type DocumentNode, type FootnoteNode, type FootnoteRefNode, type HeadingNode, type ImageNode,
@@ -208,7 +209,7 @@ export function startExport(
 ): Exporter {
   const summary: TreeSummary = { snippetUses: false }
   validateTree(document, undefined, undefined, [], undefined, summary)
-  const copy = structuredClone(document)
+  const copy = cloneShared(document)
   const losses: Findings = { entries: [], nodes: [] }
   if (summary.snippetUses) expandSnippets(copy, losses, { roundtrip: false, source: undefined, read: readInline }, document)
   const snippetBudget = SNIPPET_BUDGETS.get(copy)

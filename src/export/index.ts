@@ -7,6 +7,7 @@ import {
   type MarkdownSocialOptions, startExport,
 } from './common.ts'
 import { firstAboveSix, HEADING_SHIFT_CODE, headingShiftMessage, shiftHeadings } from '../heading-shift.ts'
+import { CarveOptionError } from '../options.ts'
 import { exportMarkdown } from './markdown.ts'
 import { exportText } from './text.ts'
 
@@ -27,6 +28,16 @@ export interface AnsiExportOptions extends ExportOptions {
 /** The targets of the exports, in the order the writer registry lists them. */
 export { EXPORT_TARGETS } from '../target-names.ts'
 
+/** How deep a recursive writer gets depends on the stack of the host, so an overflow is refused like `MAX_EXPORT_DEPTH`. */
+function refuseOverflow(write: () => string): string {
+  try {
+    return write()
+  } catch (error) {
+    if (!(error instanceof RangeError) || !error.message.includes('call stack')) throw error
+    throw new CarveOptionError('document', 'nested deeper than the call stack holds')
+  }
+}
+
 function run(target: ExportTarget, document: ReadonlyDocumentNode,
   options: (MarkdownExportOptions & AnsiExportOptions) | undefined): ExportResult {
   checkExportOptions(options, target === 'ansi' ? ['useColors'] : target === 'markdown' ? ['roundtrip'] : [], target)
@@ -38,11 +49,11 @@ function run(target: ExportTarget, document: ReadonlyDocumentNode,
     const above = firstAboveSix(x.document)
     if (above !== undefined) loss(x, above, HEADING_SHIFT_CODE, headingShiftMessage(headingShift))
   }
-  const output = withTextTypography(x.smartTypography, x.quotes, () => {
+  const output = withTextTypography(x.smartTypography, x.quotes, () => refuseOverflow(() => {
     applyExportProfile(x, options)
     return target === 'markdown' ? exportMarkdown(x, options?.roundtrip === true)
       : exportText(x, target === 'ansi', options?.useColors !== false)
-  })
+  }))
   return finishExport(x, output, options)
 }
 

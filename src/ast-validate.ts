@@ -151,7 +151,7 @@ function levels(walk: Walk, type: string, path: string): Walk {
     fail(path, 'the tree is nested deeper than a parser can produce', 'too-deep')
   }
   return { depth: walk.depth, fallbacks: walk.fallbacks, qualified: walk.qualified, coreFallback: walk.coreFallback,
-    tree: walk.tree, parent: walk.parent, blocks, inlines }
+    tree: walk.tree, parent: walk.parent, blocks, inlines, files: walk.files ?? 0 }
 }
 
 type FieldCheck = (value: Value, path: string, walk: Walk, node: Fields) => void
@@ -256,11 +256,12 @@ function checkList(value: Value, path: string, content: Content, walk: Walk, par
   const allowed = allowedTypes(content)
   // One shape for every walk keeps the checks monomorphic; an absent field reads as undefined either way.
   const inner: Walk = { depth: walk.depth + 1, fallbacks: walk.fallbacks, qualified: walk.qualified,
-    coreFallback: walk.coreFallback, tree: walk.tree, parent, blocks: walk.blocks ?? 0, inlines: walk.inlines ?? 0 }
+    coreFallback: walk.coreFallback, tree: walk.tree, parent, blocks: walk.blocks ?? 0, inlines: walk.inlines ?? 0,
+    files: walk.files ?? 0 }
   const children = requireArray(value, path)
   // A view with nested copies is deeper than the call stack.
   if (walk.tree.copies !== undefined && inner.depth % DEPTH_CAP === 0) {
-    walk.tree.copies.pending.push(() => { checkChildren(children, path, allowed, inner) })
+    walk.tree.pending.push(() => { checkChildren(children, path, allowed, inner) })
     return
   }
   checkChildren(children, path, allowed, inner)
@@ -294,12 +295,21 @@ function checkFields(node: Fields, type: string, rule: Rule, path: string, walk:
   else if (node['children'] !== undefined) checkOptionalChildren(node, type, path, walk)
 }
 
+/** How many files of a chain of includes one run of the walk goes through. */
+const STACKED_FILES = 3
+
 /** C2-N-017, C2-A-049, C2-A-171: the children of an expanded include are counted from level 0 again, in their own file. */
 function checkOptionalChildren(node: Fields, type: string, path: string, walk: Walk): void {
   const content = OPTIONAL_CONTENT.get(type)
   if (content === undefined) fail(`${path}/children`, `${type} holds no children`)
   if (node['file'] === undefined) fail(`${path}/file`, 'an expanded include names its file')
-  checkList(node['children'], `${path}/children`, content, { ...walk, depth: -1, blocks: 0, inlines: 0 })
+  const files = (walk.files ?? 0) + 1
+  const check = (): void => {
+    checkList(node['children'], `${path}/children`, content, { ...walk, depth: -1, blocks: 0, inlines: 0, files })
+  }
+  // Each file may be as deep as the limits allow, so a chain of includes is deeper than the call stack.
+  if (files % STACKED_FILES === 0) walk.tree.pending.push(check)
+  else check()
 }
 
 function checkQualifiedDepth(current: Walk, value: Fields, type: string, path: string): void {
@@ -371,7 +381,8 @@ export function validateEnvelope(envelope: Readonly<Record<string, unknown>>, ex
   }
   if (envelope['vocabulary'] !== undefined) checkObject(envelope['vocabulary'], '/vocabulary')
   if (envelope['extensions'] !== undefined) {
-    const tree: TreeFacts = { resourceReferences: 0, metadataFields: 0, annotationIds: new Map(), references: [], declarations: new Map(),
+    const tree: TreeFacts = { pending: [],
+      resourceReferences: 0, metadataFields: 0, annotationIds: new Map(), references: [], declarations: new Map(),
       registry: new Map(extensions.map((entry) => [entry.name, entry])), headerIds: new Set(),
       headerReferences: [], sourcePositions: undefined }
     checkExtensions(envelope['extensions'], '/extensions', { depth: 0, fallbacks: 0, tree })
@@ -393,10 +404,9 @@ function combinedDeclarations(document: Fields, envelope?: Readonly<Record<strin
 }
 
 function checkRoot(document: Fields, tree: TreeFacts, contents: number): void {
-  const pending: (() => void)[] = []
-  if (contents > 1) tree.copies = { contents, pending }
+  if (contents > 1) tree.copies = { contents }
   checkFields(document, 'document', RULES.get('document')!, '', { depth: 0, fallbacks: 0, tree })
-  for (let check = pending.pop(); check !== undefined; check = pending.pop()) check()
+  for (let check = tree.pending.pop(); check !== undefined; check = tree.pending.pop()) check()
 }
 
 /** Refuses `document` unless it is a tree of contract 3.0. `contents` above 1 admits a view with snippet copies nested that deep. */
@@ -414,7 +424,8 @@ export function validateTree(
   if (document['astVersion'] === undefined) fail('/astVersion', 'not a string', 'not-a-tree')
   checkVersion(document['astVersion'], '/astVersion')
   const declarations = combinedDeclarations(document, envelope)
-  const tree: TreeFacts = { resourceReferences: 0, metadataFields: 0, annotationIds: new Map(), references: [], snippetUses: false,
+  const tree: TreeFacts = { pending: [],
+      resourceReferences: 0, metadataFields: 0, annotationIds: new Map(), references: [], snippetUses: false,
     declarations: new Map(declarations),
     registry: new Map(extensions.map((entry) => [entry.name, entry])),
     headerIds: new Set(), headerReferences: [], sourcePositions: source === undefined ? undefined : sourcePositions(source) }
@@ -466,7 +477,8 @@ export function fragmentValidator(declarations: NonNullable<DocumentNode['extens
       registry = new Map(extensions.map((entry) => [entry.name, entry]))
       registries.set(extensions, registry)
     }
-    const tree: TreeFacts = { resourceReferences: 0, metadataFields: 0, annotationIds: new Map(), references: [],
+    const tree: TreeFacts = { pending: [],
+      resourceReferences: 0, metadataFields: 0, annotationIds: new Map(), references: [],
       declarations: declared, registry, headerIds: new Set(), headerReferences: [], sourcePositions: undefined }
     const walk: Walk = { depth: 0, fallbacks: 0, tree }
     checkList(children, '/children', content, walk)
