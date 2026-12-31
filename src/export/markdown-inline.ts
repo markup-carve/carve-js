@@ -2,10 +2,11 @@
 // spell falls back to inline HTML (escaped where it is author content) or flattens, and the flattening is reported.
 
 import {
-  type Attrs, isBreak, type EmphasisNode, type ImageNode, type Inline, type LinkNode, type MentionNode, type Node, type NodeHandlers,
+  type Attrs, type AutolinkNode, isBreak, type EmphasisNode, type ImageNode, type Inline, type LinkNode, type MentionNode, type Node, type NodeHandlers,
   type StrongNode, type TagNode
 } from '../ast.ts'
 
+import { isUrlAllowed } from '../html-attributes.ts'
 import { socialUrl } from '../social.ts'
 import { isAsciiPunctuation } from '../unicode.ts'
 
@@ -508,6 +509,8 @@ function leadingCharacter(m: MarkdownState, node: Inline): string {
   if (node.type === 'soft_break' || node.type === 'hard_break') return '\n'
   if (node.type === 'code') return '`'
   if (node.type === 'smart_punctuation') return codePointAt(smartText(m.x, node), 0)
+  if (node.type === 'link' && commentDeniedLink(m.x, node)) return codePointAt(commentLinkText(m.x, node), 0)
+  if (node.type === 'autolink' && commentDeniedAutolink(m, node)) return codePointAt(node.text ?? node.href, 0)
   if (node.type === 'link' || node.type === 'image' || node.type === 'autolink') return '['
   // Every other inline starts with markup or a letter of its own; a letter stands for both.
   return 'a'
@@ -761,10 +764,19 @@ export function image(m: MarkdownState, node: ImageNode): string {
   return `![${alt}]${targetText(src, linkTitle(m, node, key))}`
 }
 
-export function autolink(m: MarkdownState, node: Node & { type: 'autolink', href: string, text?: string }): string {
+function commentDeniedAutolink(m: MarkdownState, node: AutolinkNode): boolean {
+  return m.x.profile === 'comment' && !isUrlAllowed(node.href, m.x.urlPolicy)
+}
+
+export function autolink(m: MarkdownState, node: AutolinkNode): string {
   const label = clean(node.text ?? node.href)
   if (m.x.linkDepth > 0) return escapeText(label)
   const href = allowedDestination(m.x, stripBidi(clean(node.href)), node)
+  // C2-H-163: under the comment profile a denied autolink is its visible text.
+  if (commentDeniedAutolink(m, node)) {
+    const text: Inline = { type: 'text', value: label }
+    return escapeText(label, false, undefined, autolinkEscapes([text], inlineLiteral, flattenedInlines)?.get(text))
+  }
   const title = node.attrs?.keyValues?.find(([name]) => name === 'title')?.[1]
   if (title !== undefined) return `[${linkText(escapeText(label))}]${targetText(destinationText(href), title)}`
   if (href === label && /^[A-Za-z][A-Za-z0-9+.-]{1,31}:[^<>\s\\]+$/u.test(label)) return `<${label}>`
