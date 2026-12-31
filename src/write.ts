@@ -282,8 +282,8 @@ function writeRepeatedGroup(w: Writer, run: WriterRun, document: DocumentNode, f
 
 // Read when a group is written: the import cycle of these modules can still be loading here.
 const groupSteps = (): GroupSteps => ({
-  groupEqual, readCore: coreReadback, readsBack, readsBackInItem, refused, repairBudget, resetLines, restoreEarlyState, restoreGroup,
-  saveEarlyState, saveGroup, writeBlocks, writeShieldedGroup,
+  groupEnd, groupEqual, readCore: coreReadback, readsBack, readsBackInItem, refused, repairBudget, resetLines, restoreEarlyState,
+  restoreGroup, saveEarlyState, saveGroup, writeBlocks, writeShieldedGroup,
 })
 
 function writeDocumentGroup(w: Writer, run: WriterRun, document: DocumentNode, from: number, first: boolean,

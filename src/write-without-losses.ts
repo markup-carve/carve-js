@@ -1,7 +1,9 @@
 // C2-W-002, C2-W-117: a loss that every spelling has keeps its group from reading back, which stops the repair of the texts
 // beside it. The group is then judged, and written once more where it has to be, as the tree without what was lost.
-import { childNodes, type DocumentNode, isInlineParent, type Node } from './ast.ts'
+import { captionedFence, captionOf, childNodes, type DocumentNode, isInlineParent, type Node } from './ast.ts'
+import { pushAll } from './arrays.ts'
 import type { Diagnostic } from './diagnostics.ts'
+import type { groupEnd } from './write-group-shape.ts'
 import type { EarlyState } from './write-plan-group.ts'
 import type { groupEqual, readsBack } from './write-plan-readback.ts'
 import { LostNodes } from './write-lost-nodes.ts'
@@ -16,6 +18,7 @@ import type { WriterRun } from './write.ts'
 
 /** The steps of a group write, which are passed in to stay out of their import cycle. */
 export interface GroupSteps extends OwnEscapeSteps {
+  readonly groupEnd: typeof groupEnd
   readonly groupEqual: typeof groupEqual
   readonly readsBack: typeof readsBack
   readonly repairBudget: typeof repairBudget
@@ -26,6 +29,8 @@ interface LostPart {
   readonly node: Node
   readonly field: string | null
   readonly remove: () => () => void
+  /** Whether it stands for no line, as an empty text or a soft break at an edge. */
+  readonly isLineless?: boolean
   /** Whether it is a soft break in front of its block. */
   readonly isLeading?: boolean
   /** Whether it is such a break and no text stands behind it, so that another write of the block helps nothing. */
@@ -104,11 +109,20 @@ function linelessParts(w: Writer, parent: Node): LostPart[] {
       isLostWhole(w, node) || reported.includes(node) ? [] : w.lost.fieldsOf(node).map((field) => ({ node, field })))]
   // The first edit takes out all of them, and each has a report of its own.
   return places.map(({ node, field }, at) => ({
-    node, field, isLeading: parent.type !== 'heading' && front.has(node),
+    node, field, isLineless: true, isLeading: parent.type !== 'heading' && front.has(node),
     isIdle: parent.type !== 'heading' && front.has(node) && !holdsText,
     isOutside: isLeaf && (parent.type !== 'heading' || !front.has(node)),
     remove: at > 0 ? () => () => {} : () => replaced(holder, 'children', holder.children.filter((child) => !gone.has(child))),
   }))
+}
+
+/** The edit that takes the caption without any content off the block `node`. */
+function emptyCaption(node: Node): LostPart | null {
+  const holder = captionOf(node) === undefined ? captionedFence(node) : node
+  const caption = holder === undefined ? undefined : captionOf(holder)
+  if (holder === undefined || !('caption' in holder) || caption === undefined ||
+    caption.children.some((block) => childNodes(block).length > 0)) return null
+  return { node: caption, field: null, remove: () => replaced(holder, 'caption', undefined) }
 }
 
 const FIELDS = ['level', 'spacing', 'groupLabel', 'tocTarget', 'short'] as const
@@ -164,6 +178,8 @@ function lossRanks(w: Writer, mark: LossMark): Ranks {
 interface FirstLosses {
   readonly ranks: Ranks
   readonly parts: readonly LostPart[]
+  /** Whether its lines read back as the tree without `parts`. */
+  readonly isRead: boolean
   /** The blocks and texts that its lines give. */
   readonly outline: string
   /** The texts of the tree that its lines give. */
@@ -249,9 +265,14 @@ function readingOf(w: Writer, { readsBack }: GroupSteps, blocks: readonly Node[]
   }
 }
 
-/** Whether another write can help. The write of `write-stray-code.ts` escapes the backticks of a leaf that holds a loss. */
-function needsWrite(reading: Reading, parts: readonly LostPart[]): boolean {
-  return reading !== 'same' && parts.some(({ isIdle, isOutside }) => reading === 'other' ? isIdle !== true : isOutside !== true)
+/**
+ * Whether another write can help. The write of `write-stray-code.ts` escapes the backticks of a leaf that holds a loss.
+ * C2-W-088: the loss of a caption or field alone made each candidate fail, so lines that read back can lack escapes of a
+ * reported kind.
+ */
+function needsWrite(w: Writer, reading: Reading, parts: readonly LostPart[]): boolean {
+  if (reading === 'same') return w.escapes.size > 0 && parts.some(({ isLineless }) => isLineless !== true)
+  return parts.some(({ isIdle, isOutside }) => reading === 'other' ? isIdle !== true : isOutside !== true)
 }
 
 /** How often a group is written at most: a loss can hide another one below it, which only the next write reports. */
@@ -275,10 +296,30 @@ interface Written {
   readonly parts: readonly LostPart[]
 }
 
+/** The captions below `nodes` without any content, which every write loses. */
+function emptyCaptions(nodes: readonly Node[]): LostPart[] {
+  const found: LostPart[] = []
+  const pending = [...nodes]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    const part = emptyCaption(node)
+    if (part !== null) found.push(part)
+    if (node.type !== 'table' && !isInlineParent(node)) pushAll(pending, childNodes(node))
+  }
+  return found
+}
+
 /** Writes the group of blocks from `from` and returns its end. */
 export function writeGroupBesideLosses(w: Writer, group: GroupWrite): number {
   const { steps, run, document, from, first } = group
   const mark = markLosses(w)
+  // Known before the write, such a caption costs no second one.
+  const empty = run.check && run.path === 'plan'
+    ? emptyCaptions(document.children.slice(from, steps.groupEnd(w, document.children, from))) : []
+  if (empty.length > 0) {
+    const end = withoutParts(w, empty, () => writeGroupBesideLosses(w, group))
+    reportParts(w, empty, mark, new Map())
+    return end
+  }
   const { end, isRead, parts } = writeSettled(w, { ...group, writes: MAX_WRITES, taken: new LostNodes() })
   if (isRead || !run.check || run.path !== 'plan' || steps.refused(w) || !hasRoom(w, steps, 0)) return end
   const ranks = lossRanks(w, mark)
@@ -313,8 +354,10 @@ function writeSettled(w: Writer, group: Attempt): Written {
   const ranks = lossRanks(w, mark)
   const { isRead, again } = withoutParts(w, parts, () => {
     const reading = readingOf(w, steps, blocks, first && !w.blankFirst)
-    const again = writes > 1 && needsWrite(reading, parts)
-      ? writeAgain(w, group, start, end, { ranks, parts, ...readLines(w, blocks, first && !w.blankFirst) }) : null
+    const again = writes > 1 && needsWrite(w, reading, parts)
+      ? writeAgain(w, group, start, end, {
+        ranks, parts, isRead: reading === 'same', ...readLines(w, blocks, first && !w.blankFirst),
+      }) : null
     return { isRead: reading === 'same', again }
   })
   const isSettled = isRead || again !== null
@@ -363,7 +406,8 @@ function writeAgain(w: Writer, group: Attempt, start: EarlyState, end: number, k
     const given = new Set(readLines(w, blocks, isFirst).texts)
     return known.texts.every((value) => given.has(value))
   }
-  const isKept = again.isRead || (again.isSettled && givesTexts()) || isBetter(w, mark, known, blocks, isFirst)
+  const isKept = again.isRead ||
+    (!known.isRead && ((again.isSettled && givesTexts()) || isBetter(w, mark, known, blocks, isFirst)))
   if (again.end === end && !steps.refused(w) && isKept) return again
   rollBackLosses(w, mark)
   report()
