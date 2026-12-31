@@ -88,7 +88,7 @@ export { type ExportTarget } from '../target-names.ts'
 export const EXPORT_LOSS_CODES: readonly DiagnosticCode[] = [
   'markdown-container-flattened', 'markdown-caption-flattened', 'markdown-attributes-dropped', 'fence-title-dropped', 'raw-html-escaped',
   'table-header-row-demoted', 'table-header-cell-demoted', 'list-style-dropped', 'table-span-flattened', 'ruby-flattened',
-  'editorial-comment-flattened',
+  'editorial-comment-flattened', 'markdown-abbreviation-dropped',
 ]
 
 /** The bound of a recursive walk, above the parser's own nesting limit, for supplied trees. */
@@ -441,6 +441,11 @@ export function drawDerived(x: Exporter, node: Node, text: string): boolean {
       `the derived text of this render reached its budget of ${x.derivedBudget} bytes`)
   }
   return false
+}
+
+/** One key for a term and its expansion. */
+export function expansionKey(term: string, expansion: string): string {
+  return `${term.length}:${term}${expansion}`
 }
 
 /** The destination of a link or an image, empty where the URL policy denies its scheme (reported on `node`). */

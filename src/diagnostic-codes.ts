@@ -134,6 +134,7 @@ export const DIAGNOSTIC_CODES = [
   "list-marker-below-content-column",
   "list-marker-without-blank-line",
   "list-style-dropped",
+  "markdown-abbreviation-dropped",
   "markdown-attributes-dropped",
   "markdown-atx-heading",
   "markdown-autolink",

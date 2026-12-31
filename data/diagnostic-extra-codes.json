@@ -5,6 +5,7 @@
     "fence-title-dropped",
     "link-fragment-case-rewritten",
     "list-style-dropped",
+    "markdown-abbreviation-dropped",
     "markdown-attributes-dropped",
     "markdown-atx-heading",
     "markdown-autolink",
