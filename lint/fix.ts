@@ -6,6 +6,7 @@ import { parse, type ParseOptions } from '../src/index.ts'
 import { plusForms, plusFormStart, plusFreeSlice } from '../src/plus-free.ts'
 import { type PlusRecord } from '../src/state.ts'
 import { addedSites, counts, excludeCause, lineAt, lineStarts, MARKER_COLUMNS, SEPARATOR_ROW, SINGLE_EXCLUSIONS, sites, type Site } from './fix-guard.ts'
+import { braced, spanEdits } from './fix-bare-marks.ts'
 import { planHeadingIds } from './fix-heading-ids.ts'
 import { RuleLimit } from './fix-limit.ts'
 import { type Edit, type EditMap, type Region } from './fix-map.ts'
@@ -32,6 +33,15 @@ function pair(open: string, close: string, replaceOpen: string, replaceClose: st
     if (end - start < open.length + close.length + 1 || !text.startsWith(open) || !text.endsWith(close)) return null
     return { edits: [{ start, end: start + open.length, text: replaceOpen }, { start: end - close.length, end, text: replaceClose }],
       at: start, node, starts: true }
+  }
+}
+
+/** A pair whose replacement is one bare mark at each end. */
+function barePair(from: string, to: string, node: Node['type']): Fixer {
+  return (bytes, start, end) => {
+    const text = decoder.decode(bytes.subarray(start, end))
+    if (end - start < 2 * from.length + 1 || !text.startsWith(from) || !text.endsWith(from)) return null
+    return { edits: spanEdits(bytes, start, end, from.length, to), at: start, node, starts: true, spanEnd: end }
   }
 }
 
@@ -285,9 +295,9 @@ function semanticBracketEdits(bytes: Uint8Array): SemanticFixContext {
 type FixRule = RuleId | 'fence-title-syntax'
 export const FIXES: ReadonlyMap<FixRule, Fixer> = new Map<FixRule, Fixer>([
   ['deprecated-semantic-name-form', semanticName],
-  ['markdown-strong-double-star', pair('**', '**', '*', '*', 'strong')],
+  ['markdown-strong-double-star', barePair('**', '*', 'strong')],
   ['markdown-strikethrough-double-tilde', pair('~~', '~~', '{~', '~}', 'strike')],
-  ['djot-emphasis-underscore', pair('_', '_', '/', '/', 'emphasis')],
+  ['djot-emphasis-underscore', barePair('_', '/', 'emphasis')],
   ['djot-intraword-underscore', pair('_', '_', '{/', '/}', 'emphasis')],
   ['djot-subscript-tilde', pair('~', '~', '{,', ',}', 'subscript')],
   ['djot-superscript-caret', pair('^', '^', '{^', '^}', 'superscript')],
@@ -418,17 +428,6 @@ function select(found: readonly Candidate[]): Candidate[] {
   return chosen
 }
 
-/** A bare span can be forced without changing its meaning when another fix meets it at a delimiter. */
-function braced(candidate: Candidate): Candidate | null {
-  const { edits, node } = candidate.plan
-  if ((node !== 'emphasis' && node !== 'strong') || edits.length !== 2) return null
-  const marker = node === 'emphasis' ? '/' : '*'
-  if (edits[0]?.text !== marker || edits[1]?.text !== marker) return null
-  return { ...candidate, plan: { ...candidate.plan, edits: [
-    { ...edits[0], text: `{${marker}` }, { ...edits[1], text: `${marker}}` },
-  ] } }
-}
-
 /** A plus-free rewrite may make a literal plus report a new hint while preserving the tree. */
 function equivalentPlusRewrite(before: string, after: string, chosen: readonly Candidate[]): boolean {
   if (chosen.length === 0 || !chosen.every((candidate) => candidate.rule === 'plus-attach')) return false
@@ -501,6 +500,8 @@ interface RunResult extends PassCounts {
   /** The nodes of the output, or null where no pass changed the source. */
   index: SpanIndex | null
   findings: readonly Diagnostic[]
+  /** The findings of the output that make no span in either form. */
+  left: Marks
   /** The protected text of the output, or null where a pass rewrote a block around it: that ends the run. */
   kept: ProtectedText | null
 }
@@ -536,6 +537,7 @@ function runPasses(source: string, settings: LintOptions, withheld: Withheld, or
   const batches: Batch[] = []
   let index: SpanIndex | null = null
   let marks = withheld.marks
+  let left: Marks = new Set()
   let kept: ProtectedText | null = withheld.text
   let bytes: Uint8Array = encoder.encode(source)
   let findings: readonly Diagnostic[] = original
@@ -544,18 +546,26 @@ function runPasses(source: string, settings: LintOptions, withheld: Withheld, or
     const current: Marks = marks
     const found = candidates(bytes, findings, settings).filter((candidate) => allowed(candidate, { ...withheld, marks: current }, text))
     if (found.length === 0) break
-    const batch = quiet(bytes, verified(bytes, select(found)), findings, settings)
-    if (batch === null) break
+    const spanless = new Set<number>()
+    const batch = quiet(bytes, verified(bytes, select(found), spanless), findings, settings)
+    marks = new Set([...marks, ...spanless])
+    left = new Set([...left, ...spanless])
+    if (batch === null) {
+      // The fixes that met a pair left out here can still hold.
+      if (spanless.size > 0) continue
+      break
+    }
     const map = editMap(batch.chosen)
     batches.push({ bytes, chosen: batch.chosen, map })
     index = batch.index
     bytes = apply(bytes, batch.chosen)
     findings = batch.findings
     marks = movedMarks(marks, map)
+    left = movedMarks(left, map)
     kept = text.moved(map)
     for (const candidate of batch.chosen) applied.set(candidate.rule, (applied.get(candidate.rule) ?? 0) + 1)
   }
-  return { output: decoder.decode(bytes), applied, batches, index, findings, kept }
+  return { output: decoder.decode(bytes), applied, batches, index, findings, left, kept }
 }
 
 function chosenOf({ batches }: RunResult): Candidate[] {
@@ -571,9 +581,10 @@ interface ClosedPassResult extends PassCounts {
 
 /** Whether edits of an incomplete rule are now withheld. `complete` names a rule that may leave findings. */
 function excludeIncomplete(result: RunResult, { keys: excluded, rules }: Withheld, limit: RuleLimit, complete?: string): boolean {
-  const { kept } = result
-  const remaining: ReadonlySet<string> = new Set(result.findings.filter(({ code, range }) => range === undefined || kept === null ||
-    !meets(kept, code, { start: range.startOffset, end: range.endOffset })).map((finding) => finding.code))
+  const { kept, left } = result
+  const remaining: ReadonlySet<string> = new Set(result.findings.filter(({ code, range }) => range === undefined ||
+    (!left.has(range.startOffset) && (kept === null ||
+      !meets(kept, code, { start: range.startOffset, end: range.endOffset })))).map((finding) => finding.code))
   const incomplete = new Set([...result.applied.keys()].filter((rule) => rule !== 'snippet-in-heading-id'
     && rule !== complete
     && rule !== 'deprecated-semantic-name-form' && rule !== 'fence-title-syntax' && remaining.has(rule)))
@@ -731,7 +742,8 @@ class ClosedPass {
   #settled(result: RunResult): boolean {
     const { kept } = result
     if (kept === null || (kept.regions.length > 0 && result.applied.has('plus-attach'))) return false
-    const marks = result.batches.reduce((moved, { map }) => movedMarks(moved, map), this.#withheld.marks)
+    const withheld = result.batches.reduce((moved, { map }) => movedMarks(moved, map), this.#withheld.marks)
+    const marks = new Set([...withheld, ...result.left])
     return candidates(encoder.encode(result.output), result.findings, this.#settings)
       .every((candidate) => !allowed(candidate, { keys: new Set(), rules: new Set(), marks, text: kept, only: undefined }, kept))
   }
@@ -803,12 +815,13 @@ export function fixEditsFor(source: string, diagnostic: Diagnostic): SourceEdit[
   const bytes = encoder.encode(source)
   if (diagnostic.range === undefined || diagnostic.range.endOffset > bytes.length) return null
   const found = candidates(bytes, [diagnostic])
-  if (found.length === 0 || verified(bytes, found) === null) return null
+  const holding = found.length === 0 ? undefined : verified(bytes, found)?.chosen
+  if (holding === undefined) return null
   // The one edit alone must keep each reference, as `[**N**]` whose definition keeps its label.
   const before = readReferences(parse(bytes, { positions: true }), bytes)
   if (before.uses.length > 0) {
-    const fixed = apply(bytes, found)
-    if (lostUses(before, readReferences(parse(fixed, { positions: true }), fixed), [editMap(found)]).length > 0) return null
+    const fixed = apply(bytes, holding)
+    if (lostUses(before, readReferences(parse(fixed, { positions: true }), fixed), [editMap(holding)]).length > 0) return null
   }
-  return found[0]!.plan.edits.map((edit) => ({ startOffset: edit.start, endOffset: edit.end, replacement: edit.text }))
+  return holding[0]!.plan.edits.map((edit) => ({ startOffset: edit.start, endOffset: edit.end, replacement: edit.text }))
 }

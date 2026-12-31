@@ -115,16 +115,16 @@ describe('fix', () => {
     expect(JSON.parse(JSON.stringify(result))).toEqual(result)
   })
 
-  it('fixes two-star pairs next to letters even when the replacement stays text', () => {
+  it('fixes two-star pairs next to letters with the braced form', () => {
     for (const source of ['x**b**y', 'x**b** y', 'x **b**y']) {
       expect(lint(source).some((entry) => entry.code === 'markdown-strong-double-star')).toBe(true)
-      expect(fix(source).output).toBe(source.replaceAll('**', '*'))
+      expect(fix(source).output).toBe(source.replace('**b**', '{*b*}'))
     }
   })
 
-  it('withholds a partial double-star fix when another pair on the line cannot hold', () => {
-    const source = '**_**a_b**_**\n'
-    expect(fix(source).output).toBe(source)
+  // C2-I-055: the braced form has no condition on the characters around it, so both pairs hold.
+  it('fixes two double-star pairs on one line that hold only in the braced form', () => {
+    expect(fix('**_**a_b**_**\n').output).toBe('{*_*}a_b{*_*}\n')
   })
 
   it('matches the CLI fix pass on each habit', () => {
