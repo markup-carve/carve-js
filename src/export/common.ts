@@ -205,8 +205,13 @@ function checkExportOption(name: string, value: unknown, own: readonly string[],
   throw unreadOption(name)
 }
 
-function leadingFrontmatter({ children: [first] }: DocumentNode): FrontmatterNode | undefined {
-  return first?.type === 'frontmatter' ? first : undefined
+/** The leading frontmatter, as an object of its own: a supplied tree may hold the same object in a second place. */
+function leadingFrontmatter({ children }: DocumentNode): FrontmatterNode | undefined {
+  const [first] = children
+  if (first?.type !== 'frontmatter') return undefined
+  const own = { ...first }
+  children[0] = own
+  return own
 }
 
 /** Validates `document`, then expands and resolves a copy, so the caller's tree is not changed. */

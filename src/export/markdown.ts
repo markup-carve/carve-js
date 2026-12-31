@@ -741,7 +741,8 @@ function unwrittenNoteMetadata(x: Exporter): void {
   const pending: { node: Node, lost: boolean }[] = [{ node: x.document, lost: false }]
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
     const { node } = next
-    const lost = next.lost || (node.type === 'footnote' && !written.has(node))
+    // A snippet can refer to a note inside one that is not written, so each note decides for itself.
+    const lost = node.type === 'footnote' ? !written.has(node) : next.lost
     if (lost && node.type === 'frontmatter') metadataLoss(x, node)
     for (const child of writtenLists(x, node).flat().reverse()) pending.push({ node: child, lost })
   }

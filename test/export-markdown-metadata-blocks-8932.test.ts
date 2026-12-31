@@ -88,6 +88,23 @@ describe('Markdown export of metadata blocks (C2-T-086, carve#8932)', () => {
     expect(lost(result)).toEqual([[CODE, '/children/2/children/1/children/0', 'c.crv']])
   })
 
+  it('reports a block once where a snippet refers to a note inside a repeated definition', () => {
+    const files = { 'define.crv': '{$s}: x[^1]\n\n[^1]: note B\n\n    {{ c.crv }}\n', 'c.crv': '---\nt: c\n---\n\nChapter.\n' }
+    const result = run('a[^1] {{ $s }}\n\n[^1]: note A\n\n[^1]: lost\n\n    {{ define.crv }}\n', files)
+    expect(result.output).toContain('Chapter.')
+    expect(lost(result)).toHaveLength(1)
+  })
+
+  it('reports the second place of an object that is also the leading frontmatter', () => {
+    const tree = parse('---\na: b\n---\n\nText.\n')
+    const [first] = tree.children
+    if (first !== undefined) tree.children.push(first)
+    const { output, diagnostics } = toMarkdown(tree)
+    expect(output).toBe('---\na: b\n---\n\nText.\n')
+    expect(diagnostics.map(({ code, path }) => [code, path])).toEqual([[CODE, '/children/2']])
+    expect(tree.children[0]).toBe(first)
+  })
+
   it('leaves the plain-text and ANSI exports as they are', () => {
     const tree = parse('Text.\n\n---yaml\na: b\n---\n')
     for (const write of [toPlainText, toAnsi]) expect(write(tree).diagnostics).toEqual([])
