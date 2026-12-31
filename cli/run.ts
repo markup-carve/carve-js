@@ -535,8 +535,12 @@ function flattenFile(path: string, display: string, bytes: Uint8Array, args: Par
   let flat: ReturnType<typeof flatten>
   try { flat = flatten(result.tree) }
   catch (error) {
-    if (!(error instanceof CarveWriteError)) throw error
-    throw writerRefusal(display, bytes, error)
+    if (error instanceof CarveWriteError) throw writerRefusal(display, bytes, error)
+    // C2-T-048, C2-A-171: each included file counts its levels from 0, and one file has no place for the sum of them.
+    if (error instanceof CarveTreeError && error.reason === 'too-deep') {
+      throw new FileFailure('flatten-changed', `${display}: one file would render differently; the included files together are nested deeper than one file can be`, { status: 1 })
+    }
+    throw error
   }
   if (!flat.same) {
     throw new FileFailure('flatten-changed', `${display}: one file would render differently; a footnote, reference or abbreviation key is defined in more than one file`, { status: 1 })
