@@ -403,10 +403,15 @@ function combinedDeclarations(document: Fields, envelope?: Readonly<Record<strin
   return [...root, ...outside]
 }
 
+/** The checks that a deep tree put off, each of which can put off more. */
+function checkPending({ pending }: TreeFacts): void {
+  for (let check = pending.pop(); check !== undefined; check = pending.pop()) check()
+}
+
 function checkRoot(document: Fields, tree: TreeFacts, contents: number): void {
   if (contents > 1) tree.copies = { contents }
   checkFields(document, 'document', RULES.get('document')!, '', { depth: 0, fallbacks: 0, tree })
-  for (let check = tree.pending.pop(); check !== undefined; check = tree.pending.pop()) check()
+  checkPending(tree)
 }
 
 /** Refuses `document` unless it is a tree of contract 3.0. `contents` above 1 admits a view with snippet copies nested that deep. */
@@ -482,6 +487,7 @@ export function fragmentValidator(declarations: NonNullable<DocumentNode['extens
       declarations: declared, registry, headerIds: new Set(), headerReferences: [], sourcePositions: undefined }
     const walk: Walk = { depth: 0, fallbacks: 0, tree }
     checkList(children, '/children', content, walk)
+    checkPending(tree)
     checkReferences({ type: 'document', children }, tree)
   }
 }

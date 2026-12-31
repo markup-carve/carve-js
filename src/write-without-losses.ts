@@ -1,6 +1,6 @@
 // C2-W-002, C2-W-117: a loss that every spelling has keeps its group from reading back, which stops the repair of the texts
 // beside it. The group is then judged, and written once more where it has to be, as the tree without what was lost.
-import { captionedFence, captionOf, childNodes, type DocumentNode, isInlineParent, type Node } from './ast.ts'
+import { captionedFence, captionOf, childNodes, type DocumentNode, isInlineParent, isQualifiedExtension, type Node } from './ast.ts'
 import { pushAll } from './arrays.ts'
 import type { Diagnostic } from './diagnostics.ts'
 import type { groupEnd } from './write-group-shape.ts'
@@ -303,7 +303,8 @@ function emptyCaptions(nodes: readonly Node[]): LostPart[] {
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     const part = emptyCaption(node)
     if (part !== null) found.push(part)
-    if (node.type !== 'table' && !isInlineParent(node)) pushAll(pending, childNodes(node))
+    // An extension writes its record or its fallback in place of its slots.
+    if (node.type !== 'table' && !isInlineParent(node) && !isQualifiedExtension(node)) pushAll(pending, childNodes(node))
   }
   return found
 }

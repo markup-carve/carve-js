@@ -61,4 +61,13 @@ describe('the openers of a reported kind beside a lost caption or field', () => 
       children: [{ type: 'list_item', children: [{ type: 'paragraph', children: inlines() }] }] }))
       .toEqual({ source: '- \\*{,s,} .\\*[/i/\n', losses: [['field-unspellable', '/children/0/spacing']] })
   })
+
+  it('reports nothing of the slots of an extension, whose fallback is written', () => {
+    const quote = { type: 'block_quote', caption: { type: 'caption', children: [] }, children: [{ type: 'paragraph', children: inlines() }] }
+    const document = { type: 'document', astVersion: '3.0', extensions: [{ name: 'x.y', version: '1', required: false, slots: [] }],
+      children: [{ type: 'block_extension', name: 'x.y', version: '1', children: [quote],
+        fallback: [{ type: 'paragraph', children: [{ type: 'text', value: 'f' }] }] }] } as unknown as DocumentNode
+    expect(writeWithDiagnostics(document).diagnostics.map(({ path }) => path))
+      .not.toContain('/children/0/children/0/caption')
+  })
 })
