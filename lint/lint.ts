@@ -1,4 +1,5 @@
 import { CONTENT_TYPES, markContent, maskLeaf, maskLine, OPAQUE_LEAF_TYPES } from '../src/lint-source.ts'
+import { expandedHeadings } from './expanded-headings.ts'
 import { lintSnippets, reconcileSnippetFootnotes, SNIPPET_RULES } from './snippets.ts'
 import { childNodes, cloneTree, forEachSlot, type DocumentNode, type Node, SOURCE_ORDER } from '../src/ast.ts'
 import { NODE_SLOTS } from '../src/ast-tables.ts'
@@ -600,6 +601,11 @@ function lintSource(source: string, options: LintOptions, facts?: SourceFacts, p
   const context = createContext(source, options, new Map(parsed.layout.nodes.map((entry) => [entry.path, entry])))
   context.frontmatterOpens = leading
   context.resolved = parsed.resolved
+  const expanded = expandedHeadings(source, parsed.resolved)
+  if (expanded !== undefined) {
+    context.expanded = expanded
+    context.resolved = expanded.resolved
+  }
   context.joined = parsed.joined
   context.contentLines = parsed.contentLines
   const { authored } = parsed
