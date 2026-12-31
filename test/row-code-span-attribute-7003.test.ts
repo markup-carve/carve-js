@@ -110,7 +110,6 @@ it('C2-W-117: a row that no escape keeps is reported where the backticks of its 
 })
 
 it.each([
-  ['that the first write reports at the table', '|\\`[]{k="\\`\\"``"}```[](`)`|` \\`\\`x`x``|{k="`"}'],
   ['that the first write reports in its cells', '|{k="`"}```[](`)`|` \\`\\`|`[](`` "``")|'],
   ['that the first write reports at its columns', '|\\`|{k="\\`\\"``"}```[](`)`|`\\``||{k="`"}'],
 ])('C2-W-117: a row that gets another cell from the backticks of its text is reported, %s', (_name, line) => {
@@ -119,6 +118,7 @@ it.each([
   const { source, diagnostics } = writeWithDiagnostics(tree)
   expect(treesEqual(parse(source), tree)).toBe(false)
   expect(diagnostics.map(({ code, path }) => [code, path])).toEqual([['structure-unspellable', '/children/0']])
+  expect(diagnostics[0]?.range).toEqual({ startOffset: 0, endOffset: line.length })
 })
 
 it.each(['x y', '`` ', '`` a'])('C2-W-117: the class "%s" is reported in a row that is written again', (name) => {
@@ -142,6 +142,29 @@ it.each([
   const { source, diagnostics } = writeWithDiagnostics(tree)
   expect(diagnostics).toEqual([])
   expect(treesEqual(parse(source), tree), source).toBe(true)
+})
+
+it.each([
+  ['the row attribute alone where the text closes in its cell', '| [a](u``) `` | [a](u``) |{t="\\`\\`|"}'],
+  ['the first of two backticks where the other closes in a destination', '|{k="\\``"} [a](u`) |{t="`|"}'],
+  ['the first of three backticks', '|{k="\\```"} [a](u``) |{t="``|"}'],
+  ['the first of two backticks in a title', '| [a](x "\\``") [a](u`) | b |{t="`|"}'],
+  ['two of the three runs of one value', '|\\`[]{k="\\`\\"``"}```[](`)`|` \\`\\`x`x``|{k="`"}'],
+])('C2-B-169, C2-W-088: a row escapes only %s', (_name, line) => {
+  expectWritten(line)
+})
+
+it.each([
+  ['beside a destination', '| {k="`"}[](`) | {k="`"} \\`\\` \\`\\` |{t="``|"}'],
+  ['in a row that has no other spelling', '| {k="``"} {k="\\`"} \\` | {k="`"} `c` [](`) |{t="\\`|"}'],
+  ['in two cells', '| `` a [](``) | {k="``"}`` {k="``"} | \\`\\` {k="`"}[](`) |{t="\\`|"}'],
+])('C2-W-088: a backtick takes no backslash in an attribute block that is text, %s', (_name, line) => {
+  expectWritten(line)
+})
+
+it('C2-W-011: a row that reads back keeps no report of the write before its escapes', () => {
+  const line = '| {k="\\`"} \\` \\` |{t="\\`\\`|"}\n| {k="`"}\\` {k="``"} | \\`\\`{k="`"}[](`) |{t="`|"}'
+  expectWritten(line)
 })
 
 it('C2-B-169: the text of a cell takes the escape before the row attribute does', () => {

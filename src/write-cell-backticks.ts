@@ -151,9 +151,10 @@ function rowRuns(w: Writer, row: TableRowNode, linesOf: FragmentLines): Map<numb
 
 /**
  * A backtick of a text in a run that another one would close: `crossing` where the line, read from its start, pairs it with
- * one of another cell or the row attribute, and `cells` where a run of a text or a code span closes it.
+ * one of another cell or the row attribute, `cells` where a run of a text or a code span closes it, `row` where one of the
+ * row attribute does, and `held` where that one does only once the pair that holds the backtick in its cell is escaped.
  */
-export type PairedBacktick = readonly [node: TextNode, at: number, by: 'crossing' | 'cells' | 'row']
+export type PairedBacktick = readonly [node: TextNode, at: number, by: 'crossing' | 'cells' | 'row' | 'held']
 
 /** For each length the places of the `runs` that close it, the last one first. */
 function closersOf(runs: readonly Run[]): Map<number, number[]> {
@@ -168,20 +169,23 @@ function closersOf(runs: readonly Run[]): Map<number, number[]> {
   return closers
 }
 
-/** The runs in texts that open a pair across a cell pipe, as the line of `runs` reads from its start. */
-function crossingRuns(runs: readonly Run[]): PairedBacktick[] {
-  const found: PairedBacktick[] = []
+/** The runs in texts that open a pair across a cell pipe, as the line of `runs` reads from its start, and those in a pair of one cell. */
+function crossingRuns(runs: readonly Run[]): { crossing: PairedBacktick[], held: ReadonlySet<Run> } {
+  const crossing: PairedBacktick[] = []
+  const held = new Set<Run>()
   const closers = closersOf(runs)
   let closed = -1
-  for (const [at, { node, offsets, opens, cell }] of runs.entries()) {
+  for (const [at, run] of runs.entries()) {
+    const { node, offsets, opens, cell } = run
+    if (at <= closed) held.add(run)
     const places = closers.get(opens.at(-1) ?? 0) ?? []
     while ((places.at(-1) ?? Infinity) <= at) places.pop()
     const close = places.at(-1)
     if (at <= closed || close === undefined) continue
     if (runs[close]?.cell === cell) closed = close
-    else if (node !== null) for (const offset of offsets) found.push([node, offset, 'crossing'])
+    else if (node !== null) for (const offset of offsets) crossing.push([node, offset, 'crossing'])
   }
-  return found
+  return { crossing, held }
 }
 
 /**
@@ -194,16 +198,18 @@ export function pairedBackticks(w: Writer, row: TableRowNode, linesOf: FragmentL
   const behind = runLengths(braceBlock(row))
   return [...rowRuns(w, row, linesOf)].flatMap(([line, written]) => {
     const attribute = (line === 0 ? behind : []).map((size): Run => ({ node: null, offsets: [], closes: [size], opens: [], cell: -1 }))
-    const crossing = crossingRuns([...written, ...attribute])
+    const { crossing, held } = crossingRuns([...written, ...attribute])
     const runs = written.filter(({ bare }) => bare !== true)
     const closers = new Set<number>()
     const allClosers = new Set(line === 0 ? behind : [])
-    const paired = runs.reverse().flatMap(({ node, offsets, closes, opens }) => {
+    const paired = runs.reverse().flatMap((run) => {
+      const { node, offsets, closes, opens } = run
       const inCells = node !== null && opens.some((size) => closers.has(size))
       const inRow = node !== null && opens.some((size) => allClosers.has(size))
       for (const size of inCells ? [1] : closes) closers.add(size)
       for (const size of inRow ? [1] : closes) allClosers.add(size)
-      return inRow || inCells ? offsets.map((at): PairedBacktick => [node, at, inCells ? 'cells' : 'row']) : []
+      const by = inCells ? 'cells' : held.has(run) ? 'held' : 'row'
+      return inRow || inCells ? offsets.map((at): PairedBacktick => [node, at, by]) : []
     })
     return [...crossing, ...paired]
   })

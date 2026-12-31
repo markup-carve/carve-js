@@ -1,13 +1,13 @@
 // C2-W-088: a loss ends the escape rounds of a block, and the backticks of its texts keep the escapes of the last round.
 // Two of them can form a span. Such a block is written again with a backslash at every backtick of its texts.
 import { buildSource } from './ast-blocks.ts'
-import { treeKey } from './ast-json.ts'
+import { treeKey, treesEqual } from './ast-json.ts'
 import { type DocumentNode, forEachSlot, isBreak, isInlineParent, type Node, nodeAt, type TableRowNode, type TextNode } from './ast.ts'
 import { type Diagnostic, inDocumentOrder } from './diagnostics.ts'
 import { formKey } from './write-form-tables.ts'
-import { joinedCellLosses, rowsOf, unnamedSpanLosses, withoutStandingSpans } from './write-joined-cells.ts'
+import { joinedCellLosses, lossAt, rowsOf, unnamedSpanLosses, withoutStandingSpans } from './write-joined-cells.ts'
 import { withSettledCells } from './write-standing-cells.ts'
-import { lossOf } from './write-state.ts'
+import { blockTicks, literalTickLosses, literalTicks } from './write-literal-ticks.ts'
 import { CODE_LIKE, CODE_MARK, ESCAPE_MARK } from './write-tables.ts'
 import { isLineComment } from './write-authored-content.ts'
 import { unescaped } from './write-live-losses.ts'
@@ -277,16 +277,17 @@ export function unusedCharacter(source: string, code: number): string {
 
 /**
  * Puts the characters `slash` and `tick` for every backtick of the texts of `leaf`, and `slash` twice for a backslash in
- * front of one, which is written as two.
+ * front of one, which is written as two. With `apart`, those in an attribute block stay as they are.
  */
-function mark({ texts, joined }: Leaf, slash: string, tick: string): void {
+function mark({ texts, joined }: Leaf, slash: string, tick: string, apart: boolean): void {
   let beforeTick = false
   for (const text of [...texts].reverse()) {
     const { value } = text
     let end = value.length
+    const bare = apart ? blockTicks(value) : undefined
     while (value[end - 1] === ESCAPE_MARK) end--
-    text.value = value.slice(0, end).replace(/\\*`|\\+/gu, (run) =>
-      run.endsWith(CODE_MARK) ? slash.repeat(2 * run.length - 1) + tick : run) +
+    text.value = value.slice(0, end).replace(/\\*`|\\+/gu, (run, at: number) =>
+      run.endsWith(CODE_MARK) && bare?.has(at + run.length - 1) !== true ? slash.repeat(2 * run.length - 1) + tick : run) +
       (beforeTick ? slash.repeat(2 * (value.length - end)) : value.slice(end))
     beforeTick = joined.has(text) && (end === 0 ? beforeTick : /^\\*`/u.test(value))
   }
@@ -301,15 +302,16 @@ interface EscapedWrite<Written> {
 /**
  * The write of `document` with every backtick of the texts in the leaves `chosen` escaped. Two characters that are no
  * markup stand for each of them in the write, so the escapes of the other characters are those of the text without a span.
+ * With `apart`, the backticks in an attribute block take no escape: where such a block has no host, a backslash in it is text.
  */
 function writeEscaped<Written extends LossyWrite>(document: DocumentNode, first: Written, chosen: ReadonlySet<string>,
-  write: (tree: DocumentNode) => Written): EscapedWrite<Written> {
+  apart: boolean, write: (tree: DocumentNode) => Written): EscapedWrite<Written> {
   const copy = copySlotTree(document)
   const marked = [...leavesOf(copy)].flatMap(([path, leaf]) => chosen.has(path) ? [leaf] : [])
   const held = first.output.source + marked.flatMap(({ texts }) => texts.map(({ value }) => value)).join('')
   const tick = unusedCharacter(held, FIRST_PRIVATE)
   const slash = unusedCharacter(held + tick, FIRST_PRIVATE)
-  for (const leaf of marked) mark(leaf, slash, tick)
+  for (const leaf of marked) mark(leaf, slash, tick, apart)
   const written = write(copy)
   const source = written.output.source.replaceAll(slash, ESCAPE_MARK).replaceAll(tick, CODE_MARK)
   const clean = (text: string): string => text.replaceAll(slash, '').replaceAll(tick, CODE_MARK).replaceAll(ESCAPE_MARK + ESCAPE_MARK, '')
@@ -340,7 +342,7 @@ function lostTables(document: DocumentNode, split: ReadonlySet<string>, before: 
   const named = pathsAbove(now)
   return [...split].flatMap((path) => {
     const table = known.has(path) && !named.has(path) ? nodeAt(document, path) : null
-    return table === null ? [] : [{ ...lossOf(table, null), path }]
+    return table === null ? [] : [lossAt(table, null, path)]
   })
 }
 
@@ -364,10 +366,28 @@ function withReports<Written extends LossyWrite>(document: DocumentNode, written
 /** A write with escapes, the stray spans that it leaves and how many nodes of the tree its source holds. */
 type Attempt<Written> = readonly [written: Written, left: Strays, held: number]
 
+type Gains = (back: DocumentNode) => boolean
+
+/** `written`, which reads as its tree: a report of the write with the stand-ins is not one of its source. */
+function withoutLosses<Written extends LossyWrite>(written: Written): Written {
+  const diagnostics = written.output.diagnostics.filter(({ code }) => code !== 'structure-unspellable' && code !== 'field-unspellable')
+  return { ...written, output: { ...written.output, diagnostics } }
+}
+
+/** `second` where it is an attempt that has fewer reports than `first` and no more stray spans or fewer nodes. */
+function betterOf<Written extends LossyWrite>(first: Attempt<Written> | undefined,
+  second: Attempt<Written> | undefined): Attempt<Written> | undefined {
+  if (first === undefined || second === undefined) return second ?? first
+  const isBetter = second[0].output.diagnostics.length < first[0].output.diagnostics.length && second[1].count <= first[1].count &&
+    second[2] >= first[2]
+  return isBetter ? second : first
+}
+
 /**
  * The write of `document`. Where it reads as a span the tree does not hold, the leaves with one are written with every
- * backtick of their texts escaped, if that gives fewer such spans and no fewer of the nodes. Of two that hold as many
- * nodes, the one with fewer reports stands. With `whole`, no table repair follows, so the other cells of a row count too.
+ * backtick of their texts escaped, if that gives the tree, or fewer such spans and no fewer of the nodes. Of two that hold
+ * as many nodes, the one with fewer reports stands. With `whole`, no table repair follows, so the other cells of a row
+ * count too.
  */
 function writtenAgain<Written extends LossyWrite>(document: DocumentNode, whole: boolean,
   write: (tree: DocumentNode) => Written): Written {
@@ -382,16 +402,26 @@ function writtenAgain<Written extends LossyWrite>(document: DocumentNode, whole:
   const held = heldNodes(leaves, read)
   const taken = new Set([...leaves.values()].flatMap((leaf) => [...leaf.taken]))
   const othersOf = (written: Written): number => otherLosses(document, written, taken)
-  const escaped = (wanted: (leaf: Leaf) => boolean, gains?: (back: DocumentNode) => boolean): Attempt<Written> | undefined => {
-    const chosen = [...leaves].filter(([, leaf]) => wanted(leaf) && holdsMark(leaf))
+  const escaped = (wanted: (leaf: Leaf) => boolean, gains?: Gains): Attempt<Written> | undefined => {
+    const chosen = [...leaves].flatMap(([path, leaf]) => wanted(leaf) && holdsMark(leaf) ? [path] : [])
     if (chosen.length === 0) return undefined
-    const { second, joinedIn } = writeEscaped(document, first, new Set(chosen.map(([path]) => path)), write)
+    const bulk = escapedWith(chosen, false, gains)
+    const isWhole = bulk?.[0].output.diagnostics.length === 0
+    if (isWhole || !chosen.some((path) => leaves.get(path)?.texts.some(({ value }) => blockTicks(value).size > 0))) return bulk
+    return betterOf(bulk, escapedWith(chosen, true, gains))
+  }
+  const escapedWith = (chosen: readonly string[], apart: boolean, gains?: Gains): Attempt<Written> | undefined => {
+    const { second, joinedIn } = writeEscaped(document, first, new Set(chosen), apart, write)
     const back = readOf(second)
     const kept = heldNodes(leaves, back)
     if (gains?.(back) === false || kept < held || (kept === held && othersOf(second) > othersOf(first))) return undefined
     const left = straysOf(leaves, second, back)
     const isBetter = left.count < strayed.count || (gains !== undefined && left.count === strayed.count && kept > held)
-    return isBetter ? [withReports(document, second, back, joinedIn(back), first), left, kept] : undefined
+    if (treesEqual(document, back)) return [withoutLosses(second), left, kept]
+    if (!isBetter) return undefined
+    const literal = literalTicks(leaves, chosen, leavesOf(back, true))
+    const losses = [...joinedIn(back), ...literalTickLosses(document, leaves, literal, second.output.diagnostics)]
+    return [withReports(document, second, back, losses, first), left, kept]
   }
   // Where the source splits or joins leaves, the ones with a report stand for those with a stray span.
   // The other cells of their rows are escaped too where the source then holds more.

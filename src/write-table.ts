@@ -466,6 +466,8 @@ function writtenRow(grid: RowGrid, row: TableRowNode, flags: number, head: boole
   return parted ?? (forms.length === 0 ? bareRow : write(TICKED_CELL | PIPED_CELL))
 }
 
+const TICK_CHOICES = [{ apart: false, partly: false }, { apart: true, partly: false }, { apart: false, partly: true }]
+
 /** C2-B-169: the row with each backtick of its titles and values escaped only where it would pair across cells, or null. */
 function tickedRow(grid: RowGrid, row: TableRowNode, bareRow: WrittenRow, write: (form: number) => WrittenRow): WrittenRow | null {
   const w = grid.writer
@@ -473,16 +475,20 @@ function tickedRow(grid: RowGrid, row: TableRowNode, bareRow: WrittenRow, write:
   // Of the row attribute alone, an escape parts only a run of two or more.
   if (!quoted && !bareRow.attribute.includes(CODE_MARK + CODE_MARK)) return null
   // The repair escapes the text of a cell first; until then a pair that such text can open is left to it.
-  const fixed = pairedBackticks(w, row, (cell, count) => fragmentLines(w, grid.table, row, cell, count)).length === 0
+  const fixed = pairedBackticks(w, row, (cell, count) => fragmentLines(w, grid.table, row, cell, count))
+    .every(([, , by]) => by === 'held')
   if (!quoted && !fixed) return null
   for (const form of PIPE_FORMS) {
     const bare = form === 0 ? bareRow : write(form)
     const ticked = write(form | TICKED_CELL | TICKED_BLOCKS | TICKED_ROW)
-    const results = [false, true].flatMap((apart) => partedRow(bare, ticked, fixed, apart) ?? [])
+    let isParted = false
+    for (const choice of TICK_CHOICES) {
+      const result = partedRow(bare, ticked, { ...choice, fixed })
+      if (result !== null && !splitsOtherwise(result)) return result
+      isParted ||= result !== null
+    }
     // An escaped pipe parts no backticks.
-    if (results.length === 0) return null
-    const result = results.find((row) => !splitsOtherwise(row))
-    if (result !== undefined) return result
+    if (!isParted) return null
   }
   return null
 }
