@@ -635,6 +635,7 @@ export function compareGroup(w: Writer, document: DocumentNode, group: readonly 
   const source = `${first ? '' : '\n'}${w.lines.join('\n')}\n`
   const check = createCheck(w, stageB, rescueRound)
   check.source = source
+  check.firstLine = first ? 1 : 2
   check.group = group
   const parsed = withLeadingComments(group, parsedGroup ?? parseChunk(w, source))
   w.parsed = parsed
@@ -648,7 +649,7 @@ export function compareGroup(w: Writer, document: DocumentNode, group: readonly 
   if (escapeTableCloser(w, check, group, parsed)) return check
   withLinkSpellings(w, null, () => {
     compareBlocks(check, group, parsed.children, document)
-    escapeOpeners(check, parsed, first ? 1 : 2)
+    escapeOpeners(check, parsed, check.firstLine ?? 1)
     placeOpenedLineEscapes(check)
     dropStandIns(check)
   })

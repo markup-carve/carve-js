@@ -362,6 +362,40 @@ function contentStart(block: Node): Node['pos'] {
   return (attributed ? block.children[0]?.pos : undefined) ?? block.pos
 }
 
+/** The place of the paragraph `block` in the written lines, which start on the line `offset` of its parse. */
+function paragraphPlace(block: Node, offset: number): number | null {
+  const pos = contentStart(block)
+  return pos === undefined ? null : (pos.startLine - offset) * PLACE_COLUMNS + pos.startColumn - 1
+}
+
+/** Where the paragraph `e` was written, behind the blanks in front of its first node. */
+function writtenPlace(w: Writer, e: ParagraphNode, place: number): number {
+  const first = e.children[0]
+  return place + (first === undefined ? 0 : w.lineBlanks.get(first)?.length ?? 0)
+}
+
+/**
+ * C2-W-088: a line of a paragraph above that opened a block gives the parse more blocks than the tree. The index from
+ * which the comparison reads on for `e`: a later paragraph that starts where `e` was written, so `e` opened nothing,
+ * or else `from`.
+ */
+export function readFrom(c: Check, e: Node, as: readonly Node[], from: number): number {
+  const { firstLine } = c
+  if (!c.stageB || firstLine === null || e.type !== 'paragraph' || as[from]?.type === 'paragraph') return from
+  const written = c.w.starts.get(e)
+  if (written === undefined) return from
+  const place = writtenPlace(c.w, e, written)
+  for (let at = from + 1; at < as.length; at++) {
+    const block = as[at]
+    if (block?.type === 'paragraph' && paragraphPlace(block, firstLine) === place) {
+      // The lines above still hold the opener of the additional block (`escapeOpeners`).
+      c.misaligned = true
+      return at
+    }
+  }
+  return from
+}
+
 /** Records the start of `block`, in a container that starts on the line `container`. */
 function readStart(block: Node, offset: number, container: number, starts: Starts): void {
   const pos = block.pos
@@ -370,8 +404,8 @@ function readStart(block: Node, offset: number, container: number, starts: Start
   if (block.type === 'paragraph') {
     // The block starts on its first attribute line, which is the line that opens it below a paragraph.
     starts.containers.set(line, { container, column: pos.startColumn - 1 })
-    const content = contentStart(block) ?? pos
-    starts.paragraphs.add((content.startLine - offset) * PLACE_COLUMNS + content.startColumn - 1)
+    const place = paragraphPlace(block, offset)
+    if (place !== null) starts.paragraphs.add(place)
     return
   }
   if (block.type === 'line') {
@@ -439,9 +473,7 @@ function lineFeedsIn(c: Check, node: Node): number {
 function escapeOpenerLines(c: Check, e: ParagraphNode, place: number, starts: Starts): void {
   const { paragraphs, columns } = starts
   const top = e.children
-  // The parse starts the paragraph behind the blanks that are written in front of its first node.
-  const blanks = top[0] === undefined ? undefined : c.w.lineBlanks.get(top[0])
-  const reads = paragraphs.has(place + (blanks?.length ?? 0))
+  const reads = paragraphs.has(writtenPlace(c.w, e, place))
   if (!reads && hasOpenerShape(top, 0) && !isPending(c, top[0])) escapeLineStart(c, top, 0, e)
   let line = Math.floor(place / PLACE_COLUMNS)
   const firstLine = line

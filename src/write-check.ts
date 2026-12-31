@@ -52,6 +52,7 @@ export { escapeContentConstruct, escapeAcrossCloser } from './write-probes.ts'
 
 import { isLeafBlock, reportUnheld } from './write-block-openers.ts'
 export { hasOpenerShape, isPending, escapeOpeners } from './write-block-openers.ts'
+import { readFrom } from './write-block-openers.ts'
 export {
   simpleSpanForest, extendChains, holdsPairingMark, closerOf, noneForms,
   escapeContentLine, unformable, mayCross, MAX_ACROSS, outerInlines, aroundMarks, reportOpeners,
@@ -745,16 +746,23 @@ function enterSplit(c: Check, parts: readonly Node[] | undefined, e: Node): [rea
   return parts === undefined ? null : [parts, 0]
 }
 
+/** `compareBlock`, for which a paragraph `behind` an additional block of the parse asks nothing where it reads the same. */
+function compareAligned(c: Check, e: Node, block: Node, absorbed: boolean, behind: boolean): boolean {
+  return (behind && c.stageB && e.type === 'paragraph' && treesEqual(e, block)) || compareBlock(c, e, block, absorbed)
+}
+
 /** Compares the blocks `es` with their parse `as` in order. Returns false where the blocks behind cannot be compared. */
 function compareInOrder(c: Check, { es, as, split }: AlignedBlocks, absorbed: boolean): boolean {
   let read = 0
+  const before = changes(c)
   for (let at = 0; at < es.length && read < as.length; at++) {
     // A lost block that reads as the last block of the one above is reported once, not with every container it joined.
     const takes = at === es.length - 1 ? absorbed : es.length - at > as.length - read && c.w.lost.has(es[at + 1]!)
     const e = es[at]!
+    if (changes(c) > before) read = readFrom(c, e, as, read)
     const block = as[read++]!
     const [roots, from] = enterSplit(c, split.get(block), e) ?? [as, read - 1]
-    if (!compareBlock(c, e, block, takes)) {
+    if (!compareAligned(c, e, block, takes, read - 1 > at)) {
       if (block.type !== 'paragraph') repairOpenedLine(c, childNodes(e), e, block)
       return resumeLeafLine(c, e, roots, from)
     }

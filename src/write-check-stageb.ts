@@ -534,7 +534,7 @@ function lineNodes(nodes: readonly Node[]): readonly Node[] {
  */
 export function resumeLeafLine(c: Check, e: Node | undefined, as: readonly Node[], from: number): false {
   const base = as[from]?.pos?.startLine
-  if (e !== undefined && base !== undefined) resumeLines(c, e, base, base + 1, as.slice(from))
+  if (e !== undefined && base !== undefined) resumeLines(c, e, base, base + 1, as, from)
   return false
 }
 
@@ -598,16 +598,21 @@ export function resumeEndedLeaf(c: Check, e: Node | undefined, as: readonly Node
   if (e === undefined || pos === undefined || a?.type !== 'paragraph' || at + 1 >= as.length) return
   // Only a parse with fewer lines than the tree paragraph's breaks ended early; others need no walk.
   if (e !== c.splitLeaf && childNodes(e).filter(isBreak).length <= pos.endLine - pos.startLine) return
-  resumeLines(c, e, pos.startLine, pos.endLine + 1, as.slice(at + 1))
+  resumeLines(c, e, pos.startLine, pos.endLine + 1, as, at + 1)
+}
+
+/** The lines of the written source, split once: a comparison can resume in every paragraph of the group. */
+function sourceLines(c: Check): readonly string[] {
+  return c.sourceLines ??= c.source?.split('\n') ?? []
 }
 
 /**
- * Compare the inlines of paragraph `e` from its first line at or below `min` that a paragraph of `roots` reads too.
- * A line of `e` where `roots` opens another block reports its opener first (C2-W-092).
+ * Compare the inlines of paragraph `e` from its first line at or below `min` that a paragraph of `roots`, read from the
+ * index `from` on, reads too. A line of `e` where `roots` opens another block reports its opener first (C2-W-092).
  */
-function resumeLines(c: Check, e: Node, base: number, min: number, roots: readonly Node[]): void {
+function resumeLines(c: Check, e: Node, base: number, min: number, roots: readonly Node[], from: number): void {
   if (!c.stageB || e.type !== 'paragraph') return
-  const lines = new LineStarts(roots, c.source?.split('\n') ?? [])
+  const lines = new LineStarts(roots, from, sourceLines(c))
   const children = e.children
   let line = base
   for (const [k, node] of children.entries()) {
@@ -652,8 +657,11 @@ function openerLine(block: Node, source: readonly string[]): number {
 
 /** What the parsed blocks hold at the start of each line, asked for in growing line order with one forward pass. */
 class LineStarts {
-  /** The blocks still to visit, in reverse document order; leaf blocks are not entered. */
-  private readonly pending: Node[]
+  /** The blocks below the root block that are still to visit, in reverse document order; leaf blocks are not entered. */
+  private readonly pending: Node[] = []
+  private readonly roots: readonly Node[]
+  /** The index of the next root block to visit. */
+  private root: number
   private block: Node | undefined
   private child = 0
   /** The block that opened at the line last asked for. */
@@ -664,11 +672,11 @@ class LineStarts {
   /** The lines of the written source the blocks were parsed from. */
   private readonly source: readonly string[]
 
-  constructor(roots: readonly Node[], source: readonly string[]) {
+  constructor(roots: readonly Node[], from: number, source: readonly string[]) {
     this.source = source
-    this.pending = [...roots].reverse()
-    this.block = this.pending.pop()
-    this.enter()
+    this.roots = roots
+    this.root = from
+    this.next()
   }
 
   /**
@@ -691,7 +699,7 @@ class LineStarts {
   }
 
   private next(): Node | undefined {
-    this.block = this.pending.pop()
+    this.block = this.pending.pop() ?? this.roots[this.root++]
     this.child = 0
     this.enter()
     return this.block
