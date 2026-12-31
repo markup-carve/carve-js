@@ -88,6 +88,25 @@ export function declare(view: DocumentNode, name: string, slots: readonly string
   view.extensions = declarations
 }
 
+/** C2-N-075: whether a node below `ancestors`, the view first, stands at the top level: only expanded includes are around it. */
+export function isTopLevel(ancestors: readonly Node[]): boolean {
+  for (let at = 1; at < ancestors.length; at++) if (ancestors[at]!.type !== 'include') return false
+  return true
+}
+
+/** C2-X-077, C2-N-075: the top-level headings in document order, those of an expanded include in its place. */
+export function topLevelHeadings(view: DocumentNode): HeadingNode[] {
+  const headings: HeadingNode[] = []
+  const collect = (nodes: readonly Node[]): void => {
+    for (const node of nodes) {
+      if (node.type === 'heading') headings.push(node)
+      else if (node.type === 'include' && node.children !== undefined) collect(node.children)
+    }
+  }
+  collect(view.children)
+  return headings
+}
+
 export function headingId(heading: HeadingNode): string | undefined {
   return heading.attrs?.id ?? heading.generatedId
 }
