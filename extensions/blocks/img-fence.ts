@@ -47,9 +47,10 @@ function mergeRoot(svg: string, attrs: readonly OutputAttribute[], dropped: read
 // C2-X-059: the other authored attributes pass the core writer; the structural `src` and `alt` replace authored keys (C2-H-013).
 function imageAttrs(node: ExtensionNode, host: ExtensionHost): OutputAttribute[] {
   const keyValues = node.attrs?.keyValues
-  if (keyValues === undefined) return host.attributes(node)
+  if (keyValues === undefined) return host.attributes(node, { block: !host.captioned })
   const kept = keyValues.filter(([key]) => !STRUCTURAL.has(key.toLowerCase()))
-  return host.attributes(kept.length === keyValues.length ? node : restyled(node, { ...node.attrs, keyValues: kept }))
+  return host.attributes(kept.length === keyValues.length ? node : restyled(node, { ...node.attrs, keyValues: kept }),
+    { block: !host.captioned })
 }
 
 /** The attributes of the root that would hide or outrank the name `alt` gives. */
@@ -87,7 +88,7 @@ export function createImgFence(options: ImgFenceOptions = {}, reportFailure = fa
       reportReserved(node, host)
       // The sanitizer removes `lang` and `dir` and reads a label such as `Data: sales` as a URL, so they go on its result.
       const direction = authored.filter(([name]) => name === 'lang' || name === 'dir')
-      return raw(mergeRoot(merged.svg, [...direction, ...altAttrs(alt, authored)]))
+      return raw(mergeRoot(merged.svg, [...direction, ...altAttrs(alt, authored), ...host.attributes(node, { block: !host.captioned, bare: true })]))
     }
     const src = `data:image/svg+xml,${encodeURIComponent(sanitized.svg)}`
     if (src.length > 8 * 1024 * 1024) return failure(node, host, reportFailure, 'the sanitized SVG URL is above 8 MiB')
