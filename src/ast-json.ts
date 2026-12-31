@@ -45,16 +45,84 @@ export function encodeRenderView(document: DocumentNode): string {
   return canonicalJson(document)
 }
 
-/** C2-A-217: RFC 8785 orders object keys by UTF-16 code units at every depth. */
-function canonicalJson(value: unknown, originRoot?: Node): string {
-  if (value === null || typeof value !== 'object') return JSON.stringify(value)
-  if (Array.isArray(value)) return `[${value.map((item) => canonicalJson(item, originRoot)).join(',')}]`
-  const record = value as Record<string, unknown>
-  if (originRoot !== undefined && record.origin !== undefined && typeof record.type === 'string' && AST_RESULTS.has(record.type)) {
-    throw new CarveTreeError(originPath(originRoot, value as Node), 'reader-check', 'render-view origin is not an interchange field')
+/** One open array or object of a JSON text: `keys` is null for an array, and `size` counts what it holds. */
+interface JsonFrame { value: Fields, keys: readonly string[] | null, size: number, at: number }
+
+/** An object or an array, whose items are fields by their index. */
+function isNested(value: unknown): value is Fields {
+  return typeof value === 'object' && value !== null
+}
+
+type KeysOf = (record: Fields) => readonly string[]
+
+function openJson(value: Fields, keysOf: KeysOf): JsonFrame {
+  if (Array.isArray(value)) return { value, keys: null, size: value.length, at: 0 }
+  const keys = keysOf(value)
+  return { value, keys, size: keys.length, at: 0 }
+}
+
+function refuseCycle(open: readonly JsonFrame[]): void {
+  if (new Set(open.map((frame) => frame.value)).size < open.length) {
+    throw new CarveTreeError('', 'invalid-value', 'a value of the tree holds itself')
   }
-  const keys = Object.keys(record).filter((key) => record[key] !== undefined).sort()
-  return `{${keys.map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key], originRoot)}`).join(',')}}`
+}
+
+/** What stands before the item of `frame` whose place is `at`. */
+function itemPrefix({ keys }: JsonFrame, at: number): string {
+  const comma = at > 0 ? ',' : ''
+  return keys === null ? comma : `${comma}${JSON.stringify(keys[at])}:`
+}
+
+/** JSON on a stack of its own, since a chain of includes is deeper than the call stack. `keysOf` lists what an object writes. */
+function writeJson(root: Fields, keysOf: KeysOf): string {
+  const open = [openJson(root, keysOf)]
+  // Looked for each time the depth doubles, which stays linear.
+  let cycleCheck = 1024
+  let json = Array.isArray(root) ? '[' : '{'
+  for (let frame = open[0]; frame !== undefined; frame = open[open.length - 1]) {
+    const at = frame.at++
+    if (at === frame.size) {
+      json += frame.keys === null ? ']' : '}'
+      open.pop()
+      continue
+    }
+    const item = frame.value[frame.keys?.[at] ?? at]
+    json += itemPrefix(frame, at)
+    if (!isNested(item)) {
+      // JSON has no undefined; an array keeps its place.
+      json += JSON.stringify(item ?? null)
+      continue
+    }
+    json += Array.isArray(item) ? '[' : '{'
+    if (open.push(openJson(item, keysOf)) < cycleCheck) continue
+    refuseCycle(open)
+    cycleCheck *= 2
+  }
+  return json
+}
+
+/** C2-A-217: RFC 8785 orders object keys by UTF-16 code units at every depth. */
+function canonicalKeys(record: Fields, originRoot: Node | undefined): string[] {
+  if (originRoot !== undefined && record.origin !== undefined && typeof record.type === 'string' && AST_RESULTS.has(record.type)) {
+    const path = originPath(originRoot, record as unknown as Node)
+    throw new CarveTreeError(path, 'reader-check', 'render-view origin is not an interchange field')
+  }
+  return definedKeys(record).sort()
+}
+
+function definedKeys(record: Fields): string[] {
+  return Object.keys(record).filter((key) => record[key] !== undefined)
+}
+
+/** The depth from which `canonicalJson` leaves the call stack. Below it, recursion is the faster way. */
+const DEEP_JSON = 256
+
+function canonicalJson(value: unknown, originRoot?: Node, depth = 0): string {
+  if (!isNested(value)) return JSON.stringify(value)
+  if (depth === DEEP_JSON) return writeJson(value, (record) => canonicalKeys(record, originRoot))
+  if (Array.isArray(value)) return `[${value.map((item) => canonicalJson(item, originRoot, depth + 1)).join(',')}]`
+  return `{${canonicalKeys(value, originRoot).map((key) =>
+    `${JSON.stringify(key)}:${canonicalJson(value[key], originRoot, depth + 1)}`).join(',')}}`
 }
 
 /** C2-A-012, C2-A-013: the tree inside its envelope, for a storage or process boundary. */
@@ -64,12 +132,30 @@ export function encodeEnvelope(document: ReadonlyDocumentNode): string {
   if (document.extensions !== undefined) envelope.extensions = document.extensions.map((entry) => ({
     ...entry, slots: [...entry.slots],
   }))
-  return JSON.stringify(envelope)
+  try {
+    return JSON.stringify(envelope)
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error
+    // The built-in writer recurses. A field without a value is left out, as it does.
+    return writeJson({ ...envelope }, definedKeys)
+  }
 }
 
-/** C2-A-044: every U+0000 of an ingested string becomes U+FFFD. */
-function cleanString(_key: string, value: unknown): unknown {
-  return typeof value === 'string' && value.includes('\u0000') ? value.replaceAll('\u0000', '�') : value
+/** `JSON.parse` without a function for each value, which recurses. C2-A-044: every U+0000 of an ingested string becomes U+FFFD. */
+function parseJson(json: string): unknown {
+  const holder: Fields = { root: JSON.parse(json) }
+  // JSON text spells U+0000 only as this escape.
+  if (!json.includes('\\u0000')) return holder['root']
+  const open = [holder]
+  for (let value = open.pop(); value !== undefined; value = open.pop()) {
+    for (const key of Object.keys(value)) {
+      const item = value[key]
+      if (typeof item === 'string') {
+        if (item.includes('\u0000')) value[key] = item.replaceAll('\u0000', '\ufffd')
+      } else if (isNested(item)) open.push(item)
+    }
+  }
+  return holder['root']
 }
 
 /** The offset of the quote that closes the string opened at `quote`. */
@@ -187,7 +273,7 @@ export function decodeTree(json: string, source?: string, extensions: readonly E
   annotations?: AnnotationRangeSidecar): DocumentNode {
   let value: unknown
   try {
-    value = JSON.parse(json, cleanString)
+    value = parseJson(json)
   } catch {
     throw new CarveTreeError('', 'json-syntax', 'not JSON')
   }

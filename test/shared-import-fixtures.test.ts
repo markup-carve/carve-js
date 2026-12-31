@@ -33,7 +33,10 @@ const supersededImportCases: ReadonlySet<string> = new Set<string>([
   'test-html-c0df670900',
 ])
 // Ruled expectations that correct a pinned fixture, until the spec pin moves past them.
-const correctedExpectations: ReadonlyMap<string, Partial<Fixture['expected']>> = new Map<string, Partial<Fixture['expected']>>()
+const correctedExpectations: ReadonlyMap<string, Partial<Fixture['expected']>> = new Map<string, Partial<Fixture['expected']>>(
+  // carve#9018, C2-M-022: a <br> in a code span is one space; the pinned rows join the text around it.
+  readJson<Fixture[]>(join(import.meta.dirname, '../import/test/fixtures/html-code-line-break-9018.json'))
+    .filter(({ id }) => id === 'test-html-8484e8b355' || id === 'test-html-a3482dcc8f').map(({ id, expected }) => [id, expected]))
 
 // Pinned djot cases whose outer list a later reading makes tight, with the Carve that reading writes.
 const tightOuterList: ReadonlyMap<string, string> = new Map<string, string>()
