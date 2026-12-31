@@ -66,6 +66,10 @@ export interface Check {
   chains: [TextNode, number, Node][]
   /** The written group the parse under comparison was made of, or null in a probe of part of it. */
   source: string | null
+  /** The lines of `source`, split when a comparison first asks for them. */
+  sourceLines: readonly string[] | null
+  /** The line of the parse on which the written group starts, or null where the parse is one of part of it. */
+  firstLine: number | null
   /** The UTF-8 bytes of `source`, read when an offset of the parse is checked against it. */
   bytes: Uint8Array | null
   /** Whether `source` uses ASCII offsets; checked once for all content in this group. */
@@ -170,7 +174,8 @@ export function createCheck(w: Writer, stageB = false, rescueRound = false): Che
   return {
     w, stageB, rescueRound, readsBack: false, escapes: [], retracted: [], trials: [], marks: new Map(), forms: [], respelled: new Set(),
     misaligned: false, settlesByText: false, places: null, losses: [], structureMatches: null, group: null, readback: null, flags: 0,
-    spelled: null, parsedSpelled: null, splitLeaf: null, owner: null, chains: [], source: null, bytes: null, ascii: null,
+    spelled: null, parsedSpelled: null, splitLeaf: null, owner: null, chains: [], source: null, sourceLines: null, firstLine: null,
+    bytes: null, ascii: null,
     lineEscapes: new Map(), ownEscapes: new Map(),
     boxed: null, openedLines: [],
     cut: false, codeTrials: new Set(), leadTrials: new Set(), closers: new Set(), labelBrackets: new Map(), textStarts: new Map(),
