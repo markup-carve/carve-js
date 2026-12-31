@@ -15,7 +15,9 @@ import { commentOpeners } from './write-comment-openers.ts'
 import { earlierOpeners, laterClosers } from './write-closer-chain.ts'
 import { stageBInitialBlank } from './write-first-blank.ts'
 import { changes, createCheck } from './write-check-state.ts'
-import { chargeReadback, earlyTextNoteClosers, parseChunk, repairBracketContent, repairNestedClosers, type Check } from './write-check.ts'
+import {
+  CACHED_SOURCE, chargeReadback, earlyTextNoteClosers, parseChunk, repairBracketContent, repairNestedClosers, type Check,
+} from './write-check.ts'
 import { checkLeafLines, lostWrapperOnly, writeFirst } from './write-group-shape.ts'
 import { constructKinds, dropTextBraceRepairs, escapeKinds, escapeReportedKinds, type ReportedKinds } from './write-kinds.ts'
 import { addEscapes, setForm } from './write-layout-sidecar.ts'
@@ -253,7 +255,7 @@ function fallbackOpeners(w: Pick<Writer, 'switches'>, choices: StageBChoices, ve
 
 /** The parse of `source`. Where only the reported openers were asked for, that is the bulk candidate and its parse again. */
 function parseUnlessBulk(w: Writer, source: string, bulk: DocumentNode | null): DocumentNode {
-  if (bulk === null || roundSources.get(bulk) !== source) return parseChunk(w, source)
+  if (bulk === null || source.length <= CACHED_SOURCE || roundSources.get(bulk) !== source) return parseChunk(w, source)
   chargeReadback(w, source)
   return bulk
 }

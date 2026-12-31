@@ -31,12 +31,15 @@ export function parseRecovery(w: ReadbackWriter, source: string, trace: LayoutTr
   return parsedTree(w, source, w.linkKeys, true, false, trace)
 }
 
+/** The longest source whose tree `parseChunk` keeps, which a second read is not charged for. */
+export const CACHED_SOURCE = 8192
+
 /** The tree of `src`, one block of the document that `w` writes. Each call is counted in `w.parses`. */
 export function parseChunk(w: ReadbackWriter, src: string, linkKeys: ReadonlySet<string> | null = w.linkKeys,
   positions = true): DocumentNode {
   noteParse(w)
   const plain = positions && plainParse(w, linkKeys)
-  const cacheable = plain && src.length <= 8192
+  const cacheable = plain && src.length <= CACHED_SOURCE
   const cache = w.parseCache
   const cached = cacheable ? cache.trees.get(src) : undefined
   if (cached !== undefined && cached !== null) return logged(w, src, cached)

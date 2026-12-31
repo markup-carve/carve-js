@@ -26,7 +26,9 @@ import { isLostWhole, type Writer } from './write-state.ts'
 import { titleQuotes } from './write-attributes.ts'
 import { isAttributeLine } from './lines.ts'
 import { parseChunk } from './write-readback.ts'
-export { parseChunk, readbackParse, chargeReadback, chargeParse, parseWritten, exhausted, readbackAhead } from './write-readback.ts'
+export {
+  CACHED_SOURCE, parseChunk, readbackParse, chargeReadback, chargeParse, parseWritten, exhausted, readbackAhead,
+} from './write-readback.ts'
 import { type Check, changes, createCheck, standIn } from './write-check-state.ts'
 import { comparePlaced, holdsBlankLine, resumeByPlace } from './write-check-placed.ts'
 import { holdsUnknownForm, readBlocks } from './write-check-unopened.ts'
