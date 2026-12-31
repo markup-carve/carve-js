@@ -216,3 +216,4 @@
 6999: 0.2.4 - repository scripts started through a symlink; no consumer change.
 7067: release bookkeeping for 0.2.4; versions and the changelog, no consumer change.
 7074: release bookkeeping for 0.2.4; moves the spec pin to the tagged commit, no consumer change.
+7081: release bookkeeping for 0.2.5; versions and the changelog, no consumer change.
