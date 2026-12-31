@@ -608,7 +608,9 @@ class SourcePlanner {
     delete isolated.srcByteLength
     delete isolated.pos
     const written = writeTree(isolated, { extensions: this.extensions }, true)
-    if (writerHasLoss(written.diagnostics)) throw new CarveWriteError(written.diagnostics)
+    // The other blocks can use what the document declares.
+    const losses = written.diagnostics.filter(({ path }) => path !== '/extensions')
+    if (writerHasLoss(losses)) throw new CarveWriteError(losses)
     return ending === '\r\n' ? written.source.replaceAll('\n', '\r\n')
       : ending === '' ? written.source.replace(/\n$/, '') : written.source
   }

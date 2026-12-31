@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { type DocumentNode, type Inline, nodeAt } from '../src/ast.ts'
 import { formatWithDiagnostics, lint, parse, wikiExtension, writeWithDiagnostics } from '../src/index.ts'
+import { usedExtensions } from './support/tree.ts'
 
 const text = (value: string): Inline => ({ type: 'text', value })
 const code = (value: string): Inline => ({ type: 'code', value })
@@ -18,7 +19,7 @@ function writeTree(document: DocumentNode, withWiki = false): [source: string, l
 }
 
 const write = (children: Inline[]) => writeTree({ type: 'document', astVersion: '3.0', children: [{ type: 'paragraph', children }],
-  extensions: [{ name: 'carve.wiki', version: '1', required: false, slots: [] }] })
+  extensions: usedExtensions([{ name: 'carve.wiki', version: '1', required: false, slots: [] }], children) })
 
 function formatted(source: string): [source: string, losses: string[]] {
   const result = formatWithDiagnostics(source)

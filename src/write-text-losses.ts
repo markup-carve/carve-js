@@ -6,7 +6,7 @@ import { nodeAtPointer } from './annotation-text.ts'
 import { pushAll } from './arrays.ts'
 import { addFinding, type Diagnostic, standIn } from './diagnostics.ts'
 import { CommentedNodes, intactNodes, type Loss, type Placed, type Slots } from './write-comment-losses.ts'
-import { ownData } from './write-compare-values.ts'
+import { isIgnoredData, ownData } from './write-compare-values.ts'
 import { contentLength } from './write-leaf-end.ts'
 import { loseCrossedMarks } from './write-line-marks.ts'
 import { parseWritten } from './write-readback.ts'
@@ -250,6 +250,30 @@ export function rootMetadataLosses(document: DocumentNode, diagnostics: Diagnost
     if (document[name] !== undefined) diagnostics.push(rootLoss(`the document ${name}`, `/${name}`))
   }
   for (const name of ownData(document).sort()) diagnostics.push(rootLoss(`root data.${name}`, `/data/${pointerToken(name)}`))
+}
+
+/** The names of `document` that a node or its `data` uses. */
+function usedNames(document: DocumentNode): Set<string> {
+  const used = new Set<string>()
+  const pending: Node[] = [document]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (isQualifiedExtension(node)) used.add(node.name)
+    if (node.data !== undefined) for (const name of Object.keys(node.data)) used.add(name)
+    if (node.type === 'text' && node.metadata === undefined) continue
+    forEachSlot(node, (children) => { for (const child of children) pending.push(child) }, undefined, document.extensions)
+  }
+  return used
+}
+
+/**
+ * C2-W-117: the loss of the declared extensions, which no source spells. A parse declares the name of each extension node
+ * again (C2-X-002), and what is lost of a node or of `data` is reported there. C2-A-193 ignores its namespaces.
+ */
+export function declarationLosses(document: DocumentNode): Diagnostic[] {
+  const declared = (document.extensions ?? []).filter(({ name }) => !isIgnoredData(name))
+  if (declared.length === 0) return []
+  const used = usedNames(document)
+  return declared.some(({ name }) => !used.has(name)) ? [rootLoss('the document extensions', '/extensions')] : []
 }
 
 /** The places of those `nodes` that a loss stands at, or at a field of. */

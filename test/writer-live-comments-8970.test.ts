@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Block, DocumentNode, Inline } from '../src/ast.ts'
 import { writeWithDiagnostics } from '../src/index.ts'
+import { usedExtensions } from './support/tree.ts'
 
 type Top = DocumentNode['children'][number]
 
@@ -20,7 +21,7 @@ const EXTENSIONS = [{ name: 'x.y', version: '1', required: false, slots: [] }]
 
 /** The source, and the path of each loss without `children`. */
 function write(...children: Top[]): [string, string[]] {
-  const { source, diagnostics } = writeWithDiagnostics({ type: 'document', astVersion: '3.0', extensions: EXTENSIONS, children })
+  const { source, diagnostics } = writeWithDiagnostics({ type: 'document', astVersion: '3.0', extensions: usedExtensions(EXTENSIONS, children), children })
   return [source, diagnostics.map(({ path }) => (path ?? '').replaceAll('/children', ''))]
 }
 

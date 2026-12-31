@@ -65,3 +65,9 @@ export function resolved(src: string, mode: HeadingIds = 'keep-case'): { documen
 export function resolvedInlines(src: string, index = 0): Inline[] {
   return inlinesOf(resolved(src).document.children[index])
 }
+
+/** The `extensions` that `content` names: a declaration that nothing uses is a loss of its own (carve#8935). */
+export function usedExtensions<T extends { name: string }>(extensions: readonly T[], ...content: readonly unknown[]): T[] {
+  const names = JSON.stringify(content)
+  return extensions.filter(({ name }) => names.includes(JSON.stringify(name)))
+}
