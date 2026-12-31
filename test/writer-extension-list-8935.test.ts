@@ -73,4 +73,8 @@ describe('the extension list of a supplied document', () => {
     const tree = parse('a\n')
     expect(written({ ...tree, extensions: [{ ...NOTES, name }] })[1]).toEqual([])
   })
+
+  it('is reported for another version of carve.range', () => {
+    expect(written(hi([{ ...NOTES, name: 'carve.range', version: '2' }]))).toEqual(['hi\n', [LOSS]])
+  })
 })

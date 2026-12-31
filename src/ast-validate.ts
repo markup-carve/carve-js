@@ -273,6 +273,11 @@ function putOffRest(children: readonly Value[], path: string, allowed: readonly 
   inner.tree.pending.push(() => { checkChildren(children, path, allowed, inner, from) })
 }
 
+/** The dependencies read the children, so they wait for the check of those that were put off. */
+function putOffDependencies(value: Fields, type: string, path: string, current: Walk): void {
+  current.tree.pending.push(() => { checkDependencies(value, type, path, current) })
+}
+
 function checkChildren(children: readonly Value[], path: string, allowed: readonly string[], inner: Walk, from = 0): void {
   const { pending } = inner.tree
   for (let index = from; index < children.length; index++) {
@@ -355,7 +360,8 @@ function checkNode(value: Value, path: string, allowed: readonly string[], walk:
   checkQualifiedDepth(current, value, type, path)
   checkFallbackDepth(current, value, type, path)
   checkFields(value, type, rule, path, current)
-  checkDependencies(value, type, path, current)
+  if (walk.tree.pending.length > 0) putOffDependencies(value, type, path, current)
+  else checkDependencies(value, type, path, current)
   TYPE_CHECKS.get(type)?.(value, type, path, allowed, walk)
   checkNodeBounds(value, path, walk)
 }

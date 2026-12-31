@@ -270,7 +270,8 @@ function usedNames(document: DocumentNode): Set<string> {
  * again (C2-X-002), and what is lost of a node or of `data` is reported there. C2-A-193 and C2-A-214 ignore their namespaces.
  */
 export function declarationLosses(document: DocumentNode): Diagnostic[] {
-  const declared = (document.extensions ?? []).filter(({ name }) => name !== 'carve.range' && !isIgnoredData(name))
+  const declared = (document.extensions ?? []).filter(({ name, version }) =>
+    !(name === 'carve.range' && version === '1') && !isIgnoredData(name))
   if (declared.length === 0) return []
   const used = usedNames(document)
   return declared.some(({ name }) => !used.has(name)) ? [rootLoss('the document extensions', '/extensions')] : []
