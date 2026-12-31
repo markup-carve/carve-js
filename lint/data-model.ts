@@ -4,6 +4,7 @@ export { quotedStart } from '../src/lint-source.ts'
 import { captionedFence, forEachSlot, INLINE_PARENTS, type Inline, type Node } from '../src/ast.ts'
 import { plainText } from '../src/ast-text.ts'
 import { inlineContent } from '../src/ast-blocks.ts'
+import { withRenderedHref } from './expanded-headings.ts'
 import { generatedIdNodes, htmlIds, isRendered, renderedIds } from './rendered-ids.ts'
 import { columnOf } from '../src/layout-lines.ts'
 import { type Attributed, divMetadata } from './data-attributes.ts'
@@ -755,10 +756,16 @@ export class DataWalk {
   }
 
   /** The ids a node carries: an authored id, then a generated heading id. */
-  private id(node: Node): void {
+  private id(authoredNode: Node): void {
+    const node = this.renderedHeading(authoredNode)
     const authored = node.attrs?.id
     if (authored !== undefined) this.addId(authored, node)
     if (node.type === 'heading' && node.generatedId !== undefined) this.addId(node.generatedId, node)
+  }
+
+  private renderedHeading(node: Node): Node {
+    return node.type !== 'heading' || node.pos === undefined ? node
+      : this.context.expanded?.headings.get(node.pos.startOffset) ?? node
   }
 
   private addId(id: string, node: Node): void {
@@ -783,8 +790,9 @@ export class DataWalk {
   collectFallbackIds(node: Node): void {
     const pending = [node]
     for (let current = pending.pop(); current !== undefined; current = pending.pop()) {
-      if (current.type === 'heading' && current.generatedId !== undefined) {
-        this.addId(current.generatedId, current)
+      const heading = this.renderedHeading(current)
+      if (heading.type === 'heading' && heading.generatedId !== undefined) {
+        this.addId(heading.generatedId, heading)
         this.fallbackIdsCollected = true
       }
       const children: Node[] = []
@@ -888,8 +896,10 @@ export class DataWalk {
     if ((this.types.has(node.type) || this.types.has('*')) && node.pos !== undefined) {
       // Resolution may have set href on the fallback view before the extension made its slot copy.
       // The resolver's anchor set is the same document-wide source of truth for that copy.
-      const resolved = node.type === 'xref' && node.href === undefined && this.xrefIds.has(node.key.normalize('NFC'))
-        ? { ...node, href: `#${node.key}` } : node
+      const { expanded } = this.context
+      const rendered = expanded === undefined ? node : withRenderedHref(node, expanded)
+      const resolved = rendered.type === 'xref' && rendered.href === undefined && this.xrefIds.has(rendered.key.normalize('NFC'))
+        ? { ...rendered, href: `#${rendered.key}` } : rendered
       this.inline.push(new InlineRecord(resolved, path, leaf, parent.type, this.context))
     }
     if (this.textRuns) this.run(node, parent, parentPath, index, leaf, titled)

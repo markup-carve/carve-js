@@ -464,6 +464,14 @@ export function parseWithLayoutForLint(src: string | Uint8Array, options?: Parse
 export function renderForLint(resolved: ResolvedTree): string {
   return renderStage(resolved, false).html
 }
+/** C2-N-091: the tree of the render, which expands the snippet uses, for the lint facts that read its headings. */
+export function expandForLint({ document, settings, source }: ResolvedTree): ResolvedTree {
+  const copy = copyForExpansion(document)
+  const findings: Findings = { entries: [], nodes: [] }
+  expandSnippets(copy, findings, expansionSettings(settings, source, false), document)
+  return resolveStage({ document: copy, facts: null, ...(source === undefined ? {} : { source }) }, settings, true)
+}
+
 function parseWithLayoutCore(src: string | Uint8Array, options: ParseOptions | undefined,
   lint?: { compactTables: boolean, suppressNoResolver: boolean, leading: boolean, readAuthored: AuthoredReader | undefined }):
   LintParse {
