@@ -1,3 +1,369 @@
 {
- "rules": []
+ "rules": [
+  {
+   "id": "table-row-cell-count",
+   "over": "block",
+   "types": [
+    "table_row"
+   ],
+   "let": {
+    "head_start": {
+     "lookup": {
+      "over": "block",
+      "types": [
+       "table_row"
+      ],
+      "key": {
+       "if": [
+        {
+         "in": [
+          {
+           "f": "item.parent.type"
+          },
+          [
+           "table_body",
+           "table_foot",
+           "table_head"
+          ]
+         ]
+        },
+        {
+         "f": "item.ancestor_ids.1"
+        },
+        ""
+       ]
+      },
+      "value": {
+       "f": "ancestor_ids.1"
+      },
+      "field": "start"
+     }
+    },
+    "head_cells": {
+     "lookup": {
+      "over": "block",
+      "types": [
+       "table_row"
+      ],
+      "key": {
+       "if": [
+        {
+         "in": [
+          {
+           "f": "item.parent.type"
+          },
+          [
+           "table_body",
+           "table_foot",
+           "table_head"
+          ]
+         ]
+        },
+        {
+         "f": "item.ancestor_ids.1"
+        },
+        ""
+       ]
+      },
+      "value": {
+       "f": "ancestor_ids.1"
+      },
+      "field": "node.children"
+     }
+    },
+    "first_formed": {
+     "lookup": {
+      "over": "block",
+      "types": [
+       "table_cell"
+      ],
+      "key": {
+       "if": [
+        {
+         "gt": [
+          {
+           "f": "item.line.number"
+          },
+          {
+           "f": "line.number"
+          }
+         ]
+        },
+        {
+         "f": "item.ancestor_ids.0"
+        },
+        false
+       ]
+      },
+      "value": {
+       "f": "identity"
+      },
+      "field": "index"
+     }
+    }
+   },
+   "when": {
+    "all": [
+     {
+      "in": [
+       {
+        "f": "parent.type"
+       },
+       [
+        "table_body",
+        "table_foot",
+        "table_head"
+       ]
+      ]
+     },
+     {
+      "any": [
+       {
+        "all": [
+         {
+          "ne": [
+           {
+            "v": "head_start"
+           },
+           {
+            "f": "start"
+           }
+          ]
+         },
+         {
+          "ne": [
+           {
+            "len": {
+             "f": "node.children"
+            }
+           },
+           {
+            "len": {
+             "v": "head_cells"
+            }
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "all": [
+         {
+          "not": {
+           "has": "node.pos"
+          }
+         },
+         {
+          "ge": [
+           {
+            "v": "first_formed"
+           },
+           0
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "values": {
+    "cells": {
+     "if": [
+      {
+       "all": [
+        {
+         "ne": [
+          {
+           "v": "head_start"
+          },
+          {
+           "f": "start"
+          }
+         ]
+        },
+        {
+         "eq": [
+          {
+           "len": {
+            "f": "node.children"
+           }
+          },
+          {
+           "len": {
+            "v": "head_cells"
+           }
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "v": "first_formed"
+      },
+      {
+       "len": {
+        "f": "node.children"
+       }
+      }
+     ]
+    },
+    "width": {
+     "if": [
+      {
+       "ne": [
+        {
+         "v": "head_start"
+        },
+        {
+         "f": "start"
+        }
+       ]
+      },
+      {
+       "len": {
+        "v": "head_cells"
+       }
+      },
+      {
+       "v": "first_formed"
+      }
+     ]
+    }
+   },
+   "report": [
+    {
+     "when": {
+      "all": [
+       {
+        "not": {
+         "has": "node.pos"
+        }
+       },
+       {
+        "ge": [
+         {
+          "v": "first_formed"
+         },
+         0
+        ]
+       }
+      ]
+     },
+     "start": {
+      "add": [
+       {
+        "lookup": {
+         "over": "block",
+         "types": [
+          "table_cell"
+         ],
+         "key": {
+          "if": [
+           {
+            "gt": [
+             {
+              "f": "item.line.number"
+             },
+             {
+              "f": "line.number"
+             }
+            ]
+           },
+           {
+            "f": "item.ancestor_ids.0"
+           },
+           false
+          ]
+         },
+         "value": {
+          "f": "identity"
+         },
+         "field": "line.body_start"
+        }
+       },
+       {
+        "index_of": [
+         {
+          "lookup": {
+           "over": "block",
+           "types": [
+            "table_cell"
+           ],
+           "key": {
+            "if": [
+             {
+              "gt": [
+               {
+                "f": "item.line.number"
+               },
+               {
+                "f": "line.number"
+               }
+              ]
+             },
+             {
+              "f": "item.ancestor_ids.0"
+             },
+             false
+            ]
+           },
+           "value": {
+            "f": "identity"
+           },
+           "field": "line.body"
+          }
+         },
+         "+"
+        ]
+       }
+      ]
+     },
+     "end": {
+      "f": "end"
+     }
+    },
+    {
+     "when": {
+      "all": [
+       {
+        "not": {
+         "has": "node.pos"
+        }
+       },
+       {
+        "matches": [
+         {
+          "f": "last_line.body"
+         },
+         "^[ \\t]*(?<plus>\\+)"
+        ]
+       }
+      ]
+     },
+     "start": {
+      "match": "plus"
+     },
+     "end": {
+      "f": "end"
+     }
+    },
+    {
+     "start": {
+      "f": "start"
+     },
+     "end": {
+      "f": "end"
+     }
+    }
+   ],
+   "clauses": [
+    "C2-A-158",
+    "C2-B-166",
+    "C2-B-175",
+    "C2-B-176",
+    "C2-W-150"
+   ]
+  }
+ ]
 }

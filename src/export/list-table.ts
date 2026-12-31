@@ -5,7 +5,7 @@ import {
 } from '../ast.ts'
 
 function value(attrs: Attrs | undefined, key: string): string | undefined {
-  return attrs?.keyValues?.find(([name]) => name === key)?.[1]
+  return attrs?.keyValues?.find(([name]) => name.toLowerCase() === key)?.[1]
 }
 
 function count(attrs: Attrs | undefined, key: string): number {
@@ -41,8 +41,7 @@ export function listTableSource(node: Node): ListItemNode | undefined {
   return sources.get(node)
 }
 
-function cell(item: ListItemNode, blocks: Block[], header: boolean): TableCellNode {
-  const mark = span(item, blocks)
+function cell(item: ListItemNode, blocks: Block[], header: boolean, mark: 'rowspan' | 'colspan' | undefined): TableCellNode {
   if (mark !== undefined) {
     const converted: TableCellNode = { type: 'table_cell', header: false, span: mark, children: [] }
     spanSources.set(converted, item)
@@ -100,9 +99,11 @@ function flatCell(header: boolean, children: Block[]): TableCellNode {
   return flat
 }
 
+interface RowEntry { item: ListItemNode, blocks: Block[] }
+
 /** Every list in a row gives cells; any other block joins the cell before it (0.1.17). */
-function rowEntries(row: ListItemNode): { item: ListItemNode, blocks: Block[] }[] | undefined {
-  const entries: { item: ListItemNode, blocks: Block[] }[] = []
+function rowEntries(row: ListItemNode): RowEntry[] | undefined {
+  const entries: RowEntry[] = []
   for (const block of row.children) {
     if (block.type === 'list') for (const item of block.children) entries.push({ item, blocks: [...item.children] })
     else if (entries.length === 0) return undefined
@@ -111,25 +112,69 @@ function rowEntries(row: ListItemNode): { item: ListItemNode, blocks: Block[] }[
   return entries.length === 0 ? undefined : entries
 }
 
+/**
+ * C2-X-076: the span mark of each cell of a row that joins another cell; a mark that joins nothing is text. `single`
+ * tells for each slot of a row whether the cell that covers it is one column wide.
+ */
+function joiningMarks(
+  entries: readonly RowEntry[], above: readonly boolean[], startsGroup: boolean,
+): { marks: ReturnType<typeof span>[], single: boolean[] } {
+  const marks: ReturnType<typeof span>[] = []
+  const single: boolean[] = []
+  for (const [column, { item, blocks }] of entries.entries()) {
+    const mark = span(item, blocks)
+    const joins = mark === 'rowspan' ? !startsGroup && above[column] === true
+      : mark === 'colspan' && column > 0 && marks[column - 1] !== 'rowspan'
+    const widens = joins && mark === 'colspan'
+    if (widens) single[column - 1] = false
+    single.push(!widens)
+    marks.push(joins ? mark : undefined)
+  }
+  return { marks, single }
+}
+
+/** Whether each row starts a group: the head, a body or the foot, as the HTML renderer of the extension splits them. */
+function groupStarts(rowHeads: readonly boolean[], attrs: Attrs | undefined): boolean[] {
+  const head = Math.min(count(attrs, 'header-rows'), rowHeads.length)
+  const foot = rowHeads.length - Math.min(count(attrs, 'footer-rows'), rowHeads.length - head)
+  let hasData = false
+  return rowHeads.map((rowHead, index) => {
+    const startsBody = index > head && index < foot && rowHead && hasData
+    if (index >= head) hasData = !rowHead || (hasData && !startsBody)
+    return index === 0 || index === head || index === foot || startsBody
+  })
+}
+
 function rowsOf(outer: Node | undefined, attrs: Attrs | undefined): { rows: TableRowNode[], width: number } | undefined {
   if (outer?.type !== 'list' || outer.children.length === 0) return undefined
-  const headRows = count(attrs, 'header-rows')
-  const headCols = count(attrs, 'header-cols')
-  const rows: TableRowNode[] = []
-  let width = 0
-  for (const [index, row] of outer.children.entries()) {
+  const grid: RowEntry[][] = []
+  for (const row of outer.children) {
     const entries = rowEntries(row)
     if (entries === undefined) return undefined
+    grid.push(entries)
+  }
+  const headRows = count(attrs, 'header-rows')
+  const headCols = count(attrs, 'header-cols')
+  const rowHeads = grid.map((entries) => value(entries[0]?.item.attrs, 'header-row') !== undefined)
+  const starts = groupStarts(rowHeads, attrs)
+  let above: boolean[] = []
+  let width = 0
+  const rows = outer.children.map((row, index): TableRowNode => {
+    const entries = grid[index] ?? []
     width = Math.max(width, entries.length)
-    const rowHead = index < headRows || value(entries[0]?.item.attrs, 'header-row') !== undefined
-    const converted: TableRowNode = { type: 'table_row', children: entries.map(({ item, blocks }, column) => {
-      const made = cell(item, blocks, rowHead || column < headCols || value(item.attrs, 'header') !== undefined)
+    const { marks, single } = joiningMarks(entries, above, starts[index] === true)
+    above = single
+    const rowHead = index < headRows || rowHeads[index] === true
+    const children = entries.map(({ item, blocks }, column) => {
+      const header = rowHead || column < headCols || value(item.attrs, 'header') !== undefined
+      const made = cell(item, blocks, header, marks[column])
       sources.set(made, item)
       return made
-    }) }
+    })
+    const converted: TableRowNode = { type: 'table_row', children }
     sources.set(converted, row)
-    rows.push(converted)
-  }
+    return converted
+  })
   return { rows, width }
 }
 
@@ -143,7 +188,14 @@ function gridTable(outer: Node | undefined, attrs: Attrs | undefined, title: rea
   })
   const caption = title.length === 0 ? undefined : { type: 'caption' as const,
     children: [{ type: 'paragraph' as const, children: [...title] }] }
-  return { type: 'table', columns, children: [{ type: 'table_body', children: grid.rows }],
+  // C2-X-076: the rows `header-rows` counts are the head, so a row of joining span marks there is a header row.
+  const headRows = count(attrs, 'header-rows')
+  const head = grid.rows.slice(0, headRows)
+  const body = grid.rows.slice(headRows)
+  const sections: TableNode['children'] = []
+  if (head.length > 0) sections.push({ type: 'table_head', children: head })
+  if (body.length > 0) sections.push({ type: 'table_body', children: body })
+  return { type: 'table', columns, children: sections,
     ...(caption === undefined ? {} : { caption }) }
 }
 

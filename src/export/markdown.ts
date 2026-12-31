@@ -597,14 +597,15 @@ function tableCells(m: MarkdownState, row: TableRowNode, isHeader: boolean): str
   })
 }
 
-/** The rows of a table in order, each with whether it is all header cells. */
-function rowsOf(node: TableNode): { row: TableRowNode, isHeader: boolean }[] {
-  const found: { row: TableRowNode, isHeader: boolean }[] = []
+/** The rows of a table in order, each with whether it stands in the head and whether it is all header cells. */
+function rowsOf(node: TableNode): { row: TableRowNode, inHead: boolean, isHeader: boolean }[] {
+  const found: { row: TableRowNode, inHead: boolean, isHeader: boolean }[] = []
   for (const section of node.children) {
     if (section.type === 'comment') continue
     for (const row of section.children) {
       if (row.type === 'comment') continue
-      found.push({ row, isHeader: row.children.length > 0 && row.children.every((cell) => cell.header || cell.span !== undefined) })
+      const isHeader = row.children.length > 0 && row.children.every((cell) => cell.header || cell.span !== undefined)
+      found.push({ row, inHead: section.type === 'table_head', isHeader })
     }
   }
   return found
@@ -614,8 +615,9 @@ function rowsOf(node: TableNode): { row: TableRowNode, isHeader: boolean }[] {
 function tableRows(m: MarkdownState, node: TableNode): { header: string[] | undefined, rows: string[][] } {
   let header: string[] | undefined
   const rows: string[][] = []
-  for (const { row, isHeader } of rowsOf(node)) {
-    if (isHeader && (header !== undefined || rows.length > 0)) {
+  for (const { row, inHead, isHeader } of rowsOf(node)) {
+    // A joining span mark holds no header flag, but with the header mark it makes its row a head row (C2-B-174).
+    if (isHeader && (header !== undefined || rows.length > 0) && (inHead || row.children.some((cell) => cell.header))) {
       loss(m.x, row, 'table-header-row-demoted', 'Wrote a header row as an ordinary row in Markdown')
     }
     const cells = tableCells(m, row, isHeader)

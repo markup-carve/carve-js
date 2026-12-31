@@ -754,8 +754,12 @@ function* link(m: MarkdownState, node: LinkNode): InlineWriter {
   m.x.linkDepth++
   const text = linkText(yield node.children)
   m.x.linkDepth--
-  const title = linkTitle(m, node, key)
-  return title === undefined ? `[${text}](${destination})` : `[${text}](${destination} "${escapeTitle(title)}")`
+  return `[${text}]${targetText(destination, linkTitle(m, node, key))}`
+}
+
+/** The parentheses of a link or image. A title behind an empty destination would read as the destination. */
+function targetText(destination: string, title: string | undefined): string {
+  return title === undefined ? `(${destination})` : `(${destination === '' ? '<>' : destination} "${escapeTitle(title)}")`
 }
 
 export function image(m: MarkdownState, node: ImageNode): string {
@@ -763,8 +767,7 @@ export function image(m: MarkdownState, node: ImageNode): string {
   const alt = escapeText(node.alt ?? '', true)
   if (key !== undefined && isUnresolved(node)) return `![${alt}\\]${escapeText(referenceLabel(node, key))}`
   const src = destinationText(allowedDestination(m.x, stripBidi(clean(node.src ?? '')), node))
-  const title = linkTitle(m, node, key)
-  return title === undefined ? `![${alt}](${src})` : `![${alt}](${src} "${escapeTitle(title)}")`
+  return `![${alt}]${targetText(src, linkTitle(m, node, key))}`
 }
 
 export function autolink(m: MarkdownState, node: Node & { type: 'autolink', href: string, text?: string }): string {
@@ -772,7 +775,7 @@ export function autolink(m: MarkdownState, node: Node & { type: 'autolink', href
   if (m.x.linkDepth > 0) return escapeText(label)
   const href = allowedDestination(m.x, stripBidi(clean(node.href)), node)
   const title = node.attrs?.keyValues?.find(([name]) => name === 'title')?.[1]
-  if (title !== undefined) return `[${linkText(escapeText(label))}](${destinationText(href)} "${escapeTitle(title)}")`
+  if (title !== undefined) return `[${linkText(escapeText(label))}]${targetText(destinationText(href), title)}`
   if (href === label && /^[A-Za-z][A-Za-z0-9+.-]{1,31}:[^<>\s\\]+$/u.test(label)) return `<${label}>`
   if (href === `mailto:${label}` && /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/u.test(label)) return `<${label}>`
   return `[${linkText(escapeText(label))}](${destinationText(href)})`
