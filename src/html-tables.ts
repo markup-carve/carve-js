@@ -26,7 +26,8 @@ function isCssKeyword(value: string): boolean {
 /** C2-B-213: each axis on its own: the mark of the cell, then that of the head cell of its column, then the column. */
 function cellStyle(cell: TableCellNode, column: TableColumnNode | undefined, headValign: string | undefined): string {
   const align = cell.align ?? column?.resolvedAlign ?? column?.align
-  const valign = cell.valign ?? column?.resolvedValign ?? headValign ?? column?.valign
+  // C2-A-089: a column the table does not declare takes no mark from the head on either axis.
+  const valign = cell.valign ?? (column && (column.resolvedValign ?? headValign ?? column.valign))
   let declarations = align === undefined ? '' : `text-align: ${align};`
   // A supplied tree may hold any string here, so the value is checked before it enters the declaration.
   if (valign !== undefined && isCssKeyword(valign)) declarations += `${declarations === '' ? '' : ' '}vertical-align: ${valign};`
