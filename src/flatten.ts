@@ -4,6 +4,7 @@ import { pushAll } from './arrays.ts'
 import { render } from './api.ts'
 import { forEachSlot, isRecord, pointerToken, type DocumentNode, type IncludeNode, type Node } from './ast.ts'
 import { write } from './write.ts'
+import { type NestedWriter, writeNested } from './nested-writer.ts'
 import { leadingIncludedFrontmatter } from './frontmatter-origin.ts'
 
 /**
@@ -17,15 +18,6 @@ function includedBody(node: IncludeNode): readonly Node[] {
   // The parser records line-1 provenance even when the public tree omits positions.
   const leading = first.pos?.startLine === 1 || leadingIncludedFrontmatter.has(first)
   return leading ? children.slice(1) : children
-}
-
-function spliced(nodes: readonly Node[], extensions: DocumentNode['extensions']): Node[] {
-  const result: Node[] = []
-  for (const node of nodes) {
-    if (node.type === 'include' && node.children !== undefined) pushAll(result, spliced(includedBody(node), extensions))
-    else result.push(withSplicedSlots(node, extensions))
-  }
-  return result
 }
 
 /** Copy only the objects and arrays on a declared slot's pointer path. */
@@ -47,17 +39,30 @@ function sameNodes(before: readonly Node[], after: readonly Node[]): boolean {
   return before.length === after.length && before.every((node, index) => node === after[index])
 }
 
-function withSplicedSlots(node: Node, extensions: DocumentNode['extensions']): Node {
+type Splicer = NestedWriter<readonly Node[], readonly Node[]>
+
+/** The nodes of one list with every expanded include replaced. A chain of includes is deeper than the call stack. */
+function* splicedList(nodes: readonly Node[], extensions: DocumentNode['extensions']): Splicer {
+  const result: Node[] = []
+  for (const node of nodes) {
+    if (node.type === 'include' && node.children !== undefined) pushAll(result, yield includedBody(node))
+    else result.push(yield* withSplicedSlots(node, extensions))
+  }
+  return result
+}
+
+function* withSplicedSlots(node: Node, extensions: DocumentNode['extensions']): Generator<readonly Node[], Node, readonly Node[]> {
+  const slots: { children: readonly Node[], step: string, single: boolean }[] = []
+  forEachSlot(node, (children, step, single) => { slots.push({ children, step, single }) }, undefined, extensions)
   let copy: Node = node
-  forEachSlot(node, (children, step, single) => {
-    const expanded = spliced(children, extensions)
-    if (sameNodes(children, expanded)) return
-    if (single && expanded.length !== 1) return
-    const replacement = single ? expanded[0] : expanded
-    if (replacement === undefined) return
-    const path = step.split('/').map(pointerToken)
-    copy = replacePath(copy, path, replacement) as Node
-  }, undefined, extensions)
+  for (const { children, step, single } of slots) {
+    const expanded = yield children
+    if (sameNodes(children, expanded)) continue
+    if (single && expanded.length !== 1) continue
+    const replacement = single ? expanded[0] : [...expanded]
+    if (replacement === undefined) continue
+    copy = replacePath(copy, step.split('/').map(pointerToken), replacement) as Node
+  }
   return copy
 }
 
@@ -72,7 +77,8 @@ export interface Flattened {
  * (C2-N-054, C2-N-055) and meet in one scope here, so the caller learns whether the render held.
  */
 export function flatten(document: DocumentNode): Flattened {
-  const tree = { ...withSplicedSlots(document, document.extensions) } as DocumentNode
+  const [spliced] = writeNested<readonly Node[], readonly Node[]>([document], (nodes) => splicedList(nodes, document.extensions))
+  const tree = { ...spliced } as DocumentNode
   delete (tree as { stages?: unknown }).stages
   const source = write(tree)
   return { source, same: render(source) === render(document) }
