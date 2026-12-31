@@ -334,7 +334,9 @@ function cellText(s: TextState, cell: TableCellNode): string {
   for (const child of cell.children) {
     out += child.type === 'cell_paragraph' ? inlines(s, child.children) : `${blocks(s, [child])}\n`
   }
-  return oneLine(out)
+  const line = oneLine(out)
+  // A terminal draws a tab up to its next tab stop, which would move the border behind the cell.
+  return s.ansi ? line.replaceAll('\t', ' ') : line
 }
 
 function rowCells(s: TextState, row: TableRowNode): Cell[] {
