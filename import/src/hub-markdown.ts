@@ -7,6 +7,7 @@ import { type ImportResult } from './kit.ts'
 import { GFM_ASSESSMENT_TYPES, gfmAssessment, markdownConstructs } from './hub-constructs.ts'
 import { codeBlockLines, joinedIndentedCode } from './gfm-code-lines.ts'
 import { gfmTableCodeBackslashes, gfmTableLabels, gfmTablePipeEscapes } from './gfm-table-labels.ts'
+import { excessCellLosses } from './gfm-table-excess.ts'
 import { gfmTableLinks, type TableLinks } from './gfm-table-links.ts'
 import { gfmShortcutFollowers } from './gfm-shortcut-followers.ts'
 import { gfmTableUrls } from './gfm-table-urls.ts'
@@ -151,6 +152,12 @@ function recordTableReferences(sink: Sink, prepared: MarkdownEvents, enableMath:
 
 function recordFenceMeta(sink: Sink, input: string, prepared: MarkdownEvents): void {
   const losses = fenceMetaLosses(prepared.events, input, prepared.originalOffset)
+  if (losses.length > 0) (sink.losses ??= []).push(...losses)
+}
+
+function recordExcessCells(sink: Sink, input: string, format: 'markdown' | 'gfm', prepared: MarkdownEvents): void {
+  if (format !== 'gfm' || !hasGfmTableMarker(input)) return
+  const losses = excessCellLosses(prepared.events, input, prepared.originalOffset)
   if (losses.length > 0) (sink.losses ??= []).push(...losses)
 }
 
@@ -416,6 +423,7 @@ export function markdownHtml(input: string, format: 'markdown' | 'gfm', sink: Si
   const prepared = prepareMarkdownEvents(input, format, options, sink)
   recordPreparedMarkdownEvidence(input, format, sink, prepared)
   if (/`{3}|~{3}/u.test(input)) recordFenceMeta(sink, input, prepared)
+  recordExcessCells(sink, input, format, prepared)
   recordSemanticTags(sink, format, prepared.source, prepared.events)
   recordGfmReferences(sink, format, referenceEvents(input, prepared, options), input, enableMath)
   recordRecoveredShortcutReferences(sink, prepared, enableMath)

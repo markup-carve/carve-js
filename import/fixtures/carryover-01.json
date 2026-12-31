@@ -317,7 +317,7 @@
     "input": "| a | b |\n|---|---|\n| 1 | 2 | 3 |\n| 4 |\n",
     "expectedSource": "|= a |= b |\n| 1 | 2 |\n| 4 | |\n",
     "expectedHtml": "<table>\n  <thead>\n    <tr><th scope=\"col\">a</th><th scope=\"col\">b</th></tr>\n  </thead>\n  <tbody>\n    <tr><td>1</td><td>2</td></tr>\n    <tr><td>4</td><td></td></tr>\n  </tbody>\n</table>",
-    "expectedDiagnostics": []
+    "expectedDiagnostics": ["import-structure-repaired"]
   },
   {
     "id": "corpus/49-markdown-a-tilde-fence-becomes-a-backtick-fence",

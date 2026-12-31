@@ -26,3 +26,13 @@ it('promotes export losses through the same gate', () => {
   expect(result.stderr).toContain('error markdown-container-flattened')
   expect(result.stderr).toContain('"severity": "error"')
 })
+
+it('fails an import whose GFM table row has more cells than its header (carve#9004)', () => {
+  const run = (...args: string[]) => spawnSync(process.execPath, [join(import.meta.dirname, '../main.ts'), 'import', '--from', 'gfm',
+    '--report-losses', '-', ...args], { input: '| a | b |\n|---|---|\n| 1 | `x | y` |\n', encoding: 'utf8' })
+  const lenient = run()
+  expect(lenient).toMatchObject({ status: 0, stdout: '|= a |= b |\n| 1 | `x |\n' })
+  expect(lenient.stderr).toContain('Table row 2 has more cells than its header; dropped: y`')
+  expect(run('--strict-losses')).toMatchObject({ status: 1, stdout: '' })
+  expect(run('--strict-losses', '--allow-loss', 'import-structure-repaired').status).toBe(0)
+})
