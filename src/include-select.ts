@@ -148,7 +148,8 @@ function shiftInclude(walk: ShiftWalk, node: IncludeNode, shift: number | 'auto'
     if (heading.level === level) continue
     const text = plainText(heading.children)
     const template = INCLUDE_MESSAGES.get('include-heading-clamp') ?? ''
-    const message = template.replace('${text}', text).replace('${level}', String(heading.level))
+    // A replacement string gives `$&` a meaning, and the heading text may hold `${level}`, so the text goes in last.
+    const message = template.replace('${level}', String(heading.level)).replace('${text}', () => text)
     addFinding(walk.findings, heading, { code: 'include-heading-clamp', severity: 'warning', channel: 'parse', message })
   }
 }

@@ -92,7 +92,7 @@ export function importDocument(input: string, options: ImportOptions): ImportRes
 /** `importDocument` without the strict-loss refusal: the command line reports the losses before it fails the file. */
 export function importRecord(input: string, options: ImportOptions): ImportResult {
   if (options.from === 'bbcode') {
-    for (const key of ['rawHtml', 'adapter', 'listTable'] as const) {
+    for (const key of ['rawHtml', 'labels', 'adapter', 'listTable'] as const) {
       if (options[key] !== undefined) throw new CarveOptionError(key, 'HTML only', 'unread-option')
     }
   }
