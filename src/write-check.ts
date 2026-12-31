@@ -5,7 +5,7 @@
 import {
   afterBlankCrLines, type AlignedBlocks, firstReadLine, isBlankCrParagraph, loseBlankCrLines, withoutBlankParagraphs,
 } from './write-check-cr-lines.ts'
-import { BRACKET_CLOSE, BRACKET_OPEN, CODE_LIKE, MARK, NOTE_PREFIX, OPEN_BRACE, REPAIR_MARKS } from './write-tables.ts'
+import { BARE_DIV_LINE, BRACKET_CLOSE, BRACKET_OPEN, CODE_LIKE, MARK, NOTE_PREFIX, OPEN_BRACE, REPAIR_MARKS } from './write-tables.ts'
 import { bracketChildren } from './write-bracket-run.ts'
 export { contentClosers } from './write-bracket-run.ts'
 import { escapeUnclosedBrackets } from './write-check-brackets.ts'
@@ -786,6 +786,21 @@ export function compareBlocks(c: Check, es: readonly Node[], as: readonly Node[]
   })
 }
 
+/**
+ * C2-B-123, C2-W-092: the line of a line block at `from` ends the block, and so would every later line that is a bare
+ * colon run. One round escapes all of them.
+ */
+function escapeClosers(c: Check, lines: readonly Node[], from: number): void {
+  for (let at = from; at < lines.length; at++) {
+    const line = lines[at]!
+    const nodes = childNodes(line)
+    const first = nodes[0]
+    if (at === from || (nodes.length === 1 && first?.type === 'text' && BARE_DIV_LINE.test(first.value) && !c.w.escapes.has(first))) {
+      escapeLineStart(c, nodes, 0, line)
+    }
+  }
+}
+
 function compareRead(c: Check, es: readonly Node[], as: readonly Node[], owner: Node, absorbed: boolean): void {
   const aligned = withoutBlankParagraphs(c, readBlocks(c, es), as, (node) => writeInlines(c.w, node.children, contentFlags(c, node)))
   es = aligned.es
@@ -804,7 +819,7 @@ function compareRead(c: Check, es: readonly Node[], as: readonly Node[], owner: 
   const missing = es[as.length]
   // The blocks below differ in number, so a line of one of them may have opened a block (C2-W-092).
   c.misaligned = true
-  if (owner.type === 'line_block' && missing !== undefined) escapeLineStart(c, childNodes(missing), 0, missing)
+  if (owner.type === 'line_block' && missing !== undefined) escapeClosers(c, es, as.length)
   else if (es.length > as.length) missingBlock(c, es[as.length]!)
   else c.losses.push([interruptedInline(c, es, as) ?? owner, null])
 }
