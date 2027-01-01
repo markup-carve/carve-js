@@ -132,6 +132,9 @@ export class AltImages {
   /** Where the read first met a caret pair whose brackets pair in a way that the notes still decide (C2-I-089). */
   caretFrom = Infinity
   private text = ''
+  /** The last line end that was looked for, and from where on it is the next one. */
+  private lineFrom = 0
+  private lineTo = -1
   /** The first `![` and the last `]` of the content, or null before they are asked for. */
   private bounds: readonly [number, number] | null = null
   /**
@@ -198,6 +201,7 @@ export class AltImages {
     this.text = text
     if (!this.touched) return
     this.bounds = null
+    this.lineTo = -1
     this.hidden = null
     this.keptInFront = -1
     this.aside = 0
@@ -701,12 +705,22 @@ export class AltImages {
       if (this.inLabels.has(at)) return false
       lineEnd = end.textEnd(at)
       if (lineEnd >= 0) continue
-      lineEnd = this.text.indexOf('\n', at)
-      const line = lineEnd < 0 ? null : lineOf(at, lineEnd)
+      lineEnd = this.lineEndBehind(at)
+      const line = lineEnd === this.text.length ? null : lineOf(at, lineEnd)
       if (line === null) return false
       if (careful && this.lines.doubts(line)) return true
     }
     return false
+  }
+
+  /** The end of the line of `at`. Many parts may settle a `%%` of the same long line. */
+  private lineEndBehind(at: number): number {
+    if (at < this.lineFrom || at > this.lineTo) {
+      const end = this.text.indexOf('\n', at)
+      this.lineFrom = at
+      this.lineTo = end < 0 ? this.text.length : end
+    }
+    return this.lineTo
   }
 
   /**

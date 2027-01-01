@@ -64,13 +64,14 @@ function labelEnd(state: InlineState, pos: number): number {
   const cut = known ? state.labelCommentAt : labelStop(state, pos, true)
   let stop = cut
   if (cut < state.end && state.text.charCodeAt(cut) === PERCENT) {
-    state.labelCommentFrom = pos
+    // Passes that stand in different places take turns here, so the range keeps its start.
+    if (!known) state.labelCommentFrom = pos
     state.labelCommentAt = cut
     if (!state.images.keepsInLabel(cut)) {
       state.labelComments.push(cut)
       return NONE
     }
-    stop = labelStop(state, cut, false)
+    stop = closerBehind(state, cut)
     if (stop < state.end) {
       state.images.keepInLabel(cut)
       state.noteRecord.keepPercent(cut)
@@ -80,6 +81,15 @@ function labelEnd(state: InlineState, pos: number): number {
   // No later label can find a closer either.
   state.labelCloserMissingFrom = pos
   return NONE
+}
+
+/** The offset of the `]` that ends a label with the `%%` at `cut`, or the end. Many labels may have the same one. */
+function closerBehind(state: InlineState, cut: number): number {
+  if (cut < state.labelCloserFrom || cut > state.labelCloserAt) {
+    state.labelCloserAt = labelStop(state, cut, false)
+    state.labelCloserFrom = cut
+  }
+  return state.labelCloserAt
 }
 
 /** The offset of the `]` that ends the label from `pos` on, of the line comment before it where `comments` holds, or the end. */

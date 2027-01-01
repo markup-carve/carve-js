@@ -133,6 +133,8 @@ function forgetContent(state: InlineState): void {
   state.labelCloserMissingFrom = NONE
   state.labelCommentFrom = NONE
   state.labelCommentAt = NONE
+  state.labelCloserFrom = NONE
+  state.labelCloserAt = NONE
   forgetReads(state)
 }
 
