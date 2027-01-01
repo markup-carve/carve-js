@@ -108,3 +108,15 @@ describe('an extension that its source gives back has no report', () => {
     expect(write(row([wiki('m')], [wiki('a]b'), text('a\n\nb')]))[1]).toContain('structure /0/0/0/1/0/0')
   })
 })
+
+describe('a node behind a paragraph that reads back as nothing', () => {
+  const link = (href: string): Inline => ({ type: 'link', href, children: [text('x')] })
+  const quote = (...children: Block[]): Block => ({ type: 'block_quote', children })
+  it('is compared with its own block', () => {
+    const tree = quote(paragraph(), paragraph(link('u'), text(' '), link('v')), paragraph(text('word')))
+    expect(write(tree)).toEqual(['> [x](u) [x](v)\n>\n> word\n', ['structure /0/0']])
+    expect(write(tree, paragraph(link('u')))[1]).toEqual(['structure /0/0'])
+    expect(write(quote(paragraph(text('q')), paragraph(), paragraph(link('u'), text(' '), link('v')), paragraph(text('word'))))[1])
+      .toEqual(['structure /0/1'])
+  })
+})
