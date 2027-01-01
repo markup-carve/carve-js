@@ -52,7 +52,7 @@ it.each(['plain', 'proxy', 'null', 'extension'])('escapes only reused continuati
     } : {}),
   })
   expect(source).toBe('= ^ x\n  \\^ x\n')
-  expect(diagnostics.map((entry) => entry.path)).toEqual(kind === 'extension' ? ['/data/x.y'] : [])
+  expect(diagnostics.map((entry) => entry.path)).toEqual(kind === 'extension' ? ['/extensions', '/data/x.y'] : [])
   expect(format(source)).toBe(source)
 })
 
