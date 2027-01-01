@@ -161,7 +161,7 @@ function outsideNotes(state: InlineState, pos: number): boolean {
  */
 function endsPart(state: InlineState, pos: number): boolean {
   if (pos < state.hiddenTo || state.images.undecidedAt(pos) || !outsideNotes(state, pos)) return false
-  return state.images.unsettled || state.images.settledBefore(pos) || state.caretInNote || state.closedNotes !== null
+  return state.images.unsettledBefore(pos) || state.images.settledBefore(pos) || state.caretInNote || state.closedNotes !== null
 }
 
 /** Whether a part ends at the line start `pos` with images open that an earlier read tells to leave a `%%` in front out. */
@@ -400,9 +400,10 @@ function commentTextEnd({ text, end }: InlineState, at: number): number {
  */
 function readNotes(state: InlineState, mark: ScanMark, goal: number, again = false): number {
   const { images, noteRecord } = state
-  if (images.partsInNotes) noteRecord.holdBehind(Math.max(images.settledNow, images.unsureTo))
+  const readTo = Math.max(images.settledNow, images.unsureTo)
+  if (images.partsInNotes) noteRecord.holdBehind(readTo)
   else noteRecord.forget()
-  images.startRead(again)
+  images.startRead(again ? mark.pos : Math.max(mark.pos, readTo + 1))
   state.closedNotes = null
   state.textNotes = null
   state.hiddenTo = 0
@@ -461,8 +462,8 @@ function keepFirst(state: InlineState, notes: Map<number, number>, end: number):
 function readNotesFurther(state: InlineState, mark: ScanMark, goal: number): number {
   const { first } = mark
   const notes = new Map<number, number>()
-  // The later passes may stand in an image that this one closed, and the other way round.
-  if (first !== null) state.images.caretInNote(mark.pos)
+  // The later passes may stand in an image that this one closed, and the other way round, from the start of the part on.
+  if (first !== null) state.images.caretInNote(mark.pos - 1)
   const least = Math.max(goal, mark.pos + 1)
   let end = first === null ? scanPass(state, mark, least) : scanFirst(state, mark, least, first, 0)
   state.wentOn = first !== null || state.caretInNote
@@ -703,6 +704,7 @@ function readAnew(state: InlineState, partsInNotes: boolean, mayGuess: boolean):
 function confirmsNotes(state: InlineState): boolean {
   const { endedInNotes, passNotes, images } = state
   images.startPart()
+  images.forgetSigns()
   state.noteRecord.forget()
   settlePart(state, START, state.end, false)
   return !images.stopped && images.settledTo < 0 && endedInNotes.every((start) => (passNotes.get(start) ?? NONE) === NONE)

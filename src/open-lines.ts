@@ -24,7 +24,7 @@ export class OpenLines {
   private readonly lowest: number[] = []
   /** The most entries that were open where the pass read an opener. */
   private peak = 0
-  /** Per image that formed, in the order of their ends: its end, and the first opener of it and of those behind it. */
+  /** The end and the opener of each image that formed and that no other one holds. */
   private ends: number[] = []
   private openers: number[] = []
   /** Where the pass ended, and whether that is the end of the content. */
@@ -61,17 +61,14 @@ export class OpenLines {
     this.end = 0
   }
 
-  /** The pass ended at `end`, with the content or not, and formed `images`, in the order of their ends. */
+  /** The pass ended at `end`, with the content or not. No other one holds one of the `images` that it formed, in source order. */
   finish(end: number, whole: boolean, peak: number, images: readonly { start: number, end: number }[]): void {
     this.end = end
     this.whole = whole
     this.settled = -1
     this.peak = peak
     this.ends = images.map(({ end }) => end)
-    this.openers = []
-    let first = Infinity
-    for (const { start } of [...images].reverse()) this.openers.push(first = Math.min(first, start))
-    this.openers.reverse()
+    this.openers = images.map(({ start }) => start)
   }
 
   /**

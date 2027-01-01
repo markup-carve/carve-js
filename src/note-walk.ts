@@ -186,7 +186,7 @@ export class NoteWalk {
   private readNote(): number {
     const { state, note, mark, passes } = this
     const { images, noteRecord } = state
-    images.startRead()
+    images.startRead(Math.max(mark.pos, images.settledNow + 1))
     images.caretInNote(note)
     this.readAs(this.closedNotes, this.textNotes)
     passes.reset(state, mark, null)

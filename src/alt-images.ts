@@ -6,6 +6,7 @@
 import { ClosedLines, type Line } from './closed-lines.ts'
 import { firstAbove } from './open-entries.ts'
 import { type LineStart, OpenLines } from './open-lines.ts'
+import { SeenSigns } from './seen-signs.ts'
 
 // A part of a content may read this many characters again, or this many times its length, so the cost stays linear. Past
 // that a few reads settle every `%%` they show outside an image at once. The space behind a `%%` is not counted: the
@@ -133,23 +134,25 @@ export class AltImages {
   private text = ''
   /** The first `![` and the last `]` of the content, or null before they are asked for. */
   private bounds: readonly [number, number] | null = null
-  /** What the pass read: the images in the order of their ends, the `%%` it kept, and those it cut a label at. */
+  /**
+   * What the pass read: the images that no other one holds, in source order, the `%%` it kept, and those it cut a label
+   * at.
+   */
   private readonly formed: FormedImage[] = []
   private readonly kept: number[] = []
   private readonly cut = new Set<number>()
   readonly lines = new ClosedLines()
   /**
    * The `%%` that the earlier passes of the read kept, and those that some pass kept in a label. In parts, what an earlier
-   * read tells of the notes saves the pass that would show the label again.
+   * read tells of the notes saves the pass that would show them again, so they stay for the later reads.
    */
-  private readonly earlier = new Set<number>()
+  private readonly earlier = new SeenSigns()
   private readonly inLabels = new Set<number>()
   /**
-   * In parts that may end in notes: the ones of `earlier` in source order, the number of the next one that this pass comes
-   * to, and those of them that it read in an atom and that no image covers so far.
+   * In parts that may end in notes: how many of `earlier` the pass has not come to, and those of them that it read in an
+   * atom and that no image covers so far.
    */
-  private before: number[] = []
-  private nextBefore = 0
+  private before = 0
   private readonly hiddenLoose: number[] = []
   /** Whether the bracket that closes now is an image opener with a kept `%%` behind it: the image rests on its label. */
   private closing = false
@@ -215,6 +218,12 @@ export class AltImages {
   readInParts(): void {
     this.touched = true
     this.inParts = true
+  }
+
+  /** The content is read again as if nothing were known of it but its comments. */
+  forgetSigns(): void {
+    this.earlier.clear()
+    this.kept.length = 0
   }
 
   /** A line starts outside every note. */
@@ -356,16 +365,22 @@ export class AltImages {
     this.pass = null
   }
 
-  /** Starts a read, or reads the same part `again`: what the passes of the first read kept counts too. */
-  startRead(again = false): void {
+  /**
+   * Starts a read. In parts that may end in notes, what the passes so far kept from the offset `from` on counts too, since
+   * what they recorded of the notes may save the pass that would show it again.
+   */
+  startRead(from = 0): void {
     if (!this.touched) return
-    const kept = again ? [...this.earlier, ...this.kept] : []
     this.caretFrom = Infinity
     this.unsureTo = -1
+    if (this.inParts && this.partsInNotes) {
+      this.earlier.add(this.kept)
+      this.earlier.dropBefore(from)
+    } else {
+      this.earlier.clear()
+      this.inLabels.clear()
+    }
     this.kept.length = 0
-    if (this.earlier.size > 0) this.earlier.clear()
-    for (const at of kept) this.earlier.add(at)
-    if (!this.inParts || !this.partsInNotes) this.inLabels.clear()
   }
 
   /** Starts a pass where `openers` images are open. */
@@ -377,10 +392,9 @@ export class AltImages {
     this.openFrom = null
     this.untold = false
     this.formed.length = 0
-    for (const at of this.kept) this.earlier.add(at)
+    this.earlier.add(this.kept)
     this.kept.length = 0
-    this.before = this.partsInNotes ? [...this.earlier].sort((a, b) => a - b) : []
-    this.nextBefore = 0
+    this.before = this.partsInNotes ? this.earlier.size : 0
     this.hiddenLoose.length = 0
     this.lines.start()
     if (this.cut.size > 0) this.cut.clear()
@@ -497,19 +511,17 @@ export class AltImages {
   /** Whether an open image may still cover a `%%` in front of `pos` that no image covers so far. */
   undecidedAt(pos: number): boolean {
     if (!this.partsInNotes) return this.keeping > 0 && this.loose >= 0
-    if (this.nextBefore < this.before.length) this.passBefore(pos)
+    if (this.before > 0) this.passBefore(pos)
     return (this.loose >= 0 && this.covering > 0) || (this.hiddenLoose.length > 0 && this.keeping > 0)
   }
 
   /** The pass went on to `pos`. A `%%` that an earlier one kept in front of it may stand in an atom now. */
   private passBefore(pos: number): void {
-    const { before, hiddenLoose, kept, formed } = this
-    for (let at = before[this.nextBefore]; at !== undefined && at < pos; at = before[++this.nextBefore]) {
-      if (kept[firstAbove(kept, at) - 1] === at) continue
-      // The images are in the order of their ends, and one that holds `at` ends in front of `pos`.
-      let last = formed.length - 1
-      while ((formed[last]?.end ?? -1) > at && (formed[last]?.start ?? -1) > at) last--
-      if ((formed[last]?.end ?? -1) < at) hiddenLoose.push(at)
+    const { earlier, hiddenLoose, kept } = this
+    for (; this.before > 0; this.before--) {
+      const at = earlier.at(this.before - 1)
+      if (at >= pos) return
+      if (kept[firstAbove(kept, at) - 1] !== at && !isCovered(this.formed, at)) hiddenLoose.push(at)
     }
   }
 
@@ -545,6 +557,7 @@ export class AltImages {
   }
 
   form(start: number, end: number): void {
+    while ((this.formed.at(-1)?.start ?? -1) > start) this.formed.pop()
     this.formed.push({ start, end })
     while ((this.hiddenLoose.at(-1) ?? -1) > start) this.hiddenLoose.pop()
     if (this.loose < start) return
@@ -580,7 +593,7 @@ export class AltImages {
     return this.loose >= 0
   }
 
-  /** The images that the pass formed. */
+  /** The images that the pass formed and that no other one holds, in source order. */
   takeFormed(): readonly FormedImage[] {
     return [...this.formed]
   }
@@ -588,22 +601,23 @@ export class AltImages {
   /** Whether no image around the note at `note` formed so far, and an earlier pass tells that none forms behind the last line start. */
   outerStayOpen(note: number): boolean {
     const { line } = this
-    if (line === null || this.formed.some(({ start }) => start < note)) return false
+    if (line === null || (this.formed[0]?.start ?? Infinity) < note) return false
     return this.record.formsFrom(line) === Infinity || this.near.formsFrom(line) === Infinity
   }
 
   /** The first `%%` in front of `to` that a pass of the read kept and that none of the images `formed` holds, or -1. */
   firstOutside(formed: readonly FormedImage[], to: number): number {
-    let first = Infinity
-    for (const at of [...this.earlier, ...this.kept]) {
-      if (at < first && at < to && !formed.some(({ start, end }) => start < at && at < end)) first = at
-    }
-    return first === Infinity ? -1 : first
+    return this.outside(formed, to, 1)[0] ?? -1
   }
 
   /** Whether the read kept a `%%`, so that `settles` has to look at it. */
   get unsettled(): boolean {
-    return this.kept.length > 0 || this.earlier.size > 0
+    return this.unsettledBefore(Infinity)
+  }
+
+  /** Whether the read kept a `%%` in front of `pos`, or the last pass any. */
+  unsettledBefore(pos: number): boolean {
+    return this.kept.length > 0 || this.earlier.first < pos
   }
 
   /**
@@ -740,19 +754,31 @@ export class AltImages {
    * One that a read behind its end `to` decides is left out.
    */
   private misread(to: number): number[] {
-    const { formed, earlier } = this
-    const kept = earlier.size === 0 ? this.kept : [...new Set([...earlier, ...this.kept])].sort((a, b) => a - b)
-    const outside: number[] = []
-    const from = this.partsInNotes && to < this.text.length ? this.leftFrom(to) : Infinity
-    let outermost = Infinity
-    let next = formed.length - 1
-    for (let index = kept.length - 1; index >= 0; index--) {
-      const at = kept[index]!
-      for (let image = formed[next]; image !== undefined && image.end > at; image = formed[--next]) {
-        outermost = Math.min(outermost, image.start)
-      }
-      if (at < outermost && at < from) outside.push(at)
-    }
-    return outside.reverse()
+    return this.outside(this.formed, this.partsInNotes && to < this.text.length ? this.leftFrom(to) : Infinity)
   }
+
+  /** The first `most` of the `%%` in front of `to` that some pass of the read kept outside the images `formed`. */
+  private outside(formed: readonly FormedImage[], to: number, most = Infinity): number[] {
+    const outside: number[] = []
+    let next = 0
+    for (const at of this.earlier.with(this.kept, to)) {
+      while ((formed[next]?.end ?? Infinity) < at) next++
+      if ((formed[next]?.start ?? Infinity) < at) continue
+      outside.push(at)
+      if (outside.length === most) break
+    }
+    return outside
+  }
+}
+
+/** Whether one of the images `formed`, of which none holds another, in source order, holds `at`. */
+function isCovered(formed: readonly FormedImage[], at: number): boolean {
+  let low = 0
+  let high = formed.length
+  while (low < high) {
+    const middle = (low + high) >> 1
+    if ((formed[middle]?.end ?? Infinity) > at) high = middle
+    else low = middle + 1
+  }
+  return (formed[low]?.start ?? Infinity) < at
 }
