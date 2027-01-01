@@ -257,6 +257,21 @@ function markRun(cells: unknown[], index: number, kind: string): number {
 }
 
 /**
+ * The `^` marks below the cell at `index` of row `row` that join it. Below a cell with `run` marks of its own columns a
+ * mark joins only with the same run of `<` behind it (C2-B-172).
+ */
+function rowMarks(rows: readonly [Fields, number][], row: number, index: number, run: number): number {
+  let count = 0
+  for (let at = row + 1; at < rows.length; at++) {
+    const cells = members(rows[at]?.[0], 'children')
+    const cell = cells[index]
+    if (!isRecord(cell) || cell['span'] !== 'rowspan' || (run > 0 && markRun(cells, index, 'colspan') !== run)) break
+    count++
+  }
+  return count
+}
+
+/**
  * C2-A-093: a count authored alongside a mark agrees with the mark cells it covers, and a row span stays
  * inside the group of its cell (C2-B-174).
  */
@@ -264,7 +279,6 @@ function checkSpanCounts(table: Fields, path: string): void {
   const groups = members(table, 'children')
   groups.forEach((group, groupIndex) => {
     const rows = tableRows(group)
-    const following = rows
     rows.forEach(([row, rowIndex], rowOffset) => {
       const cells = members(row, 'children')
       cells.forEach((cell, cellIndex) => {
@@ -277,12 +291,7 @@ function checkSpanCounts(table: Fields, path: string): void {
         if (cols > 0 && cell['colspan'] !== undefined && cell['colspan'] !== cols + 1) {
           fail(`${cellPath}/colspan`, 'a count contradicts its authored span mark', 'reader-check')
         }
-        let rowsBelow = 0
-        for (let at = rowOffset + 1; at < following.length; at++) {
-          const below = members(following[at]?.[0], 'children')[cellIndex]
-          if (!isRecord(below) || below['span'] !== 'rowspan') break
-          rowsBelow++
-        }
+        const rowsBelow = rowMarks(rows, rowOffset, cellIndex, cols)
         if (rowsBelow > 0 && cell['rowspan'] !== undefined && cell['rowspan'] !== rowsBelow + 1) {
           fail(`${cellPath}/rowspan`, 'a count contradicts its authored span mark', 'reader-check')
         }

@@ -278,23 +278,42 @@ function markSpan(row: BlockNode, cell: BlockNode): void {
   row.spans.push(cell.start + 1, cell.end)
 }
 
+/**
+ * C2-B-172: the number of cells from the `^` at `at` on that join the cell `up` above it: the mark, and below a wider
+ * cell the run of `<` cells behind it. 0 where the mark joins nothing, as in a later column of `up` or with another run.
+ */
+function joinedAbove(cells: readonly BlockNode[], at: number, up: BlockNode, isFirstColumn: boolean): number {
+  if (up.facts === 1) return 1
+  if (!isFirstColumn) return 0
+  let end = at + 1
+  while (end < cells.length && ((cells[end]?.flags ?? 0) & FLAG_SPAN_LEFT) !== 0) end++
+  return end - at === up.facts ? up.facts : 0
+}
+
 /** Resolves one row against the cells that own each column of the row above, and returns its own owners. */
 function resolveRow(row: BlockNode, above: (BlockNode | null)[]): (BlockNode | null)[] {
   const owners: (BlockNode | null)[] = []
   const kept: BlockNode[] = []
   let left: BlockNode | null = null
-  for (const cell of row.children!) {
+  const cells = row.children!
+  for (let at = 0; at < cells.length; at++) {
+    const cell = cells[at]!
     const column = owners.length
     const up = above[column] ?? null
+    const joined = (cell.flags & FLAG_SPAN_UP) === 0 || up === null ? 0
+      : joinedAbove(cells, at, up, column === 0 || above[column - 1] !== up)
     if ((cell.flags & FLAG_SPAN_LEFT) !== 0 && left !== null) {
       left.facts++
       owners.push(left)
       markSpan(row, cell)
-    } else if ((cell.flags & FLAG_SPAN_UP) !== 0 && up !== null && up.facts === 1) {
+    } else if (up !== null && joined > 0) {
       up.rowFacts++
-      markSpan(row, cell)
+      for (const mark of cells.slice(at, at + joined)) {
+        markSpan(row, mark)
+        owners.push(up)
+      }
+      at += joined - 1
       // A cell joined upward has no cell of this row to its left to extend.
-      owners.push(up)
       left = null
     } else {
       // C2-B-173: a mark that joins nothing is an ordinary cell, its prefix applied, that holds the mark as text.

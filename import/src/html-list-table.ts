@@ -9,6 +9,7 @@ import { addSpanMarks } from '../../src/write-spans.ts'
 import { report, type HtmlContext } from './html-dom.ts'
 
 const BULLET = { kind: 'bullet', char: '-' } as const
+const LOST_ROW_SPAN = 'A row span that no span mark of a list table can spell dropped'
 const COUNT_KEYS = ['header-rows', 'header-cols', 'footer-rows']
 
 /** C2-M-112: a cell of two or more blocks, or of one block that is not a paragraph. */
@@ -30,6 +31,11 @@ function slotRows(table: TableNode, node: Html.Element, context: HtmlContext): {
   const copy = (row: TableRowNode): TableRowNode => ({ ...row, children: row.children.map((cell) => {
     const shallow: TableCellNode = { ...cell, children: [] }
     originals.set(shallow, cell)
+    // C2-X-076: a `^` of a list table joins no cell of several columns.
+    if ((cell.colspan ?? 1) > 1 && (cell.rowspan ?? 1) > 1) {
+      report(context, node, 'import-structure-repaired', LOST_ROW_SPAN)
+      delete shallow.rowspan
+    }
     return shallow
   }) })
   // A shallow copy, so the marks reach neither the cells' blocks nor a nested table.
@@ -42,7 +48,7 @@ function slotRows(table: TableNode, node: Html.Element, context: HtmlContext): {
   })
   const marks = addSpanMarks({ ...table, children: groups } as TableNode)
   for (const lost of marks?.unspelled ?? []) {
-    report(context, node, 'import-structure-repaired', 'A row span that no span mark of a list table can spell dropped')
+    report(context, node, 'import-structure-repaired', LOST_ROW_SPAN)
     delete lost.rowspan
   }
   const rows: Slot[][] = []

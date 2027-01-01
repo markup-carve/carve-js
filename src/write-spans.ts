@@ -13,7 +13,7 @@ const INLINE_ONLY: ReadonlySet<string> = new Set(INLINE_PARENTS)
 export interface SpanMarks {
   /** The covering cell of each added mark, which a loss on the mark is reported at. */
   covering: Map<Node, TableCellNode>
-  /** The cells whose row span has no spelling, as they also span more than one column. */
+  /** The cells whose row span has no spelling, as another cell of a later row takes its columns or a row ends before them. */
   unspelled: TableCellNode[]
   restore: () => void
 }
@@ -24,6 +24,8 @@ interface Pending {
   rows: number
   width: number
   marked: boolean | undefined
+  /** Whether a row ended before its columns. A `^` with no cell right above it is text, so an empty cell holds each column. */
+  cut?: true
 }
 
 type Groups = Pick<TableNode, 'children'>
@@ -38,8 +40,8 @@ function hasCounts(table: Groups): boolean {
   return false
 }
 
-function mark(span: 'colspan' | 'rowspan', cell: TableCellNode, covering: Map<Node, TableCellNode>): TableCellNode {
-  const added: TableCellNode = { type: 'table_cell', header: false, span, children: [] }
+function mark(span: 'colspan' | 'rowspan' | undefined, cell: TableCellNode, covering: Map<Node, TableCellNode>): TableCellNode {
+  const added: TableCellNode = { type: 'table_cell', header: false, ...(span !== undefined && { span }), children: [] }
   covering.set(added, cell)
   return added
 }
@@ -73,12 +75,13 @@ class GroupMarks {
     this.added = false
     const cells = row.children
     for (let at = 0; at < cells.length; at++) this.place(cells, at)
-    this.takePending(undefined)
+    this.takePending(cells, cells.length)
     // A row span that no cell of this row reaches has no place in it.
     for (let at = this.column; at < this.pending.length; at++) {
       const held = this.pending[at]
       if (held === undefined || held.rows <= 0) continue
       held.rows--
+      held.cut = true
       this.lose(held.cell)
     }
     return this.added ? this.out : null
@@ -97,7 +100,7 @@ class GroupMarks {
 
   private place(cells: readonly TableCellNode[], at: number): void {
     const cell = cells[at]!
-    this.takePending(cell)
+    this.takePending(cells, at)
     this.out.push(cell)
     const held = this.pending[this.column]
     if (cell.span === 'rowspan' && held?.marked === true) held.rows--
@@ -109,23 +112,41 @@ class GroupMarks {
       for (let k = 1; k < colspan; k++) this.out.push(mark('colspan', cell, this.covering))
       this.added = true
     }
-    if ((cell.rowspan ?? 1) > 1) this.pending[this.column] = { cell, rows: cell.rowspan! - 1, width: colspan, marked: undefined }
+    // Only its own count: a `<` behind the cell may belong to a row span from above.
+    if (cell.span === undefined) this.cutCovered(colspan)
+    if ((cell.rowspan ?? 1) > 1) {
+      const width = Math.max(colspan, 1 + columnRun(cells, at))
+      this.pending[this.column] = { cell, rows: cell.rowspan! - 1, width, marked: undefined }
+    }
     this.column += marked ? 1 : colspan
   }
 
-  /** The marks of the row spans from above at the column, before the cell `next` of the row. */
-  private takePending(next: TableCellNode | undefined): void {
+  /** C2-W-145: a row span ends where the cell at the column covers a later column of its own, and no row gets a mark for it. */
+  private cutCovered(width: number): void {
+    const end = Math.min(this.column + width, this.pending.length)
+    for (let at = this.column + 1; at < end; at++) {
+      const held = this.pending[at]
+      if (held === undefined || held.rows <= 0) continue
+      held.rows = 0
+      this.lose(held.cell)
+    }
+  }
+
+  /** The marks of the row spans from above at the column, before the cell `at` of the row. */
+  private takePending(cells: readonly TableCellNode[], at: number): void {
     for (let held = this.pending[this.column]; held !== undefined && held.rows > 0; held = this.pending[this.column]) {
       // The first row below a count tells whether the tree holds its marks.
-      held.marked ??= next?.span === 'rowspan'
+      held.marked ??= cells[at]?.span === 'rowspan'
       if (held.marked) return
-      // A `^` below a cell of more than one column joins nothing, so that row span stays unspelled.
-      if (held.width === 1) {
-        this.out.push(mark('rowspan', held.cell, this.covering))
-        this.added = true
-      } else this.lose(held.cell)
+      const { cut } = held
+      this.out.push(mark(cut ? undefined : 'rowspan', held.cell, this.covering))
+      // C2-B-172: a `^` joins a cell of several columns with one `<` for each other column.
+      // The `<` cells the row starts with are such marks.
+      const missing = held.width - (cut ? 0 : Math.min(columnRun(cells, at - 1), held.width - 1))
+      for (let k = 1; k < missing; k++) this.out.push(mark(cut ? undefined : 'colspan', held.cell, this.covering))
+      this.added = true
       held.rows--
-      this.column += held.width
+      this.column += missing
     }
   }
 }
@@ -262,6 +283,13 @@ export function lostColumnMarks({ columnSpans, places, cells }: RowLayout,
   })
 }
 
+/** The number of `<` marks directly behind the cell at `place`. */
+export function columnRun(cells: readonly { readonly span?: TableCellNode['span'] }[], place: number): number {
+  let run = 0
+  while (cells[place + run + 1]?.span === 'colspan') run++
+  return run
+}
+
 interface MarkedRow {
   readonly at: number
   readonly cells: readonly TableCellNode[]
@@ -269,18 +297,21 @@ interface MarkedRow {
   readonly own: readonly (number | undefined)[]
 }
 
-/** The marks below the cell at `place` of the row `index`, down to the first row without one. */
+/** The marks below the cell at `place` of the row `index`, down to the first row without one that joins it (C2-B-172). */
 function marksBelow(rows: readonly MarkedRow[], index: number, place: number): (number | undefined)[] {
   const marks: (number | undefined)[] = []
-  for (let at = index + 1; rows[at]?.cells[place]?.span === 'rowspan'; at++) marks.push(rows[at]?.own[place])
+  const below = rows[index + 1]?.cells[place]?.span === 'rowspan'
+  const run = below ? columnRun(rows[index]?.cells ?? [], place) : 0
+  for (let at = index + 1; rows[at]?.cells[place]?.span === 'rowspan'; at++) {
+    if (run > 0 && columnRun(rows[at]?.cells ?? [], place) !== run) break
+    marks.push(rows[at]?.own[place])
+  }
   return marks
 }
 
 /** The marks behind the cell at `place`, up to the first cell that is none. */
 function marksBehind({ cells, own }: MarkedRow, place: number): (number | undefined)[] {
-  let end = place + 1
-  while (cells[end]?.span === 'colspan') end++
-  return own.slice(place + 1, end)
+  return own.slice(place + 1, place + 1 + columnRun(cells, place))
 }
 
 /** The cells of a row that have marks. */
