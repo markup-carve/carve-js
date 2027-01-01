@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { DocumentNode } from '../src/ast.ts'
-import { writeWithDiagnostics } from '../src/index.ts'
+import { parse, treesEqual, writeWithDiagnostics } from '../src/index.ts'
 
 type Fields = Record<string, unknown>
 
@@ -161,5 +161,14 @@ describe('a block that loses only blanks of its texts', () => {
 
   it('C2-W-117: is reported where one of the changed texts has no report', () => {
     expect(written(paragraph(text('z \n'), text('\r')))[1]).toEqual(['structure /children/0', 'field /children/0/children/0/value'])
+  })
+})
+
+describe('a row with a backtick in a reference key', () => {
+  it.each(['| \\`\\` | <\\---- \\`\\` | [a`][] \\`` <-\\- |', '| \\`\\` | \\`\\` | ![a`][] \\`` <-\\- |'])('C2-B-169, C2-W-088: reads back: %s', (row) => {
+    const tree = parse(`${row}\n\n[a\`]: u\n`)
+    const { source, diagnostics } = writeWithDiagnostics(tree)
+    expect(diagnostics).toEqual([])
+    expect(treesEqual(parse(source), tree)).toBe(true)
   })
 })
