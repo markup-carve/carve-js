@@ -286,7 +286,7 @@ function joinedAbove(cells: readonly BlockNode[], at: number, up: BlockNode, isF
   if (up.facts === 1) return 1
   if (!isFirstColumn) return 0
   let end = at + 1
-  while (end < cells.length && (cells[end]!.flags & FLAG_SPAN_LEFT) !== 0) end++
+  while (end < cells.length && ((cells[end]?.flags ?? 0) & FLAG_SPAN_LEFT) !== 0) end++
   return end - at === up.facts ? up.facts : 0
 }
 
@@ -306,13 +306,13 @@ function resolveRow(row: BlockNode, above: (BlockNode | null)[]): (BlockNode | n
       left.facts++
       owners.push(left)
       markSpan(row, cell)
-    } else if (joined > 0) {
-      up!.rowFacts++
-      for (const end = at + joined; at < end; at++) {
-        markSpan(row, cells[at]!)
+    } else if (up !== null && joined > 0) {
+      up.rowFacts++
+      for (const mark of cells.slice(at, at + joined)) {
+        markSpan(row, mark)
         owners.push(up)
       }
-      at--
+      at += joined - 1
       // A cell joined upward has no cell of this row to its left to extend.
       left = null
     } else {

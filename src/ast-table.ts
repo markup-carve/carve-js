@@ -198,7 +198,7 @@ function rowCells(ctx: TreeContext, row: BlockNode, covered: Covered, rowEnd: nu
       const column = cells.length
       covered.rows[column]!--
       cells.push(coveredCell(ctx, 'rowspan', marks))
-      for (let more = 1; more < covered.columns[column]!; more++) cells.push(coveredCell(ctx, 'colspan', marks))
+      for (let more = 1; more < (covered.columns[column] ?? 1); more++) cells.push(coveredCell(ctx, 'colspan', marks))
     }
   }
   const formed: TableCellNode[] = []
