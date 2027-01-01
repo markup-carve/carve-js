@@ -82,19 +82,30 @@ const SYMBOL_NAME = /^[A-Za-z0-9+-](?:[\w+-]*[\w+])?$/u
 /** C2-I-042: the source splits a class at a space or a tab; a line feed ends its attribute block (C2-W-117). */
 const holdsSplitClass = (node: Node): boolean => node.attrs?.classes?.some((name) => /[ \t\n]/u.test(name)) === true
 
-type Part = 'dir' | 'attrs' | null
+/** The fields of a node without a source, or null for all of the node. */
+type Parts = readonly string[] | null
 
-/** The unspellable part of `node` itself: a field, null for all of it, and undefined where there is none. */
-function lostPart(node: Node): Part | undefined {
+const NO_PARTS: Parts = []
+
+/** C2-B-211: a table without a row has no cell that tells how many columns it has. */
+function hasLostColumns(node: Node): boolean {
+  return node.type === 'table' && node.columns.length > 0 &&
+    node.children.every((part) => part.type === 'comment' || part.children.every(({ type }) => type === 'comment'))
+}
+
+/** The unspellable parts of `node` itself. */
+function lostParts(node: Node): Parts {
   if (node.type === 'ruby' && node.pairs.length === 0) return null
   if (node.type === 'symbol' && !SYMBOL_NAME.test(node.name)) return null
-  if (node.type === 'paragraph' && node.dir !== undefined) return 'dir'
-  return holdsSplitClass(node) ? 'attrs' : undefined
+  if (node.type === 'table_body') return (['attrs', 'lang', 'dir'] as const).filter((name) => node[name] !== undefined)
+  if (hasLostColumns(node)) return holdsSplitClass(node) ? ['columns', 'attrs'] : ['columns']
+  if (node.type === 'paragraph' && node.dir !== undefined) return ['dir']
+  return holdsSplitClass(node) ? ['attrs'] : NO_PARTS
 }
 
 /** The parts of `document` without a source that `diagnostics` do not name. The report of a lost block stands for those in it. */
-export function unreportedParts(document: DocumentNode, diagnostics: readonly Diagnostic[]): Map<string, Part> {
-  const found = new Map<string, Part>()
+export function unreportedParts(document: DocumentNode, diagnostics: readonly Diagnostic[]): Map<string, Parts> {
+  const found = new Map<string, Parts>()
   if (diagnostics.length === 0) return found
   const own = new Set(diagnostics.map(({ path }) => path))
   const lost = new Set(diagnostics.flatMap(({ code, path }) => code === 'structure-unspellable' ? [path] : []))
@@ -102,8 +113,8 @@ export function unreportedParts(document: DocumentNode, diagnostics: readonly Di
   const signs = new Map<string, ReadonlySet<string>>()
   const visit = (node: Node, path: string): void => {
     if (lost.has(path) && path !== '' && !isInlineParent(node)) return
-    const part = lostPart(node)
-    if (part !== undefined && !own.has(path) && (part === null || !own.has(`${path}/${part}`))) found.set(path, part)
+    const parts = own.has(path) ? NO_PARTS : lostParts(node)?.filter((name) => !own.has(`${path}/${name}`)) ?? null
+    if (parts === null || parts.length > 0) found.set(path, parts)
     forEachSlot(node, (children, step, single) => {
       if (!writesSlotOf(node, step)) return
       const taken = own.has(path) ? undefined : takenIn(children, known)

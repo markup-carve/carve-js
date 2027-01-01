@@ -80,3 +80,22 @@ it('names a symbol without a valid name beside another loss (C2-I-093)', () => {
   expect(written(quote(paragraph(text('a\n\nb'), { type: 'symbol', name: 'x y' }, { type: 'symbol', name: 'z' })))[1])
     .toEqual([`${FIELD}0/children/0/children/0/value`, `${NODE}0/children/0/children/1`])
 })
+
+describe('a table without a row behind a lost comment', () => {
+  const comment = (): Block => ({ type: 'comment', form: 'braced', value: 'c' }) as Block
+  const table = (columns: number, body: object): Block => ({ type: 'table',
+    columns: Array.from({ length: columns }, () => ({ type: 'table_column' })), children: [{ type: 'table_body', ...body }] }) as Block
+
+  it('names its columns and the fields of its body', () => {
+    const body = { lang: 'fr', dir: 'rtl', children: [comment()] }
+    expect(written(quote(comment(), quote(table(1, body))))).toEqual(['> {% c %}\n>\n> > {table body-rows=0}\n> > ```csv\n> > ```\n', [
+      `${NODE}0/children/0`, `${FIELD}0/children/1/children/0/columns`,
+      ...['lang', 'dir'].map((name) => `${FIELD}0/children/1/children/0/children/0/${name}`),
+      `${NODE}0/children/1/children/0/children/0/children/0`,
+    ]])
+  })
+
+  it('names no columns where it has none', () => {
+    expect(written(quote(comment(), table(0, { children: [] })))[1]).toEqual([`${NODE}0/children/0`])
+  })
+})

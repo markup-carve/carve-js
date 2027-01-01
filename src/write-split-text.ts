@@ -714,7 +714,7 @@ export function withLossReports(...args: Parameters<typeof withKeptLinks>): Writ
   }
   const authored = new Set(options?.layout?.nodes.flatMap(({ path, rawRef }) => rawRef === undefined ? [] : [path]))
   const names = unreportedNames(document, written, rewrite, authored)
-  const added = new Map([...names, ...unreportedParts(document, output.diagnostics),
+  const added: Losses = new Map<string, readonly string[] | string | null>([...names, ...unreportedParts(document, output.diagnostics),
     ...unreportedLineEnds(document, output.diagnostics)])
   const all = added.size === 0 ? output.diagnostics : withLosses(document, output.diagnostics, added)
   return { ...written, stats, output: { ...output, diagnostics: withoutFieldsOfLostBreaks(document, all) } }
@@ -800,16 +800,20 @@ function holdsBlankText(root: DocumentNode): boolean {
   return false
 }
 
-function withLosses(document: DocumentNode, kept: Diagnostic[], added: ReadonlyMap<string, string | null>): Diagnostic[] {
+type Losses = ReadonlyMap<string, readonly string[] | string | null>
+
+function withLosses(document: DocumentNode, kept: Diagnostic[], added: Losses): Diagnostic[] {
   if (added.size === 0) return kept
   const losses: Diagnostic[] = []
   walkPlaces(document, (frame, ordinal) => {
     const place = placeOf(frame, ordinal)
-    const field = added.get(place.pointer)
-    if (field === undefined) return
-    const entry = lossOf(frame.node, field)
-    placeAt(entry, frame.node, place, field === null ? '' : `/${field}`)
-    losses.push(entry)
+    const parts = added.get(place.pointer)
+    if (parts === undefined) return
+    for (const field of typeof parts === 'string' || parts === null ? [parts] : parts) {
+      const entry = lossOf(frame.node, field)
+      placeAt(entry, frame.node, place, field === null ? '' : `/${field}`)
+      losses.push(entry)
+    }
   })
   return inDocumentOrder(document, [...kept, ...losses])
 }
