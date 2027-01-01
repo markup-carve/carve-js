@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { toAnsi, toMarkdown, toPlainText } from '../src/export/index.ts'
+import { listTable } from '../extensions/blocks/list-table.ts'
 import { parse, render, renderDiff } from '../src/index.ts'
 
 describe('the caption of a table in the change view', () => {
@@ -41,5 +42,16 @@ describe('a denied autolink under the comment profile', () => {
   it('keeps its link elsewhere', () => {
     expect(toMarkdown(parse('<javascript:1>')).output).toBe('[javascript:1]()\n')
     expect(toMarkdown(parse('<https://a.b>'), { profile: 'comment' }).output).toBe('<https://a.b>\n')
+  })
+})
+
+describe('a block in a Markdown table cell', () => {
+  const claimed = { extensions: listTable().extensions }
+
+  it('writes a nested list table as one line, claimed or not', () => {
+    const source = '::: list-table\n- - ::: list-table\n    - - a\n      - b\n    :::\n:::'
+    for (const document of [parse(source), parse(source, claimed)]) {
+      expect(toMarkdown(document).output).toBe('|  |\n| --- |\n| a b |\n')
+    }
   })
 })
