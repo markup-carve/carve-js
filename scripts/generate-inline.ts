@@ -65,7 +65,7 @@ function rawFormatShape(read: DataReader): Shape {
   return { first: shape.chars.filter((entry) => !shape.not_first.includes(entry)), rest: shape.chars }
 }
 
-interface ClosesBefore { after_chars: string[], chars: string[] }
+interface ClosesBefore { after_chars: string[], chars: string[], chars_apply_after?: string[] }
 
 type QuoteRule = Shape & { closes_before: ClosesBefore }
 
@@ -125,6 +125,7 @@ function characterClasses(read: DataReader): [string, string[]][] {
     ['QUOTE_OPENS_AFTER', quote.chars!.filter((char) => char.charCodeAt(0) < ASCII)],
     ['QUOTE_READS_NEXT', quote.closes_before.after_chars],
     ['QUOTE_CLOSES_BEFORE', quote.closes_before.chars],
+    ['QUOTE_READS_PUNCTUATION', quote.closes_before.chars_apply_after ?? quote.closes_before.after_chars],
   ]
 }
 
