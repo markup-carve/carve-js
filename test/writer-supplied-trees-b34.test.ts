@@ -1,0 +1,50 @@
+import { describe, expect, it } from 'vitest'
+import type { DocumentNode } from '../src/ast.ts'
+import { parseWithLayout, render, writeWithDiagnostics } from '../src/index.ts'
+
+type Fields = Record<string, unknown>
+
+const node = (type: string, children?: unknown[], more: Fields = {}): Fields =>
+  ({ type, ...children === undefined ? {} : { children }, ...more })
+const text = (value: string, more: Fields = {}): Fields => node('text', undefined, { value, ...more })
+const cell = (...children: unknown[]): Fields => node('table_cell', [node('cell_paragraph', children)], { header: false })
+const row = (...cells: Fields[]): Fields => node('table_row', cells)
+
+/** The source of a document of `children`, and what each report names. */
+function written(...children: unknown[]): [source: string, losses: string[]] {
+  const document = { type: 'document', astVersion: '3.0', extensions: [], children } as unknown as DocumentNode
+  const { source, diagnostics } = writeWithDiagnostics(document)
+  return [source, diagnostics.map(({ code, path }) => `${code.split('-')[0]} ${path}`)]
+}
+
+describe('a table that keeps a valid header-rows in attrs', () => {
+  const body = (...rows: Fields[]): Fields => node('table_body', rows)
+  const table = (groups: Fields[], ...keyValues: [string, string][]): Fields =>
+    node('table', groups, { columns: [node('table_column')], attrs: { keyValues } })
+  const rows = [row(cell(text('a'))), row(cell(text('b')))]
+  const lost = ['field /children/0/attrs/keyValues/0']
+
+  it.each(['1', '2', '5'])('C2-W-136: writes the count of the head it has and reports the kept %s', (count) => {
+    const [source, losses] = written(table([body(...rows)], ['header-rows', count]))
+    expect([source, losses]).toEqual(['{header-rows=0}\n| a |\n| b |\n', lost])
+    expect(render(source)).not.toContain('<thead>')
+  })
+
+  it('C2-W-136: keeps a head of data cells at its own count', () => {
+    const head = node('table_head', rows.slice(0, 1))
+    expect(written(table([head, body(...rows.slice(1))], ['header-rows', '2']))).toEqual(['{header-rows=1}\n| a |\n| b |\n', lost])
+  })
+
+  it('C2-B-227: keeps a value that is no count, and the other keys', () => {
+    expect(written(table([body(...rows)], ['header-rows', 'x']))).toEqual(['{header-rows=x}\n| a |\n| b |\n', []])
+    expect(written(table([body(...rows)], ['header-rows', '1'], ['k', 'v']))).toEqual(['{k=v header-rows=0}\n| a |\n| b |\n', lost])
+  })
+
+  it('C2-W-136: does the same on a delimited table', () => {
+    const { tree: document, layout } = parseWithLayout('{table}\n```csv\na\nb\n```\n')
+    Object.assign(document.children[0] as object, { attrs: { keyValues: [['header-rows', '2']] } })
+    const { source, diagnostics } = writeWithDiagnostics(document, { layout })
+    expect(source).toBe('{table header-rows=1}\n```csv\na\nb\n```\n')
+    expect(diagnostics.map(({ path }) => path)).toEqual(['/children/0/attrs/keyValues/0'])
+  })
+})
