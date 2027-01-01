@@ -803,9 +803,7 @@ export function fixSource(source: string, options: LintOptions): FixResult {
     result = attempt(source, options, findings, marks)
   }
   const { applied } = result
-  // C2-B-165: a second U+FEFF is content, and without the first one it would be the mark.
-  const output = applied.size > 0 ? result.output.replace(/^\uFEFF(?!\uFEFF)/, '') : result.output
-  return { output, applied: Object.freeze(Object.fromEntries(applied)) }
+  return { output: result.output, applied: Object.freeze(Object.fromEntries(applied)) }
 }
 
 /** The rules a fix rewrites. */

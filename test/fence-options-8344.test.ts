@@ -27,7 +27,7 @@ it('keeps the first opener independent of a later attribute stack', () => {
 
 it('locates the closing brace in the original bytes across a comment', () => {
   const input = '\uFEFF{title="Hello"}\n%% note\n```js showLineNumbers\na\n```\n'
-  expect(fixSource(input, {}).output).toBe('{title="Hello" .line-numbers}\n%% note\n```js\na\n```\n')
+  expect(fixSource(input, {}).output).toBe('\uFEFF{title="Hello" .line-numbers}\n%% note\n```js\na\n```\n')
 })
 
 it.each([
