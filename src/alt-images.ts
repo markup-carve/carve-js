@@ -683,7 +683,7 @@ export class AltImages {
 
   /** Whether the read kept a `%%`, so that `settles` has to look at it. */
   get unsettled(): boolean {
-    return this.unsettledBefore(Infinity)
+    return this.touched && this.unsettledBefore(Infinity)
   }
 
   /** Whether the read kept a `%%` in front of `pos`, or the last pass any. */

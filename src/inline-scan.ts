@@ -133,7 +133,6 @@ function forgetContent(state: InlineState): void {
   state.labelCloserMissingFrom = NONE
   state.labelCommentFrom = NONE
   state.labelCommentAt = NONE
-  state.labelCloserFrom = NONE
   state.labelCloserAt = NONE
   forgetReads(state)
 }
@@ -413,11 +412,12 @@ function commentTextEnd({ text, end }: InlineState, at: number): number {
  */
 function readNotes(state: InlineState, mark: ScanMark, goal: number, again = false): number {
   const { images, noteRecord } = state
-  const readTo = Math.max(images.settledNow, images.unsureTo)
-  if (images.partsInNotes) noteRecord.holdBehind(readTo)
-  else noteRecord.forget()
+  if (images.partsInNotes) {
+    const readTo = Math.max(images.settledNow, images.unsureTo)
+    noteRecord.holdBehind(readTo)
+    images.startBehindNotes(Math.max(mark.pos, readTo + 1), state.endedInNotes.length > 0)
+  } else noteRecord.forget()
   images.startRead(again)
-  images.startBehindNotes(Math.max(mark.pos, readTo + 1), state.endedInNotes.length > 0)
   state.closedNotes = null
   state.textNotes = null
   state.hiddenTo = 0
