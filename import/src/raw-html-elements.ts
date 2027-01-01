@@ -1,7 +1,8 @@
 // The elements of raw HTML whose ids and URLs an import checks.
-import { defaultTreeAdapter, html, Parser, type DefaultTreeAdapterMap, type DefaultTreeAdapterTypes as Html, type Token } from 'parse5'
+import { defaultTreeAdapter, html, type DefaultTreeAdapterMap, type DefaultTreeAdapterTypes as Html, type Token } from 'parse5'
 import { MAX_TREE_DEPTH } from '../../src/ast-validate-schema.ts'
 import type { StackClass } from './html-open-elements.ts'
+import { SelectParser } from './html-parser.ts'
 
 export type RawHtmlElement = Pick<Html.Element, 'tagName' | 'attrs'>
 
@@ -19,7 +20,7 @@ const KEPT_HTML: ReadonlySet<string> = new Set([
  * count here and not their tree, so past `MAX_TREE_DEPTH` open elements this parser drops the outer ones. It keeps
  * those that decide how a later tag is read: templates, tables, and where SVG or MathML starts or ends.
  */
-class ElementReader extends Parser<DefaultTreeAdapterMap> {
+class ElementReader extends SelectParser {
   /** The elements in the order of their start tags, once outer ones were dropped. */
   private readonly found: RawHtmlElement[] = []
   private isDeep = false

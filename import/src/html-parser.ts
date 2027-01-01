@@ -24,7 +24,8 @@ function isHiddenInput(token: TagToken): boolean {
   return Token.getTokenAttr(token, html.ATTRS.TYPE)?.toLowerCase() === 'hidden'
 }
 
-class SelectParser extends Parser<DefaultTreeAdapterMap> {
+/** A parser with the current select rules (C2-M-002). */
+export class SelectParser extends Parser<DefaultTreeAdapterMap> {
   /** Open HTML selects, so tags outside one skip the scope walk. */
   private selects = 0
   /** The parse stops once an element is certain to stay deeper than this. */
