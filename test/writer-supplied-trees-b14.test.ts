@@ -125,4 +125,10 @@ describe('a supplied tree with a loss', () => {
     expect(written(list({ lang: 'fr' }))).toEqual(
       ['{:fr}\n{:de}\n:: t\n: x\n', ['field /children/0/lang', 'field /children/0/children/0/lang']])
   })
+
+  it('C2-L-036: writes no line for a comment in a table without rows', () => {
+    const comment = node('comment', undefined, { form: 'braced', value: 'c' })
+    const table = node('table', [node('table_body', [comment])], { columns: [node('table_column')] })
+    expect(written(table)[0]).toBe('{table body-rows=0}\n```csv\n```\n')
+  })
 })

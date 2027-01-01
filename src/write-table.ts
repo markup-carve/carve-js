@@ -758,17 +758,18 @@ function delimitedRow(row: TableRowNode, separator: string): string {
 
 function delimitedBody(table: TableNode, separator: string): string[] {
   const body: string[] = []
-  let last: RowEntry | undefined
+  let last: TableRowNode | undefined
   for (const group of table.children) {
     if (group.type === 'comment') continue
     for (const row of group.children) {
-      body.push(row.type === 'table_row' ? delimitedRow(row, separator) : '')
+      if (row.type !== 'table_row') continue
+      body.push(delimitedRow(row, separator))
       last = row
     }
   }
   // C2-B-226, C2-W-005: an empty last line is dropped, so a last row of one empty cell takes the quoted spelling,
   // whichever group holds it.
-  if (body[body.length - 1] === '' && last?.type === 'table_row' && last.children.length === 1) body[body.length - 1] = '""'
+  if (body[body.length - 1] === '' && last?.children.length === 1) body[body.length - 1] = '""'
   return body
 }
 
