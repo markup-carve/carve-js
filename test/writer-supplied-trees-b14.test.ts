@@ -80,4 +80,14 @@ describe('a supplied tree with a loss', () => {
     expect(written(block(comment, text(''), node('hard_break')))).toEqual(
       [source, ['structure /children/0/children/0/children/0', 'structure /children/0/children/0/children/2']])
   })
+
+  it('C2-W-117: keeps an extension whose source holds a backtick behind those of a text', () => {
+    const extension = node('inline_extension', [], { name: 'a.b', version: '1', fallback: [text('q')],
+      source: { form: 'inline', name: 'wiki', body: '`c`' } })
+    const document = { type: 'document', astVersion: '3.0', extensions: [{ name: 'a.b', version: '1', required: false, slots: [] }],
+      children: [paragraph(text('a\n\nb'), text(' and `c`'), extension)] } as unknown as DocumentNode
+    const { source, diagnostics } = writeWithDiagnostics(document)
+    expect(source).toBe('a\n\nb and \\`c\\`:wiki[`c`]\n')
+    expect(diagnostics.map(({ path }) => path)).toEqual(['/children/0/children/0/value'])
+  })
 })
