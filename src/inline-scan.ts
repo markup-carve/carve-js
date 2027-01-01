@@ -696,16 +696,16 @@ function readAnew(state: InlineState, partsInNotes: boolean, mayGuess: boolean):
 }
 
 /**
- * Reads the content once more as a whole, as if nothing were known of its notes, and settles what that shows outside an
- * image. Returns whether each note that a part ended in is text then: a `%%` that was settled behind one may close it
- * after all, and then what the parts settled inside it does not hold.
+ * Reads the content once more as a whole, as if nothing were known of its notes. Returns whether that leaves nothing to
+ * settle and each note that a part ended in is text: a `%%` that was settled behind one may close it after all, and then
+ * what the parts settled inside it does not hold. Nor does what they settled behind a `%%` that only this read meets.
  */
 function confirmsNotes(state: InlineState): boolean {
   const { endedInNotes, passNotes, images } = state
   images.startPart()
   state.noteRecord.forget()
   settlePart(state, START, state.end, false)
-  return !images.stopped && endedInNotes.every((start) => (passNotes.get(start) ?? NONE) === NONE)
+  return !images.stopped && images.settledTo < 0 && endedInNotes.every((start) => (passNotes.get(start) ?? NONE) === NONE)
 }
 
 /**

@@ -4,6 +4,7 @@ import { render } from '../src/index.ts'
 import { readLiterally } from './support/literal-percent.ts'
 import { LINEARITY_LIMIT, linearityExcess } from './support/linearity.ts'
 import { readsPerCharacter } from './support/reads.ts'
+import { readInNotes } from './support/second-reading.ts'
 
 const TEXT_NOTE = '![a %% ]\nx %% [^\n![b %% [[]](u)\n^[[^`]]`\n'
 const OPEN_DELIMITERS = '![^[ %% ]\n![[^x][[ %% ]](u)]*x\n'
@@ -57,6 +58,11 @@ describe('carve#8723: images over several lines behind notes that never close', 
     ['notes with long code spans in front of openers', `${'^[^[x](\`) ] ![ %% ]\n'.repeat(40)}${TEXT_NOTE.repeat(3)}]\n`],
   ])('reads %s like the rule word for word', (_, source) => {
     expect(render(source)).toBe(readLiterally(() => render(source)))
+  })
+
+  it('takes back what parts settled behind a percent sign that they did not meet', () => {
+    const source = '![^[[^[][[``]] %%[[\n``] %%]()'
+    expect(readInNotes(() => render(source))).toBe(readLiterally(() => render(source)))
   })
 
   it('reads the groups a bounded number of times', () => {
