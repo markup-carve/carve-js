@@ -54,4 +54,12 @@ describe('a block in a Markdown table cell', () => {
       expect(toMarkdown(document).output).toBe('|  |\n| --- |\n| a b |\n')
     }
   })
+
+  it('separates the lines of a line block with a break', () => {
+    const source = '::: list-table\n- - ::: |\n    a\n    b\n    :::\n:::'
+    for (const document of [parse(source), parse(source, claimed)]) {
+      expect(toMarkdown(document).output).toBe('|  |\n| --- |\n| a<br>b |\n')
+    }
+    expect(toMarkdown(parse('::: |\na\nb\n:::')).output).toBe('a\\\nb\n')
+  })
 })
