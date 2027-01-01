@@ -174,7 +174,8 @@ describe('a node beside a text that spells it, behind a split text', () => {
   it('is no link that a text in a link of the tree spells', () => {
     const inlines = [text('a\n\nb '), link('u', '- ![i](s)'), text(' z')]
     check(inlines, 'a\n\nb [- !\\[i\\](s)](u) z\n', 0)
-    check([text('a\n\nb '), link('u', '[L](v)')], 'a\n\nb [[L\\](v)](u)\n', 0)
+    // The link starts at the second bracket, so its text has lost the first one (C2-W-117).
+    expect(write(paragraph(text('a\n\nb '), link('u', '[L](v)')))).toEqual(['a\n\nb [[L\\](v)](u)\n', ['/0/0/value', '/0/1/0/value']])
   })
 })
 
