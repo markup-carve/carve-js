@@ -33,22 +33,23 @@ function reference(render: RenderFunction) {
 }
 
 describe('renderer content in expanded snippets (carve#8359)', () => {
-  it('resumes quotes around all 512 copies', () => {
+  it('resumes quotes around the 256 copies whose calls may nest (C2-X-092)', () => {
     const out = renderWithDiagnostics(nested(), { renderers: { [name]: { version: '1',
       render: (node, host) => node.type === 'inline_extension'
         ? host.blocks([{ type: 'block_quote', children: [{ type: 'paragraph', children: node.children }] }])
         : host.blocks(node.children),
     } } })
-    expect(out.html).toBe(`<p>${'<blockquote><p>'.repeat(512)}X${'</p></blockquote>'.repeat(512)}</p>`)
-    expect(out.diagnostics).toEqual([])
+    expect(out.html).toBe(`<p>${'<blockquote><p>'.repeat(256)}F${'</p></blockquote>'.repeat(256)}</p>`)
+    expect(out.diagnostics.map(({ code }) => code)).toEqual(['extension-renderer-failed'])
   })
 
-  it('resumes block content until the renderer finishes at depth 450', () => {
+  it.each([[255, 'stop', []], [450, '', ['extension-renderer-failed']]])('resumes block content of a renderer that finishes at depth %i', (depth, html, codes) => {
     const doc: DocumentNode = { type: 'document', astVersion: '3.0', extensions, children: [block] }
     const out = renderWithDiagnostics(doc, { renderers: { [name]: { version: '1', render: (node, host) =>
-      host.blockDepth === 450 ? { type: 'text', value: 'stop' } : host.blocks([node], host.blockDepth + 1) } } })
-    expect(out.html).toBe(' '.repeat(450 * 451) + 'stop')
-    expect(out.diagnostics).toEqual([])
+      host.blockDepth === depth ? { type: 'text', value: 'stop' } : host.blocks([node], host.blockDepth + 1) } } })
+    expect(out.html.trimStart()).toBe(html)
+    if (html !== '') expect(out.html).toHaveLength(depth * (depth + 1) + html.length)
+    expect(out.diagnostics.map(({ code }) => code)).toEqual(codes)
   })
 
   it('allows the inner fence to render without its caption at the same depth', () => {
@@ -63,7 +64,9 @@ describe('renderer content in expanded snippets (carve#8359)', () => {
   })
 
   it('restores the derived budget when a renderer discards a reference', () => {
-    const out = reference((node, host) => host.inlines([...node.children, node]))
+    const broken: Inline = { type: 'code', value: '' }
+    Reflect.deleteProperty(broken, 'value')
+    const out = reference((node, host) => host.inlines([...node.children, broken]))
     expect(out.html).toContain('<p>F<a href="#h">Title</a></p>')
     expect(out.diagnostics.map(({ code }) => code)).toEqual(['extension-renderer-failed'])
   })

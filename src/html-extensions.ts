@@ -9,10 +9,8 @@ import { deferGroupIds } from './extensions/group-id.ts'
 import { deferIndent } from './extensions/block-indent.ts'
 import { reportWith } from './extensions/render-report.ts'
 import { deferredOutput } from './html-placement.ts'
-import { MAX_TREE_DEPTH, NODE_TABLE } from './ast-validate.ts'
+import { NODE_TABLE } from './ast-validate.ts'
 import { walkPlaces } from './diagnostics.ts'
-import { DEPTH_CAP } from './inline-tables.ts'
-import { SNIPPET_DEPTH } from './snippet-expand.ts'
 import { type ExtensionRenderer, type ExtensionRenderHost } from './extensions/types.ts'
 import {
   attributePairs, attributes, type BlockWriter, carriesAttributes, type ContentWriter, loss, type Render,
@@ -236,23 +234,24 @@ function restore(r: Render, before: RenderCheckpoint): void {
   r.longDescriptions = before.longDescriptions
 }
 
-/** Renderers can branch on blockDepth. Fresh copies still have to fit the deepest possible expanded path. */
-function enterRenderer(r: Render, node: Node, level: number, captioned: boolean): () => void {
-  // A claimed fence can return its uncaptioned code through the same renderer at the same depth.
-  const key = captioned ? -level - 1 : level
-  const active = r.activeExtensions ??= { nodes: new Map<Node, Set<number>>(), count: 0 }
-  const depths = active.nodes.get(node) ?? new Set<number>()
-  const limit = MAX_TREE_DEPTH + SNIPPET_DEPTH * DEPTH_CAP
-  if (depths.has(key) || active.count >= limit) {
-    throw new Error('recursive extension content')
+/** C2-X-092: `extension_renders`, the renderer calls that may run inside each other. */
+export const MAX_RENDERER_CALLS = 256
+
+/**
+ * Counts a call that starts, and throws where it would nest too deep. A node that reached the limit inside its own call
+ * is not called again until that call ends: a renderer that returns it twice would double the calls at every level.
+ */
+function enterRenderer(r: Render, node: Node): () => void {
+  const active = r.activeExtensions ??= { nodes: [], exhausted: new Set<Node>() }
+  const tooDeep = active.nodes.length >= MAX_RENDERER_CALLS
+  if (tooDeep || (active.exhausted.has(node) && active.nodes.includes(node))) {
+    active.exhausted.add(node)
+    throw new Error(`renderer calls nested deeper than ${MAX_RENDERER_CALLS}`)
   }
-  depths.add(key)
-  active.nodes.set(node, depths)
-  active.count++
+  active.nodes.push(node)
   return () => {
-    active.count--
-    depths.delete(key)
-    if (depths.size === 0) active.nodes.delete(node)
+    active.nodes.pop()
+    if (active.nodes.length === 0) active.exhausted.clear()
   }
 }
 
@@ -304,12 +303,13 @@ export function* callRenderer(r: Render, node: BlockExtensionNode | InlineExtens
   const renderer = r.settings.renderers[node.name]
   if (!renderer || !channel) return null
   const before = checkpoint(r)
-  const leave = enterRenderer(r, rendererOrigin(node), level, claimed !== undefined)
   const returned = r.extensions.call(claimed ?? node)
   let host: ExtensionRenderHost | undefined
+  let leave: (() => void) | undefined
   try {
     const known = r.bodyReplay?.takeFailure(rendererOrigin(node))
     if (known !== undefined) throw new Error(known)
+    leave = enterRenderer(r, rendererOrigin(node))
     host = rendererHost(r, level, claimed !== undefined, node.type === 'block_extension')
     let core = false
     reportWith(host, (at, message) => {
@@ -335,6 +335,6 @@ export function* callRenderer(r: Render, node: BlockExtensionNode | InlineExtens
     r.failedExtension = claimed ?? node
     return null
   } finally {
-    leave()
+    leave?.()
   }
 }
