@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { CarveWriteError, type DocumentNode, type IncludeResolver, type Node, parse, render } from '../src/index.ts'
-import { detailsExtension } from '../public/extensions.ts'
+import { detailsExtension, spoilerExtension } from '../public/extensions.ts'
 import { tabsExtensions } from '../src/extensions/tabs.ts'
 import { flatten } from '../src/flatten.ts'
 
 const files: Record<string, string> = {
+  'spoiler.crv': 'x[^n]\n\n[^n]: :spoiler[secret]\n',
   'a.crv': 'hi[^n]\n\n[^n]: note\n', 'b.crv': 'ho[^m]\n\n[^m]: other\n', 'only.crv': '[^n]: note\n', 's.crv': 'v {{ $v }}\n\n{$v}: one\n',
   'all.crv': 'f[^f] [l] HTML\n\n[^f]: note\n\n{.k}\n[l]: /u\n\n*[HTML]: Hyper\n\n{$s}: snip\n\n{.m}\n---yaml\nk: v\n---\n\nend {{ $s }}\n',
   'head.crv': '---\nt: 1\n---\nhi\n\n---toml\nk = 1\n---\n', 'nest.crv': '> in[^o]\n>\n> {{ a.crv }}\n\n[^o]: outer\n',
@@ -110,6 +111,27 @@ describe('a definition that an include brings into a container (C2-T-047, C2-A-0
     included.children.push({ ...own, key: 'o' })
     const { source } = flatten({ ...document, children: [block] })
     expect(source.split('\n').filter((line) => line.startsWith('[^'))).toEqual(['[^n]: note', '[^o]: note'])
+  })
+
+  it('writes a definition once whose fallback holds the core form of an extension', () => {
+    const document = parse('::: details "T"\n{{ spoiler.crv }}\n:::\n', { includes, extensions: [detailsExtension, spoilerExtension] })
+    expect(flatten(document).source.split('\n').filter((line) => line.startsWith('[^'))).toEqual(['[^n]: :spoiler[secret]'])
+  })
+
+  it('refuses a definition that is nested too deep in an extension as too deep', () => {
+    const chain = Object.fromEntries(Array.from({ length: 15 }, (_, at) => [
+      `${at}.crv`, `${at === 0 ? 'x[^n]\n\n[^n]: ' : ''}${'> '.repeat(190)}${at === 14 ? 'x' : `{{ ${at + 1}.crv }}`}\n`,
+    ]))
+    const document = parse('::: details "T"\n{{ 0.crv }}\n:::\n', {
+      extensions: [detailsExtension], includes: { file: 'main.crv', resolver: ({ path }) => ({ text: chain[path]!, id: path }) },
+    })
+    let reason: unknown
+    try {
+      flatten(document)
+    } catch (error) {
+      reason = (error as { reason?: unknown }).reason
+    }
+    expect(reason).toBe('too-deep')
   })
 
   it('keeps the tree it was given', () => {
