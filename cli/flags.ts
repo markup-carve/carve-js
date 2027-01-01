@@ -226,10 +226,15 @@ function checkEngineCombinations(parsed: ParsedArgs): void {
   }
 }
 
+/** The files the report flags name. */
+export function reportPaths(values: ParsedArgs['values']): string[] {
+  return [values['report-losses'], values['report-includes']]
+    .filter((path): path is string => typeof path === 'string' && path !== '-')
+}
+
 /** C2-T-015, C2-T-053: a report never replaces an input, the output or the other report. */
 function checkReportPaths(values: ParsedArgs['values'], files: readonly string[]): void {
-  const reports = [values['report-losses'], values['report-includes']]
-    .filter((path): path is string => typeof path === 'string' && path !== '-')
+  const reports = reportPaths(values)
   const [first, second] = reports
   if (first !== undefined && second !== undefined && reportReplaces(first, second, 'written')) {
     throw new UsageError('two reports cannot write the same path')

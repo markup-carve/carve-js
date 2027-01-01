@@ -152,15 +152,17 @@ export function includeRootProblem(root: string): string | null {
   return directory ? null : `the include root is not a directory: ${root}`
 }
 
+interface EntryIncludes { resolver: IncludeResolver, directory: string, file?: string }
+
 /**
  * C2-N-004, C2-N-014: the includes of one entry of the command line: the root is the directory of the entry file, or
- * the root named, as a canonical path. With the entry on standard input and no root named, nothing is expanded.
+ * the root named, as the canonical path `directory`. With the entry on standard input and no root named, nothing is expanded.
  */
-export function cliIncludes(entry: string, root: string | undefined): { resolver: IncludeResolver, file?: string } | null {
+export function cliIncludes(entry: string, root: string | undefined): EntryIncludes | null {
   if (root === undefined && entry === '-') return null
   // C2-N-014: a root is absolute; the command line reads a relative argument from the working directory.
   const real = realpathSync(resolve(root ?? dirname(resolve(entry))))
   const resolver = fileResolver(real)
   // The id of the entry is its path from the root, which may lead out of it: its includes resolve from its directory.
-  return entry === '-' ? { resolver } : { resolver, file: idOf(real, canonical(resolve(entry))) }
+  return entry === '-' ? { resolver, directory: real } : { resolver, directory: real, file: idOf(real, canonical(resolve(entry))) }
 }
