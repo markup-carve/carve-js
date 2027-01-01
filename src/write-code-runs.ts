@@ -50,6 +50,8 @@ class JoinedCode {
   private readonly source: DocumentNode
   /** The paths of the spans behind the first of each run. */
   private readonly lost = new Set<string>()
+  /** The paths of the first span of each run. */
+  readonly first = new Set<string>()
   /** The paths of the attributes that the first span of a run has from the last one. */
   private readonly moved = new Set<string>()
 
@@ -83,6 +85,7 @@ class JoinedCode {
       if (isJoinable(spans)) {
         kept.push(joined(spans))
         steps.push(`${at}`)
+        this.first.add(`${slot}/${at}`)
         this.moved.add(`${slot}/${at}/attrs`).add(`${slot}/${at}/lang`)
         while (++at < end) this.lost.add(`${slot}/${at}`)
       } else {
@@ -122,11 +125,14 @@ class JoinedCode {
   }
 }
 
-/** Writes `document` with `write` as a tree with one span for each run of code spans, or undefined where it holds none. */
+/**
+ * Writes `document` with `write` as a tree with one span for each run of code spans, or undefined where it holds none. `first`
+ * has the paths of the spans that the others are written into.
+ */
 export function withJoinedCode<T extends LeavingOut & { output: WriteOutput }>(document: DocumentNode, options: WriteOptions | undefined,
-  write: (document: DocumentNode, options: WriteOptions | undefined) => T): T | undefined {
+  write: (document: DocumentNode, options: WriteOptions | undefined) => T): T & { first: ReadonlySet<string> } | undefined {
   const code = new JoinedCode(document)
   if (!code.hasRuns) return undefined
   const written = code.lists.located(code.document, write(code.document, code.lists.options(options)))
-  return { ...written, output: { ...written.output, diagnostics: code.losses(written.output.diagnostics) } }
+  return { ...written, first: code.first, output: { ...written.output, diagnostics: code.losses(written.output.diagnostics) } }
 }

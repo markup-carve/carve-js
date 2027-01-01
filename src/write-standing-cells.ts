@@ -62,6 +62,15 @@ function placesInJoined({ cells, places }: RowLayout, read: readonly TableCellNo
   return place === cells.length ? places.map((written) => found.get(written)) : undefined
 }
 
+/**
+ * The place of each cell of a row with spans whose source has as many cells: a lost count or a value that the source cuts
+ * short makes the write name the cells behind it too.
+ */
+function placesInSpanned({ cells, places, rowSpans, columnSpans }: RowLayout, { children }: TableRowNode): readonly number[] | undefined {
+  const isSpanned = rowSpans.length > 0 || columnSpans.length > 0 || cells.some(({ span }) => span !== undefined)
+  return isSpanned && children.length === cells.length ? places : undefined
+}
+
 /** The places of `cells` by their content, undefined for a content that more than one of them has. */
 function singleContents(cells: readonly TableCellNode[]): Map<string, number | undefined> {
   const places = new Map<string, number | undefined>()
@@ -189,7 +198,7 @@ interface Correction {
 function correctionOf(placed: PlacedRow, read: TableRowNode, { whole, inside, fields }: CellReports,
   rows: RowPlaces, row: number): Correction | undefined {
   const layout = rows.layoutOf(row)
-  const places = rows.joined(row)
+  const places = rows.joined(row) ?? (layout && placesInSpanned(layout, read))
   if (layout === undefined || places === undefined) return undefined
   const cells = placed.row.children
   const backOf = (at: number): TableCellNode | undefined => read.children[places[at] ?? -1]
@@ -199,8 +208,9 @@ function correctionOf(placed: PlacedRow, read: TableRowNode, { whole, inside, fi
     if (own === undefined || back === undefined) return false
     // A `^` that a join moved to another column joins another cell than its own.
     if (own.span === 'rowspan' && !rows.isBelowOwn(row, at, places[at] ?? -1)) return false
-    // C2-W-145: the source holds a count past the limit as the columns that are written for it.
-    return isSame(isWideCell(own) ? { ...own, colspan: columns.get(at) ?? 1 } : own, back)
+    // C2-W-145: the source holds a count past the limit as the columns that are written for it. Marks without a count give one.
+    const count = columns.get(at)
+    return isSame(isWideCell(own) || (own.colspan === undefined && count !== undefined) ? { ...own, colspan: count ?? 1 } : own, back)
   }
   const moved = [...whole].flatMap(([at, reports]) => isStanding(at, isSameCell) ? reports : [])
   // A lost span has a report of its own. One that the cell gained from a `^` in another column has none.

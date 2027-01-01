@@ -417,7 +417,9 @@ it('keeps template, SVG and text content apart past the depth limit (carve#8840)
     'templates': [`<div>${'<template>'.repeat(700)}${deep}${'</template>'.repeat(699)}<i id="x"></i>`, false],
     'templates-closed': [`<div>${'<template>'.repeat(700)}${deep}${'</template>'.repeat(700)}<i id="x"></i>`, true],
     'templates-left-open': [`<div>${'<template>'.repeat(700)}${deep}${'</template>'.repeat(200)}<i id="x"></i>`, false],
-    'select': [`<select><template>${deep}${'</div>'.repeat(700)}</template><i id="x">`, false],
+    // C2-M-002: a select keeps the elements in it, and a template in it still hides its own.
+    'select': [`<select><template>${deep}${'</div>'.repeat(700)}</template><i id="x">`, true],
+    'select-template': [`<select><template>${deep}<i id="x"></i></template>`, false],
     'form-in-form': [`<form>${deep}<form id="x">`, false],
     'row-without-table': [`${deep}<tr id="x">`, false],
     // The text, or the tag of the template, opens the elements that pass the limit.

@@ -117,7 +117,8 @@ function attributes(data: Attributes, marks: string, raw: string, positions: Pos
       BLOCK_BRACED_MARKS: blockMarks, AFTER_CODE_MARKS: blockMarks.replace(raw, ''),
     }),
     `export const ATTRIBUTE_START = /^[${literal(cls + id)}][^\\s${braces}]|^${keys}/u`,
-    `export const ATTRIBUTE_QUOTE_TEXT = /${literal(opener)}[^${braces}\\n]*${literal(separator + quote + opener)}$/u`,
+    `export const ATTRIBUTE_QUOTE_TEXT = /${literal(opener)}[^${braces}\\n]*${literal(separator)}` +
+      `[${[...quotes].sort().map(literal).join('')}]${literal(opener)}$/u`,
     'export function isAttributeQuote(code: number): boolean {',
     `  return ${codesOf(quotes).sort((a, b) => a - b).map(code => `code === ${code}`).join(' || ')}`,
     '}', '',

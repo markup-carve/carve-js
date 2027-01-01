@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { importDocument } from '../src/index.ts'
+import { rawHtmlElements } from '../src/raw-html-elements.ts'
 
 function read(html: string, rawHtml = true): string {
   return importDocument(html, { from: 'html', rawHtml }).source
@@ -30,5 +31,20 @@ describe('carve-js#6062: select content follows the current HTML parsing rules (
 
   it('still drops the select whole with rawHtml off', () => {
     expect(read('<select><a href="/u">t</a></select>', false)).toBe('\n')
+  })
+})
+
+describe('the check of raw HTML follows the same rules (C2-M-002)', () => {
+  const ids = (source: string): (string | undefined)[] =>
+    rawHtmlElements(source).map(({ attrs }) => attrs.find(({ name }) => name === 'id')?.value)
+
+  it.each([
+    ['<div><select><p id="x">y</p></select></div>', ['x']],
+    ['<select><option><a id="x" href="/u">y</a></select>', ['x']],
+    ['<select><select id="x">y', []],
+  ])('finds the ids of %s', (source, expected) => { expect(ids(source)).toEqual(expected) })
+
+  it('finds them past the depth where outer elements are dropped', () => {
+    expect(ids(`${'<div><select><b>'.repeat(3)}${'<span>'.repeat(1000)}<p id="x">y`)).toEqual(['x'])
   })
 })

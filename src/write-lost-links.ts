@@ -10,7 +10,7 @@ import { withJoinedCode, writesSlotOf } from './write-code-runs.ts'
 import { withEscapedCitations } from './write-cited-links.ts'
 import { NO_COPIES, type Origins, originsOf, targetsOf } from './write-copied-ranges.ts'
 import { CODE_LIKE } from './write-tables.ts'
-import { CONTEXT, lettersOf, pointerKey, shownOf } from './write-live-constructs.ts'
+import { CONTEXT, INLINE_TYPES, lettersOf, pointerKey, shownOf } from './write-live-constructs.ts'
 import { lossOf } from './write-state.ts'
 import { copyOccurrences } from './write-writable.ts'
 import type { WriteOptions, WriteOutput, WriterStats } from './write.ts'
@@ -506,4 +506,23 @@ export function withKeptLinks(document: DocumentNode, options: WriteOptions | un
   }
   best = new FreedLinks(document, best, (tree) => writeBest(tree, options)).find()
   return withReports(document, best.written, best.lost.silent)
+}
+
+/**
+ * C2-W-112: `written` without the reports of a code span and of a block that the write with joined code spans does not give,
+ * where both have the same source. That one compares the joined span with that of the source, and not the first of its parts.
+ */
+export function withJoinedReports(document: DocumentNode, options: WriteOptions | undefined, written: Written, write: Write): Written {
+  const { diagnostics, source } = written.output
+  const nodeOf = ({ path }: Diagnostic): Node | null => path === undefined ? null : nodeAt(document, path)
+  if (!diagnostics.some((entry) => nodeOf(entry)?.type === 'code')) return written
+  const joined = withJoinedCode(document, options, write)
+  if (joined === undefined) return written
+  const named = new Set(joined.output.diagnostics.map(({ path }) => path))
+  const isKept = (entry: Diagnostic): boolean => {
+    const node = named.has(entry.path) ? null : nodeOf(entry)
+    return node === null || (INLINE_TYPES.has(node.type) && !(node.type === 'code' && joined.first.has(entry.path ?? '')))
+  }
+  const kept = joined.output.source === source ? diagnostics.filter(isKept) : diagnostics
+  return { ...withStats(written, joined), output: { ...written.output, diagnostics: kept } }
 }

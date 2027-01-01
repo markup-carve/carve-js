@@ -357,3 +357,22 @@ describe('the marks of a written row that its source lost', () => {
     expect(lost([a, mark, split, z, mark, b], [a, mark, cell([{ type: 'tag', name: 'a' }]), mark, z, mark, b])).toEqual([])
   })
 })
+
+describe('a row with spans whose cells stand at their places', () => {
+  const caret: Json = { type: 'table_cell', header: false, span: 'rowspan', children: [] }
+
+  it.each([{ type: 'tag', name: 'a|b' }, { type: 'mention', target: 'a|b', kind: 'user' }])('names no `<` behind a cut $type', (node) => {
+    expect(written(3, [cell([node], { colspan: 2 }), less(), words('w')]).losses)
+      .toEqual([`field 0/0/0/0/${node.type === 'tag' ? 'name' : 'target'}`])
+  })
+
+  it('names no text of the row below a lost row span', () => {
+    expect(written(3, [words('x', { rowspan: 2 }), less(), words('w')], [caret, ...plain('p', 'q')]).losses)
+      .toEqual(['field 0/0/rowspan', 'field 1/0/span'])
+  })
+
+  it('names no cell whose `<` marks have no count, behind joined cells', () => {
+    expect(written(5, [link(), link(), words('w'), less(), words('z')], plain('p', 'q', 'r', 's', 't')).losses)
+      .toEqual(['structure 0/0/0', 'structure 0/1', 'structure 0/1/0/0'])
+  })
+})
