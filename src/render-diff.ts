@@ -11,11 +11,11 @@ import { comparableCode, DiffHighlights } from './html-highlights.ts'
 import { notesDirective, relativeNotes, sameNoteHtml, topBlocks } from './render-diff-notes.ts'
 import { onlyComments } from './comment-lines.ts'
 import { readOptions, type RenderOptions } from './options.ts'
-import { closeSections, containsNestedType, headingSection, indentHtml, inside, quoteLevel, recursiveBlock,
-  replaceItemText, replaceQuoteBody, replaceTextElement, taskCheckbox, withInside } from './render-diff-layout.ts'
+import { closeSections, containsNestedType, headingSection, indentBody, indentHtml, inside, NestedBodies, quoteLevel,
+  recursiveBlock, replaceItemText, replaceQuoteBody, replaceTextElement, taskCheckbox, withInside } from './render-diff-layout.ts'
 import { inert, safeRenderer } from './render-diff-inert.ts'
-import { atMargin, fragment, hasRenderers, insideContainer, keepNode, levelOf, placedFragment,
-  type PlacedTree } from './render-diff-place.ts'
+import { atMargin, fragment, hasRenderers, insideContainer, isOwnHtml, keepNode, levelOf, placedFragment,
+  type PlacedTree, shell } from './render-diff-place.ts'
 import { carried, carriedHtml, type InlineHtml, type InlineTree, LinkNoteMarks } from './render-diff-link.ts'
 import { blockMarker, hasMarks, markedCell, markInline, markRowCells, replacedBlock } from './render-diff-marks.ts'
 import { type NestedWriter, writeNested } from './nested-writer.ts'
@@ -540,7 +540,7 @@ function liftedLead(a: readonly Node[], b: readonly Node[], element: boolean, ol
  * puts it there, the other blocks one step in, the closing tag on its own line.
  */
 function nestedBlocksDiff(a: readonly Node[], b: readonly Node[], task: boolean, nextHtml: string, oldDoc: ResolvedTree,
-  nextDoc: ResolvedTree, options: RenderOptions | undefined): string {
+  nextDoc: PlacedTree, options: RenderOptions | undefined): string {
   const open = /^<(li|dd)\b[^>]*>/.exec(nextHtml)
   if (open === null) return nextHtml
   const control = taskCheckbox(nextHtml, open[0].length, task)
@@ -554,7 +554,7 @@ function nestedBlocksDiff(a: readonly Node[], b: readonly Node[], task: boolean,
     if (first !== '' || !/^<p[\s>]/.test(rest)) first = `${control} ${first}`
     else rest = rest.replace(/^(<p\b[^>]*>)/, `$1${control} `)
   }
-  return `${open[0]}${first}${rest === '' ? '' : `\n${indentHtml(rest, 1)}\n`}</${open[1]}>`
+  return `${open[0]}${first}${rest === '' ? '' : `\n${indentBody(nextDoc.bodies, rest, 1)}\n`}</${open[1]}>`
 }
 
 /** A whole inserted or deleted item or description, marked block by block in render's layout (carve#7966). */
@@ -605,7 +605,7 @@ function listItemStep(step: Step<ListItemNode>, old: ListNode, next: ListNode, o
     if (sameRendered(before, after)) return [after]
   }
   if (!a || !b) return []
-  const html = listItemHtml(next, b, nextDoc, options)
+  const html = listItemHtml(next, shell(nextDoc, b), nextDoc, options)
   const task = b.task !== undefined
   const [before, after] = [withoutComments(a.children), withoutComments(b.children)]
   const text = loneText(before, after, oldDoc, nextDoc, options)
@@ -638,7 +638,7 @@ function listItemsHtml(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: Res
 
 function listDiff(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
   options: RenderOptions | undefined): string {
-  const html = fragment(nextDoc, next, options)
+  const html = fragment(nextDoc, next.type === 'list' ? shell(nextDoc, next) : next, options)
   const first = html.indexOf('<li')
   const head = first < 0 ? -1 : html.lastIndexOf('\n', first) + 1
   const tail = html.lastIndexOf('</li>') + 5
@@ -647,16 +647,16 @@ function listDiff(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: Resolved
   return html.slice(0, head) + items.map((item) => indentHtml(item, 1)).join('\n') + html.slice(tail)
 }
 
-function quoteDiff(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
+function quoteDiff(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: PlacedTree,
   options: RenderOptions | undefined): string {
-  const html = fragment(nextDoc, next, options)
+  const html = fragment(nextDoc, next.type === 'block_quote' ? shell(nextDoc, next) : next, options)
   if (old.type !== 'block_quote' || next.type !== 'block_quote') return html
   const text = /^<blockquote\b[^>]*><p\b/.test(html)
     ? loneText(old.children, next.children, oldDoc, nextDoc, options) : null
   if (text !== null) return replaceTextElement(html, text)
   const level = quoteLevel(html)
   return replaceQuoteBody(html, blockSteps(old.children, next.children, insideContainer(oldDoc, level + 1),
-    insideContainer(nextDoc, level + 1), options), level)
+    insideContainer(nextDoc, level + 1), options), level, nextDoc.bodies)
 }
 
 /** Renderers read the depth and raw HTML keeps its columns, so an unchanged block is written inside its sections. */
@@ -838,13 +838,14 @@ function resolvedDiff(oldResolved: DiffView, next: DiffView, canonical: string, 
   const oldForm = profiledView(oldResolved, carriers)
   const nextForm = profiledView(next, carriers)
   try {
-    const nextResolved = { ...next, ...nextForm.view }
     const oldDoc = { ...oldResolved, ...oldForm.view }
+    const bodies = isOwnHtml(oldDoc) && isOwnHtml({ ...next, ...nextForm.view }) ? new NestedBodies() : undefined
+    const nextResolved = { ...next, ...nextForm.view, bodies }
     const oldChildren = topBlocks(oldResolved, next.settings.sections)
     const children = topBlocks(next, next.settings.sections)
     const notes = children.some(notesDirective) ? '' : diffNotes(oldResolved, next)
     const blocks = withTreeKeys(() => documentSteps(oldChildren, children, oldDoc, nextResolved, options))
-    return reconcileLiveAttributes([blocks, notes].filter(Boolean).join('\n'), canonical)
+    return reconcileLiveAttributes([bodies?.fill(blocks) ?? blocks, notes].filter(Boolean).join('\n'), canonical)
   } finally {
     nextForm.restore()
     oldForm.restore()
