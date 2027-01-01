@@ -67,6 +67,12 @@ const DOCS: Array<[string, string, string]> = [
   ['a comment alone',
     '<p>x <span style="font-weight:bold;/* a */">b</span></p>',
     'x *b*{style="/* a */"}\n'],
+  ['a no-break space beside the value',
+    '<p>x <span style="font-weight:&nbsp;bold">b</span></p>',
+    'x [b]{style="font-weight: \u00a0bold"}\n'],
+  ['a vertical tab and an ideographic space beside a comment',
+    '<p>x <span style="color:\v/* a */red\u3000;font-weight:\f bold\t">b</span></p>',
+    'x *b*{style="color: \v/* a */red\u3000"}\n'],
 ]
 
 const BREAK = '{.page-break}\n***\n'
