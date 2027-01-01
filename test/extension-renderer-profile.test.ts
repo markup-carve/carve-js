@@ -34,7 +34,7 @@ it('keeps task labels from before profile degradation when the renderer sees a p
   expect(result.html).toContain('aria-label="do  x"')
 })
 
-it('rejects a renderer returning its own projected claim at the same depth', () => {
+it('ends a renderer returning its own projected claim at the limit of C2-X-092', () => {
   let calls = 0
   const result = renderWithDiagnostics(':spoiler[[x][r]]\n\n[r]: /url', {
     extensions: spoiler().extensions,
@@ -43,7 +43,7 @@ it('rejects a renderer returning its own projected claim at the same depth', () 
       return { type: 'element', name: 'strong', children: [host.inlines([node])] }
     } } },
   })
-  expect(calls).toBe(1)
-  expect(result.html).toBe('<p>[x][r]</p>')
+  expect(calls).toBe(256)
+  expect(result.html).toBe(`<p>${'<strong>'.repeat(256)}[x][r]${'</strong>'.repeat(256)}</p>`)
   expect(result.diagnostics.map(d => d.code)).toEqual(['extension-renderer-failed'])
 })
