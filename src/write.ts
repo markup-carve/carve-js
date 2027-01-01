@@ -87,7 +87,8 @@ export interface WriteOptions {
 }
 
 /** How the writer finds its escapes: by the plan (write-plan.ts), by the repair, or both, comparing them. */
-export type WriterPath = 'plan' | 'repair' | 'both'
+/** `targets` is the plan that leaves the backticks behind one of a destination or key bare. */
+export type WriterPath = 'plan' | 'repair' | 'both' | 'targets'
 
 /** What a write reports about its own path, for the tests and the gates. */
 export interface WriterStats {
@@ -105,6 +106,8 @@ export interface WriterStats {
   droppedLosses?: number
   /** Whether a lint escape was given up for the group around it. */
   unsettledLint?: boolean
+  /** Whether the write with the path `targets` may keep what this one loses. */
+  bareTargets?: boolean
   movedLosses?: number // the losses that only `reportMovedText` found
   leftOut?: ReadonlySet<string> // the places of the extensions whose fallback is written for their source
   /** The places of the texts that a loss names and that were written as one with the texts beside them. */
@@ -676,17 +679,28 @@ function writeSpellableTree(...[document, options, path = 'plan', check = option
   return apart.output.source === joined.output.source ? { ...apart, stats: combineStats([joined.stats, apart.stats]) } : joined
 }
 
-function writeOnce(document: DocumentNode, options: WriteOptions | undefined, path: WriterPath, check: boolean,
+/** The write with the bare targets is the plan in every other choice. */
+function pathOf(asked: WriterPath): WriterPath {
+  return asked === 'targets' ? 'plan' : asked
+}
+
+function targetsOf(asked: WriterPath): Writer['work']['targets'] {
+  return asked === 'targets' ? 'bare' : undefined
+}
+
+function writeOnce(document: DocumentNode, options: WriteOptions | undefined, asked: WriterPath, check: boolean,
   linkKeys: ReadonlySet<string> | undefined, original: string | null, verifiedSourceBytes: Uint8Array | undefined,
   budget: LossBudget | undefined, abbreviations: ReadonlyMap<string, string> | undefined,
   authoredSource: AuthoredSource | undefined, repairCode: boolean, repairTables: boolean, apart: readonly string[]): Written {
   const inputDocument = document
+  const path = pathOf(asked)
   const stats: WriterStats = { planned: 0, repaired: 0, differences: [], reasons: new Map(), samples: new Map(), parses: 0, work: [] }
   const run: WriterRun & { compared: Set<Node> } = { path, check, stats, compared: new Set() }
   const layout = options?.layout
   const facts = layout === undefined ? null : new Map<Node, WriterFacts>()
   const w = createWriter(facts, options?.alignTables === true, spellClaimedNode, options?.extensions)
   w.verifiedSourceBytes = verifiedSourceBytes
+  w.work.targets = targetsOf(asked)
   // C2-W-127: under `normalize` the fallback of C2-W-088 still reads the source the tree was parsed from.
   const authored = layout === undefined ? original : layoutSource(layout)
   attachAuthoredSource(w, authored, authoredSource)
@@ -712,14 +726,32 @@ function writeOnce(document: DocumentNode, options: WriteOptions | undefined, pa
   stats.joinedTexts = placesNamed(document, diagnostics, run.joined)
   stats.parses = w.parses
   stats.unsettledLint = w.work.unsettledLint === true
+  stats.bareTargets = w.work.targets === 'found'
   const first = { output: { source, diagnostics }, stats }
-  const retryCode = (tree: DocumentNode) => writeOnce(tree, options, path, check, linkKeys, original,
+  const retryCode = (tree: DocumentNode) => writeOnce(tree, options, asked, check, linkKeys, original,
     verifiedSourceBytes, budget, abbreviations, authoredSource, false, repairTables, apart)
   const result = repairCodeLineFeeds(document, first, repairCode, check, retryCode)
-  return recoverStructuralLoss(result, {
-    document: inputDocument, options, path, check, linkKeys, original, verifiedSourceBytes, budget, abbreviations,
+  const request: RecoveryRequest = {
+    document: inputDocument, options, path: asked, check, linkKeys, original, verifiedSourceBytes, budget, abbreviations,
     authoredSource, repairCode, repairTables, apart,
-  })
+  }
+  const recovered = recoverStructuralLoss(result, request)
+  return stats.bareTargets === true && repairTables ? withBareTargets(recovered, request) : recovered
+}
+
+/** C2-W-088: the write with the path `targets`, where it loses less than `written` does. */
+function withBareTargets(written: Written, request: RecoveryRequest): Written {
+  if (!writerHasLoss(written.output.diagnostics)) return written
+  const bare = writeRequested(request, 'targets')
+  const { output } = bare.output.diagnostics.length < written.output.diagnostics.length ? bare : written
+  return { output, stats: combineStats([written.stats, bare.stats]) }
+}
+
+function writeRequested(request: RecoveryRequest, path: WriterPath): Written {
+  const { document, options, check, linkKeys, original, verifiedSourceBytes, budget, abbreviations, authoredSource, repairCode,
+    repairTables, apart } = request
+  return writeOnce(document, options, path, check, linkKeys, original, verifiedSourceBytes, budget, abbreviations,
+    authoredSource, repairCode, repairTables, apart)
 }
 
 interface RecoveryRequest {
@@ -747,10 +779,7 @@ function recoverStructuralLoss(result: Written, request: RecoveryRequest): Writt
     entry.code === 'structure-unspellable') || result.output.diagnostics.filter((entry) =>
     entry.code !== 'structure-unspellable' && writerHasLoss([entry])).length > (result.stats.movedLosses ?? 0) ||
     holdsUnreadable(request.document.children)) return result
-  const { document, options, check, linkKeys, original, verifiedSourceBytes, budget, abbreviations, authoredSource, repairCode,
-    repairTables, apart } = request
-  const repaired = writeOnce(document, options, 'repair', check, linkKeys, original,
-    verifiedSourceBytes, budget, abbreviations, authoredSource, repairCode, repairTables, apart)
+  const repaired = writeRequested(request, 'repair')
   const stats = combineStats([result.stats, repaired.stats])
   return writerHasLoss(repaired.output.diagnostics) ? { ...result, stats } : { ...repaired, stats }
 }

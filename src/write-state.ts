@@ -324,6 +324,8 @@ export interface ReadbackState {
     log: WorkLog | null
     /** Whether a group kept a text whose lint escapes did not read back or fit the budget. */
     unsettledLint?: boolean
+    /** `found` where texts behind a backtick of a destination or key could stay bare, and `bare` in the write that keeps them so. */
+    targets: 'found' | 'bare' | undefined
   }
   /** Keyed links with a supplied href, whose target must match the first definition on reread. */
   keyedLinkHrefs: Set<LinkNode>
@@ -419,7 +421,7 @@ export function createWriter(facts: Map<Node, WriterFacts> | null, alignTables: 
     trialSpellings: null, plusRejected: false, collapsedLabels: new Map(),
     labelReads: new Map(), linkSpellings: null, readBacks: new Map(), readTrees: new Map(), readTreeVersion: 0,
     probes: new Map(), nodeIds: new Map(), standIns: new Map(), lostContent: new Set(), lineOpens: new Map(), edge: null,
-    work: { chars: 0, limit: Infinity, spent: 0, cap: Infinity, source: 0, written: 0, rewritten: 0, log: null },
+    work: { chars: 0, limit: Infinity, spent: 0, cap: Infinity, source: 0, written: 0, rewritten: 0, log: null, targets: undefined },
     leadingFrontmatter: null, pass: null,
   }
 }

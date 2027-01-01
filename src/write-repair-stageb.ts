@@ -472,8 +472,8 @@ function hasOwnText(node: Node): boolean {
   return own
 }
 
-function tableCells(table: Node): Node[] {
-  return [...groupNodes([table])].filter((node) => node.type === 'table_cell' && node.children.length > 0)
+function tableCells(...nodes: readonly Node[]): Node[] {
+  return [...groupNodes(nodes)].filter((node) => node.type === 'table_cell' && node.children.length > 0)
 }
 
 /** A container with a plain paragraph for its blocks, which can end it early and are read alone themselves. */
@@ -565,6 +565,42 @@ function* plainSteps(w: Writer, group: readonly Node[], first: boolean, start: n
   for (const node of plain.earlier) setForm(w, node)
   yield plain.earlier.some((node) => !asked.has(node))
   yield escape([...groupNodes(group)].filter((node) => node.type === 'text'))
+  yield leaveBareTargets(w, group, inside)
+}
+
+/** The repair path comes before this step: where it reads back it takes fewer escapes. */
+function leaveBareTargets(w: Writer, group: readonly Node[], inside: ReadonlySet<TextNode>): boolean {
+  const places = behindTargets(w, group, inside)
+  if (w.work.targets !== 'bare') {
+    if (places.length > 0) w.work.targets = 'found'
+    return false
+  }
+  for (const node of places) w.escapes.set(node, unticked(w, node))
+  return places.length > 0
+}
+
+/** The escapes of `node` at other characters than backticks. */
+function unticked(w: Writer, node: TextNode): number[] {
+  return (w.escapes.get(node) ?? []).filter((at) => node.value[at] !== CODE_MARK)
+}
+
+/**
+ * The texts with an escaped backtick that stand behind a destination or a key with a backtick in their cell. That one takes
+ * no escape, and each escaped backtick is a run of one that can close it (C2-I-017), so they stay bare.
+ */
+function behindTargets(w: Writer, group: readonly Node[], inside: ReadonlySet<TextNode>): TextNode[] {
+  return tableCells(...group).flatMap((cell) => {
+    // Backward, the nodes stand in written order, each behind its content.
+    const nodes = groupNodes([cell]).reverse()
+    const target = nodes.findIndex((node) => targetOf(node).includes(CODE_MARK))
+    return target < 0 ? [] : nodes.slice(target).filter((node): node is TextNode => node.type === 'text' && !inside.has(node) &&
+      unticked(w, node).length !== (w.escapes.get(node)?.length ?? 0))
+  })
+}
+
+function targetOf(node: Node): string {
+  if (node.type !== 'link' && node.type !== 'image') return ''
+  return node.key ?? (node.type === 'link' ? node.href : node.src) ?? ''
 }
 
 function escapeFailingLeaves(w: Writer, group: readonly Node[], first: boolean, end: number, start: number,

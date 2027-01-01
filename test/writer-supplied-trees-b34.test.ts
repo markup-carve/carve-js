@@ -65,3 +65,24 @@ describe('a lossy table with alignTables', () => {
     expect(writeWithDiagnostics(table(cell(soft), cell(soft, symbol))).source).toBe('| |\n|  :a b: |\n')
   })
 })
+
+describe('a row with a backtick in the key of a reference', () => {
+  const definition = '\n\n[a`]: u\n'
+
+  it.each([
+    ['| \\`\\` | <\\---- \\`\\` | [a`][] \\`` <-\\- |'],
+    ['| q \\`\\` | [a`][] \\`` <-\\- |'],
+    ['| \\`\\` | q \\`\\` | [a`][] \\`` \\*z* |'],
+    ['| \\`\\` | \\*q* \\`\\` | [a`][] \\`` \\*z* |'],
+  ])('C2-W-088: keeps the text behind it: %s', (line) => {
+    const source = line + definition
+    const { source: written, diagnostics } = writeWithDiagnostics(parse(source))
+    expect(diagnostics).toEqual([])
+    expect(render(written)).toBe(render(source))
+  })
+
+  it('C2-W-088: takes no more escapes where another repair reads back', () => {
+    const source = '| \\`\\` | [a`][] `` \\*z* |' + definition
+    expect(writeWithDiagnostics(parse(source))).toEqual({ source, diagnostics: [] })
+  })
+})
