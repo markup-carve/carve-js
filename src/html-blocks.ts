@@ -14,7 +14,7 @@ import {
 } from './html-attributes.ts'
 import {
   bareParagraph, captionLine, expandedBlocks, finishBlock, headingTags, includeParagraph, isBareImage, isIncludeParagraph,
-  isPlain, isSilenced, isTextParagraph, line, NO_CLASSES, paragraphHtml, rawLine, tag, visibleBlocks, writeBody, writeTitle,
+  isPlain, isSilenced, isTextParagraph, line, NO_CLASSES, paragraphHtml, paragraphOpen, rawLine, tag, visibleBlocks, writeBody, writeTitle,
 } from './html-block-core.ts'
 import { onlyComments } from './comment-lines.ts'
 import { blockExtension, RAW_WRITTEN } from './html-extensions.ts'
@@ -99,8 +99,9 @@ function* paragraph(r: Render, node: ParagraphNode, level: number): BlockWriter 
   if (onlyComments(node.children) || isSilenced(r, node)) return
   const bare = isBareImage(node)
   const children = bare ? node.children.map((child) => withParagraphAttributes(node, child)) : node.children
+  const open = bare ? '' : paragraphOpen(r, node)
   const html = r.activeExtensions === undefined ? inlineHtml(r, children) : yield { content: children }
-  line(r, level, bare ? html : paragraphHtml(r, node, html))
+  line(r, level, bare ? html : paragraphHtml(r, node, open, html))
 }
 
 /** C2-H-020: the attributes and the `lang` of a block image's paragraph go on the image, as its first glued block. */
@@ -130,11 +131,12 @@ function* quote(r: Render, node: BlockQuoteNode, level: number): BlockWriter {
   if (visible.length === 1 && (isTextParagraph(first) || isIncludeParagraph(first))) {
     const blocks = expandedBlocks(node.children)
     const at = blocks.indexOf(first)
+    const open = `<blockquote${tag(r, node)}>`
     dropRawBlocks(r, blocks, 0, at, level + 1)
     const content = isTextParagraph(first)
-      ? paragraphHtml(r, first, yield { content: first.children }) : includeParagraph(r, first, false)
+      ? paragraphHtml(r, first, paragraphOpen(r, first), yield { content: first.children }) : includeParagraph(r, first, false)
     dropRawBlocks(r, blocks, at + 1, blocks.length, level + 1)
-    line(r, level, `<blockquote${tag(r, node)}>${content}</blockquote>`)
+    line(r, level, `${open}${content}</blockquote>`)
     return
   }
   yield* BLOCKQUOTE(r, node, level)
@@ -201,8 +203,9 @@ function* listItem(r: Render, node: ListItemNode, level: number, tight: boolean,
     // one that a following bare block image would join into its run (C2-H-018, C2-M-012).
     const next = blocks[1]
     const joins = next?.type === 'paragraph' && next.caption === undefined && isBareImage(next)
+    const start = tight && !carriesAttributes(r, first) && !joins ? null : paragraphOpen(r, first)
     const html = r.activeExtensions === undefined ? inlineHtml(r, first.children) : yield { content: first.children }
-    open += tight && !carriesAttributes(r, first) && !joins ? bareParagraph(r, first, html) : paragraphHtml(r, first, html)
+    open += start === null ? bareParagraph(r, first, html) : paragraphHtml(r, first, start, html)
     rest = blocks.slice(1)
   } else if (isIncludeParagraph(first)) {
     open += includeParagraph(r, first, tight)
@@ -226,12 +229,14 @@ function* description(r: Render, node: DefinitionDescriptionNode, level: number)
     return
   }
   if (blocks.length <= 1 && (first === undefined || isTextParagraph(first))) {
+    const open = `<dd${tag(r, node)}>`
     let text = ''
     if (first !== undefined) {
+      const start = carriesAttributes(r, first) ? paragraphOpen(r, first) : null
       const html = yield { content: first.children }
-      text = carriesAttributes(r, first) ? paragraphHtml(r, first, html) : bareParagraph(r, first, html)
+      text = start === null ? bareParagraph(r, first, html) : paragraphHtml(r, first, start, html)
     }
-    line(r, level, `<dd${tag(r, node)}>${text}</dd>`)
+    line(r, level, `${open}${text}</dd>`)
     return
   }
   line(r, level, `<dd${tag(r, node)}>`)
