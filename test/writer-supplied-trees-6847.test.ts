@@ -1,0 +1,31 @@
+import { describe, expect, it } from 'vitest'
+import type { DocumentNode } from '../src/ast.ts'
+import { writeWithDiagnostics } from '../src/index.ts'
+
+type Fields = Record<string, unknown>
+
+const node = (type: string, children?: unknown[], more: Fields = {}): Fields =>
+  ({ type, ...children === undefined ? {} : { children }, ...more })
+const text = (value: string, more: Fields = {}): Fields => node('text', undefined, { value, ...more })
+const comment = (form: 'line' | 'braced', value: string): Fields => node('comment', undefined, { form, value })
+const paragraph = (...children: unknown[]): Fields => node('paragraph', children)
+const strong = (...children: unknown[]): Fields => node('strong', children)
+const soft = node('soft_break')
+const classed = { attrs: { classes: ['a b'] } }
+
+/** The source of a document of `children`, and what each report names. */
+function written(...children: unknown[]): [source: string, losses: string[]] {
+  const document = { type: 'document', astVersion: '3.0', extensions: [], children } as unknown as DocumentNode
+  const { source, diagnostics } = writeWithDiagnostics(document)
+  return [source, diagnostics.map(({ code, path }) => `${code.split('-')[0]} ${path}`)]
+}
+
+const table = (content: Fields[]): Fields => node('table', [node('table_body', [node('table_row', [
+  node('table_cell', [node('cell_paragraph', content)], { header: false })])])], { columns: [node('table_column')] })
+
+describe('a supplied tree', () => {
+  it('C2-W-040: takes a space behind the last comment of a title, also in front of an empty text', () => {
+    const div = node('div', [paragraph(text('i'))], { attrs: { classes: ['tip'] }, title: [comment('line', 'b\\'), text('')] })
+    expect(written(div)[0]).toBe('{.tip}\n::: "%% b\\ "\ni\n:::\n')
+  })
+})
