@@ -10,7 +10,7 @@ import {
   ATTRIBUTE_BLOCK, BRACKET_SPAN, CODE_SPAN, ESCAPE, FLAG_COLLAPSED, FLAG_SHORTCUT, FOOTNOTE_REF, IMAGE, INLINE_EXTENSION,
   INLINE_FOOTNOTE, LABEL, LINK, LITERAL, MATH, RAW_INLINE,
 } from './inline-kinds.ts'
-import { atDepthCap, enterBracket, enterTextNote, leaveBracket } from './inline-depth.ts'
+import { atDepthCap, enterBracket, enterTextNote, leaveBracket, roomLeft } from './inline-depth.ts'
 import {
   closerMissing, type InlineState, NONE, OPEN_EXTENSION, OPEN_FOOTNOTE, OPEN_IMAGE, OPEN_PLAIN, pushToken, TOKEN_B, TOKEN_C,
   TOKEN_A, TOKEN_CLOSE, TOKEN_END, TOKEN_OPEN, TOKEN_START, TOKEN_TAIL, TOKEN_TEXT, TOKEN_WIDTH,
@@ -34,9 +34,9 @@ export function openBracket(state: InlineState, start: number, end: number, form
   if (form === OPEN_FOOTNOTE) {
     state.notesOpen++
     state.passNotes.set(start, NONE)
-    if (state.closedNotes?.has(start) === true) state.noteRecord.start(start, state.end)
+    if (state.closedNotes?.has(start) === true) state.noteRecord.start(start, state.end, roomLeft(state))
   }
-  if (form === OPEN_IMAGE) state.images.enter()
+  if (form === OPEN_IMAGE) state.images.enter(start)
   if (form === OPEN_EXTENSION && state.noteRecord.on) state.noteRecord.openExtension(state.bracketDepth - 1)
   enterBracket(state)
   return end
@@ -71,7 +71,10 @@ function labelEnd(state: InlineState, pos: number): number {
       return NONE
     }
     stop = labelStop(state, cut, false)
-    if (stop < state.end) state.images.keepInLabel(cut)
+    if (stop < state.end) {
+      state.images.keepInLabel(cut)
+      state.noteRecord.keepPercent(cut)
+    }
   }
   if (stop < state.end) return stop
   // No later label can find a closer either.
@@ -108,6 +111,7 @@ export function scanBracketOpen(state: InlineState, pos: number): number {
 export function scanFootnoteOpen(state: InlineState, pos: number): number {
   if (demotedInNote(state, pos)) return pos + 1
   if (state.textNotes?.has(pos) === true) {
+    if (state.images.partsInNotes) state.noteMayClose ||= !state.noteRecord.staysText(pos, roomLeft(state))
     if (state.textNotes.wasUnclosed(pos)) enterTextNote(state)
     return pos + 2
   }
@@ -257,7 +261,8 @@ function closePair(state: InlineState, open: number, pos: number, kind: number):
   // Read the array behind the push, which may have replaced it.
   state.tokens[open + TOKEN_B] = close
   state.tokens[open + TOKEN_C] = kind
-  if (kind === INLINE_FOOTNOTE) caretPairsToText(state, open, close)
+  // A walk gives its tokens up, and it would come over those of the whole note once per step.
+  if (kind === INLINE_FOOTNOTE && !state.walks) caretPairsToText(state, open, close)
 }
 
 /**
@@ -353,10 +358,16 @@ function codeRanges(state: InlineState, open: number): number[] {
   return ranges
 }
 
+/** No bracket is open for the `]` at `pos`. It may close one that a later read leaves open. */
+function closeNothing(state: InlineState, pos: number): number {
+  if (state.noteRecord.on) state.noteRecord.close(pos, NONE)
+  return pos + 1
+}
+
 /** C2-I-006: a closing bracket pairs with the nearest open one. With none it is text. */
 export function scanBracketClose(state: InlineState, pos: number): number {
   state.images.closeBracket(state.bracketDepth - 1)
-  if (state.bracketDepth === 0) return pos + 1
+  if (state.bracketDepth === 0) return closeNothing(state, pos)
   const open = state.brackets[--state.bracketDepth]!
   const form = state.tokens[open + TOKEN_A]!
   if (state.noteRecord.on) state.noteRecord.close(pos, state.bracketDepth)
