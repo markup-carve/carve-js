@@ -112,9 +112,12 @@ class GroupMarks {
       for (let k = 1; k < colspan; k++) this.out.push(mark('colspan', cell, this.covering))
       this.added = true
     }
-    const width = Math.max(colspan, cell.span === undefined ? 1 + columnRun(cells, at) : 1)
-    this.cutCovered(width)
-    if ((cell.rowspan ?? 1) > 1) this.pending[this.column] = { cell, rows: cell.rowspan! - 1, width, marked: undefined }
+    // Only its own count: a `<` behind the cell may belong to a row span from above.
+    if (cell.span === undefined) this.cutCovered(colspan)
+    if ((cell.rowspan ?? 1) > 1) {
+      const width = Math.max(colspan, 1 + columnRun(cells, at))
+      this.pending[this.column] = { cell, rows: cell.rowspan! - 1, width, marked: undefined }
+    }
     this.column += marked ? 1 : colspan
   }
 

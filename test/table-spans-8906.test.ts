@@ -54,6 +54,11 @@ describe('C2-B-172, C2-B-174, C2-A-092, C2-A-093, C2-W-145: a cell that spans ro
       .toEqual({ source: '| a | b | < | c |\n| d | < | e |\n', losses: [`${CELL}/0/children/1/rowspan`] })
   })
 
+  it('keeps a row span whose own column mark stands behind the cell to its left', () => {
+    expect(written(table(4, [cell('a'), cell('b', { colspan: 2, rowspan: 2 }), cell('c')], [cell('d'), mark('colspan'), cell('e')])))
+      .toEqual({ source: '| a | b | < | c |\n| d | ^ | < | e |\n', losses: [] })
+  })
+
   it('holds the columns of a row span with empty cells below a row that ends before them', () => {
     expect(written(table(4, [cell('a'), cell('b'), cell('c', { colspan: 2, rowspan: 3 })], [cell('d')], [cell('e'), cell('f')])))
       .toEqual({ source: '| a | b | c | < |\n| d |\n| e | f | | |\n', losses: [`${CELL}/0/children/2/rowspan`] })
