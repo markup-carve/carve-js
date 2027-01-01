@@ -1,5 +1,7 @@
 // Writer cases that take seconds; outside the everyday run, `npm run test:stress` runs them, and CI does.
 import { expect, it } from 'vitest'
+import { writeWithDiagnostics } from '../public/index.ts'
+import type { Block, DocumentNode } from '../src/ast.ts'
 import { format, parse, treesEqual } from '../src/index.ts'
 import { allParts, misreportedComments } from './support/late-comments.ts'
 import { misreadLinks, surroundings } from './support/refused-links.ts'
@@ -17,6 +19,14 @@ it('C2-W-010: a paragraph and a quote of about 140,000 inline children format ba
   expect(format(paragraph)).toBe(`${paragraph.trimEnd()}\n`)
   const quote = '> a\n'.repeat(100_000)
   expect(format(quote)).toBe(quote)
+}, 120_000)
+
+it('C2-W-124: two split paragraphs around 130,000 others are reported at their own places', () => {
+  const paragraph = (value: string): Block => ({ type: 'paragraph', children: [{ type: 'text', value }] })
+  const between = Array.from({ length: 130_000 }, () => paragraph('x'))
+  const children = [paragraph('x\0y'), ...between, paragraph('x\0y')]
+  const { diagnostics } = writeWithDiagnostics({ type: 'document', astVersion: '3.0', extensions: [], children } as DocumentNode)
+  expect(diagnostics.map(({ path }) => path)).toEqual(['/children/0/children/0/value', '/children/130001/children/0/value'])
 }, 120_000)
 
 it('C2-W-117: reports each braced comment that no reading of the source gives back behind a line comment', () => {
