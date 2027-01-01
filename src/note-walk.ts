@@ -190,7 +190,6 @@ export class NoteWalk {
     const { state, note, mark, passes } = this
     const { images, noteRecord } = state
     images.startRead()
-    images.startBehindNotes(Math.max(mark.pos, images.settledNow + 1), images.behindNotes)
     images.caretInNote(note)
     this.readAs(this.closedNotes, this.textNotes)
     passes.reset(state, mark, null)

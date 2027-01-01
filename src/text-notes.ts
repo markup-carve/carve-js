@@ -86,9 +86,9 @@ export class TextNotes extends OffsetSpans {
     return super.covers(pos) || this.around?.covers(pos) === true
   }
 
-  /** Adds the starts of the notes to `into`. */
+  /** Adds the starts of the notes to `into`, in source order. */
   collect(into: number[]): void {
-    into.push(...this.spans.keys())
+    into.push(...[...this.spans.keys()].sort((a, b) => a - b))
   }
 
   /** The starts of the notes in `[from, to)`, in source order. */

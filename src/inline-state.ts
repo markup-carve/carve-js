@@ -6,6 +6,7 @@ import { EVENT_WIDTH } from './events.ts'
 import type { TextNotes } from './text-notes.ts'
 import { NoteRecord } from './note-record.ts'
 import type { FirstMark } from './first-mark.ts'
+import type { NoteAside } from './note-aside.ts'
 import type { EntryList } from './open-entries.ts'
 import type { ScanMark } from './scan-mark.ts'
 import { NO_CHARACTER } from './unicode.ts'
@@ -115,6 +116,8 @@ export interface InlineState extends AttributeMemo {
   /** Where the tokens of a first pass that went on start, or NONE in another pass. */
   firstBase: number
   wentOn: boolean
+  /** What passes on the side write to, once the content needed one. */
+  aside: NoteAside | null
   /** The notes that never close and that parts of the content ended in. */
   endedInNotes: number[]
   /** How many parts may still be tried once more in vain. */
@@ -239,6 +242,7 @@ function createState(): InlineState {
     openEntries: null,
     firstBase: NONE,
     wentOn: false,
+    aside: null,
     endedInNotes: [],
     retriesLeft: 0,
     walked: 0,
@@ -319,6 +323,7 @@ export function acquireInlineState(): InlineState {
 export function releaseInlineState(state: InlineState): void {
   state.src = ''
   state.mark = null
+  state.aside = null
   state.noteRecord.release()
   state.nestedValues = null
   state.text = ''

@@ -36,6 +36,8 @@ export class ScanMark {
   pos = 0
   /** How the first pass stood here or behind, where the later ones read the text in front in another way. */
   first: FirstMark | null = null
+  /** The same place with the tokens that the stacks name, for a pass on the side. */
+  onSide: FirstMark | null = null
   /** The open image openers. */
   openers = 0
   private number = 0

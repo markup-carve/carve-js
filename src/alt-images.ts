@@ -46,12 +46,6 @@ interface Attempt {
   settledTo: number
 }
 
-/** The `%%` in the reading of a note, and the number of that reading. */
-export interface NoteSigns {
-  number: number
-  signs: () => Iterable<number>
-}
-
 /** An image that formed: the start of its `![` and the offset of its `]`. */
 interface FormedImage {
   start: number
@@ -141,6 +135,9 @@ export class AltImages {
   /** The last line end that was looked for, and from where on it is the next one. */
   private lineFrom = 0
   private lineTo = -1
+  /** The last `%%` that was looked for: from where on, and where the first one stands. */
+  private percentAfter = 0
+  private percentAt = -1
   /** The first `![` and the last `]` of the content, or null before they are asked for. */
   private bounds: readonly [number, number] | null = null
   /**
@@ -156,25 +153,12 @@ export class AltImages {
    * read tells of the notes saves the pass that would show the label again.
    */
   private readonly earlier = new SeenSigns()
-  /**
-   * In parts that may end in notes: the `%%` that a pass shows in which the first note that stays open is still read as one,
-   * the number of the reading that tells them, and whether there is such a note. Each read of the content has that pass,
-   * but a part is read without it once it is known that the note stays open.
-   */
-  private readonly behindNote = new SeenSigns()
-  private toldBy = 0
-  private hasNote = false
-  get behindNotes(): boolean {
-    return this.hasNote
-  }
-
   private readonly inLabels = new Set<number>()
   /**
-   * In parts that may end in notes: how many of `earlier` and `behindNote` the pass has not come to, and those of them that
-   * it read in an atom and that no image covers so far.
+   * In parts that may end in notes: how many of `earlier` the pass has not come to, and those of them that it read in an atom
+   * and that no image covers so far.
    */
   private before = 0
-  private beforeNote = 0
   private readonly hiddenLoose: number[] = []
   /** Whether the bracket that closes now is an image opener with a kept `%%` behind it: the image rests on its label. */
   private closing = false
@@ -201,8 +185,11 @@ export class AltImages {
   private untold = false
   /** The last line start of the pass outside every note. */
   private line: LineStart | null = null
-  /** The last `%%` settled since the brackets of the notes were last read, or -1. */
+  /** The last `%%` settled since the brackets of the notes were last read, or -1, and the last one before that. */
   settledNow = -1
+  private settledFirst = -1
+  /** What the passes of the read had kept when `startPasses` was called. */
+  private keptFirst: readonly number[] = []
   /** Whether the last pass kept each `%%` that the last read settled. */
   settledShown = true
   /** The last `%%` the pass cut a label at, or -1. */
@@ -223,16 +210,18 @@ export class AltImages {
     if (!this.touched) return
     this.bounds = null
     this.lineTo = -1
+    this.percentAt = -1
     this.hidden = null
     this.keptInFront = -1
     this.aside = 0
     this.inParts = false
-    this.forgetNote()
     this.stopped = false
     this.inLabels.clear()
     this.forgetLines()
     this.line = null
     this.settledNow = -1
+    this.settledFirst = -1
+    this.keptFirst = []
     if (this.comments.size > 0) this.comments.clear()
     this.startPart()
     this.startRead()
@@ -250,13 +239,6 @@ export class AltImages {
   forgetSigns(): void {
     this.earlier.clear()
     this.kept.length = 0
-    this.forgetNote()
-  }
-
-  private forgetNote(): void {
-    this.behindNote.clear()
-    this.toldBy = 0
-    this.hasNote = false
   }
 
   /** A line starts outside every note. */
@@ -390,6 +372,14 @@ export class AltImages {
     return into
   }
 
+  /** Shows every `%%` behind an image opener that a pass on the side reads as text. */
+  showingAll(into: AltImages): AltImages {
+    this.ahead(into)
+    into.pass = null
+    into.caretFrom = -1
+    return into
+  }
+
   /** Lets go of what `ahead` shared. */
   leave(): void {
     this.text = ''
@@ -409,33 +399,28 @@ export class AltImages {
     if (!this.inParts || !this.partsInNotes) this.inLabels.clear()
   }
 
-  /** The read takes a part from `from` on, and a part in front ended in a note that stays open or not. */
-  startBehindNotes(from: number, hasNote: boolean): void {
-    this.dropInNote(from)
-    this.hasNote = hasNote
-    this.beforeNote = 0
+  /**
+   * The last `%%` that was settled when this read starts, or the one `again`. What was recorded since holds behind it. A
+   * later one that is settled from now on may stand in front of it.
+   */
+  startSettling(again: boolean): number {
+    this.settledFirst = again ? Math.max(this.settledFirst, this.settledNow) : this.settledNow
+    this.settledNow = -1
+    return this.settledFirst
   }
 
-  /** Leaves out the `%%` in front of `from`, and those on the line of a comment among them, which takes that line. */
-  private dropInNote(from: number): void {
-    let to = from
-    for (let { first } = this.behindNote; first < to; { first } = this.behindNote) {
-      if (this.comments.has(first)) to = Math.max(to, this.lineEndBehind(first))
-      this.behindNote.dropBefore(first + 1)
-    }
+  /** The passes start that settle the notes, from those that the first pass has read so far. */
+  startPasses(): void {
+    this.keptFirst = this.earlier.with(this.kept, Infinity)
   }
 
-  /** The pass is at the first note that stays open, or settled it, and `signs` are the `%%` that a pass shows in it. */
-  passNote({ number, signs }: NoteSigns, from: number): void {
-    this.touched = true
-    this.hasNote = true
-    if (number !== this.toldBy) {
-      this.toldBy = number
-      this.behindNote.clear()
-      this.behindNote.add([...signs()])
-      this.dropInNote(from)
-    }
-    this.beforeNote = this.behindNote.size
+  /**
+   * The first pass has to read on, and may find that other notes close. What the later ones kept since `startPasses` is no
+   * part of the read then: an atom may hold it in each pass that goes by the right notes.
+   */
+  dropPasses(): void {
+    this.forgetSigns()
+    this.earlier.add(this.keptFirst)
   }
 
   /** Starts a pass where `openers` images are open. */
@@ -450,7 +435,6 @@ export class AltImages {
     this.earlier.add(this.kept)
     this.kept.length = 0
     this.before = this.partsInNotes ? this.earlier.size : 0
-    this.beforeNote = this.hasNote ? this.behindNote.size : 0
     this.hiddenLoose.length = 0
     this.lines.start()
     if (this.cut.size > 0) this.cut.clear()
@@ -567,20 +551,17 @@ export class AltImages {
   /** Whether an open image may still cover a `%%` in front of `pos` that no image covers so far. */
   undecidedAt(pos: number): boolean {
     if (!this.partsInNotes) return this.keeping > 0 && this.loose >= 0
-    if (this.before + this.beforeNote > 0) this.passBefore(pos)
+    if (this.before > 0) this.passBefore(pos)
     return (this.loose >= 0 && this.covering > 0) || (this.hiddenLoose.length > 0 && this.keeping > 0)
   }
 
   /** The pass went on to `pos`. A `%%` that an earlier one kept in front of it may stand in an atom now. */
   private passBefore(pos: number): void {
-    const { earlier, behindNote, hiddenLoose, kept } = this
+    const { earlier, hiddenLoose, kept } = this
     for (;;) {
-      const seen = earlier.at(this.before - 1)
-      const told = behindNote.at(this.beforeNote - 1)
-      const at = Math.min(seen, told)
+      const at = earlier.at(this.before - 1)
       if (at >= pos) return
-      if (seen === at) this.before--
-      if (told === at) this.beforeNote--
+      this.before--
       if (kept[firstAbove(kept, at) - 1] !== at && !isCovered(this.formed, at)) hiddenLoose.push(at)
     }
   }
@@ -654,6 +635,45 @@ export class AltImages {
     this.settle(at)
   }
 
+  /**
+   * The `%%` from `from` on, in a part that ends at `to`, that no pass of the read kept and no image of the last one holds,
+   * up to the first misread one. A pass that reads by other notes may show them.
+   */
+  unshown(from: number, to: number): number[] {
+    const end = this.misread(to)[0] ?? to
+    const known = new Set(this.earlier.with(this.kept, end))
+    const unshown: number[] = []
+    let next = 0
+    for (let at = this.percentFrom(from); at < end; at = this.percentFrom(at + 2)) {
+      while ((this.formed[next]?.end ?? Infinity) < at) next++
+      const covered = (this.formed[next]?.start ?? Infinity) < at
+      if (!covered && !known.has(at) && !this.comments.has(at) && this.inBounds(at)) unshown.push(at)
+    }
+    return unshown
+  }
+
+  /** The first `%%` from `from` on, or Infinity. The parts ask for the same one many times. */
+  private percentFrom(from: number): number {
+    if (from < this.percentAfter || from > this.percentAt) {
+      const at = this.text.indexOf('%%', from)
+      this.percentAfter = from
+      this.percentAt = at < 0 ? Infinity : at
+    }
+    return this.percentAt
+  }
+
+  /** Settles the `%%` at `at`, which only a pass on the side shows, unless the part has used up its reads. */
+  settlesHidden(at: number, end: ReadEnd): boolean {
+    if (this.isLastRead(end)) {
+      this.gaveUp = true
+      this.stopped = true
+      return false
+    }
+    this.exact.add(this.charged(end))
+    this.settle(at)
+    return true
+  }
+
   /** Whether the pass kept a `%%` that no image covers so far. */
   get hasLoose(): boolean {
     return this.loose >= 0
@@ -688,7 +708,7 @@ export class AltImages {
 
   /** Whether the read kept a `%%` in front of `pos`, or the last pass any. */
   unsettledBefore(pos: number): boolean {
-    return this.kept.length > 0 || this.earlier.first < pos || (this.hasNote && this.behindNote.first < pos)
+    return this.kept.length > 0 || this.earlier.first < pos
   }
 
   /**
@@ -843,8 +863,7 @@ export class AltImages {
   private outside(formed: readonly FormedImage[], to: number, most = Infinity): number[] {
     const outside: number[] = []
     let next = 0
-    const shown = this.earlier.with(this.kept, to)
-    for (const at of this.hasNote ? this.behindNote.with(shown, to) : shown) {
+    for (const at of this.earlier.with(this.kept, to)) {
       while ((formed[next]?.end ?? Infinity) < at) next++
       if ((formed[next]?.start ?? Infinity) < at) continue
       outside.push(at)
