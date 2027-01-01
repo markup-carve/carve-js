@@ -159,26 +159,31 @@ function nameOf(node: Node): string {
   return ''
 }
 
-/** The constructs of `node` alone. */
-export function constructsOf(place: Place): Construct[] {
-  const { node, range } = place
-  const base = { node, range, place, context: '', trail: '' }
-  const found: Construct[] = attributeKeys(node).map((key) => ({ key, part: 'attribute', active: true, ...base }))
+/** What `node` alone gives, without its place. */
+export function meaningsOf(node: Node): Pick<Construct, 'key' | 'part' | 'active'>[] {
+  const found: Pick<Construct, 'key' | 'part' | 'active'>[] =
+    attributeKeys(node).map((key) => ({ key, part: 'attribute', active: true }))
   const target = targetKey(node)
-  if (target !== undefined) found.push({ key: target, part: 'target', active: true, ...base })
+  if (target !== undefined) found.push({ key: target, part: 'target', active: true })
   if (node.type === 'raw_inline' || node.type === 'raw_block') {
-    found.push({ key: verbatimKey(`raw ${node.format}`, node.value), part: 'raw', active: true, ...base })
+    found.push({ key: verbatimKey(`raw ${node.format}`, node.value), part: 'raw', active: true })
   }
   if (node.type === 'comment') {
     // It takes its letters off the page.
     const key = node.form === 'line' && node.value === '' ? BARE_LINE_COMMENT : commentKey(node.value)
-    found.push({ key, part: 'comment', active: true, ...base })
-  } else if (node.type === 'code') found.push({ key: verbatimKey('code', node.value), part: 'code', active: false, ...base })
+    found.push({ key, part: 'comment', active: true })
+  } else if (node.type === 'code') found.push({ key: verbatimKey('code', node.value), part: 'code', active: false })
   else if (node.type !== 'raw_inline' && !PLAIN.has(node.type)) {
     const active = ACTIVE.has(node.type) || node.type.endsWith('_extension')
-    found.push({ ...base, key: active ? verbatimKey(node.type, nameOf(node)) : node.type, part: 'node', active })
+    found.push({ key: active ? verbatimKey(node.type, nameOf(node)) : node.type, part: 'node', active })
   }
   return found
+}
+
+/** The constructs of `node` alone. */
+export function constructsOf(place: Place): Construct[] {
+  const { node, range } = place
+  return meaningsOf(node).map(({ key, part, active }) => ({ key, part, active, node, range, place, context: '', trail: '' }))
 }
 
 /** How many letters tell two equal constructs apart. */

@@ -12,6 +12,7 @@ import {
   lettersOf, type Place, pointerCounts, pointerOf, referenceKey, Reported, shownOf, unspaced, verbatimKey,
 } from './write-live-constructs.ts'
 import { type Losses, lossesOf, unescaped } from './write-live-losses.ts'
+import { holdsNoOther } from './write-live-count.ts'
 import { TreeNodes } from './write-live-nodes.ts'
 import { textMarks } from './write-live-marks.ts'
 import { Order, OrderPair } from './write-live-order.ts'
@@ -760,11 +761,13 @@ function withoutUndefined({ source, live }: Reading, best: Reading, expected: Ex
  * what the write reports.
  */
 export function escapeLiveText(document: DocumentNode, source: string, losses: Losses, spelling: BlockSpelling): string {
-  return withoutLive(document, source, losses, spelling).source
+  return withoutLive(document, source, buildSource(source, true).document, losses, spelling).source
 }
 
-function withoutLive(document: DocumentNode, source: string, losses: CopyLosses, spelling: BlockSpelling, crossesMarks = false): Reading {
-  const read = buildSource(source, true).document
+/** `read` is the parse of `source`. */
+function withoutLive(document: DocumentNode, source: string, read: DocumentNode, losses: CopyLosses, spelling: BlockSpelling,
+  crossesMarks = false): Pick<Reading, 'source' | 'read'> {
+  if (holdsNoOther(document, read)) return { source, read }
   const expected = new Expected(document, losses, spelling, source, read, crossesMarks)
   return safestReading(readingOf(source, expected, read), expected)
 }
@@ -772,6 +775,8 @@ function withoutLive(document: DocumentNode, source: string, losses: CopyLosses,
 interface LossyWrite {
   output: { source: string, diagnostics: readonly Diagnostic[] }
   stats: { droppedLosses?: number, leftOut?: ReadonlySet<string> }
+  /** The parse of the source, where a step before has it. */
+  read?: DocumentNode
 }
 
 /**
@@ -785,6 +790,7 @@ export function withoutLiveText<Write extends LossyWrite>(
   const hasMore = (stats.droppedLosses ?? 0) > 0
   if (output.diagnostics.length === 0 && !hasMore) return written
   const losses = { ...lossesOf(document, output.diagnostics, hasMore), leftOut: leftOutOf(document, stats.leftOut) }
-  const { source, read } = withoutLive(document, output.source, losses, spelling, crossesMarks)
+  const parsed = written.read ?? buildSource(output.source, true).document
+  const { source, read } = withoutLive(document, output.source, parsed, losses, spelling, crossesMarks)
   return source === output.source ? { ...written, read } : { ...written, output: { ...output, source }, read }
 }
