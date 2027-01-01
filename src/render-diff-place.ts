@@ -7,6 +7,7 @@ import { indentHtml } from './render-diff-layout.ts'
 import { inert } from './render-diff-inert.ts'
 import { type RenderOptions } from './options.ts'
 import { snapshot } from './snapshot.ts'
+import { carrySnippetBudget } from './snippet-marks.ts'
 
 /**
  * A resolved tree and the place of its blocks. Their HTML is indented by `depth`, the number of open sections. `base`
@@ -43,6 +44,7 @@ export function placedFragment(document: PlacedTree, node: Node, depth: number):
   const base = hasRenderers(document) && holds(document, node, part => rendered(document, part)) ? document.base ?? 0 : 0
   const input: ResolvedTree = { ...document, document: { ...document.document, children: [node] } as DocumentNode,
     resolution: { ...document.resolution, notes: [] } }
+  carrySnippetBudget(document.document, input.document)
   if (depth + base > 0) FRAGMENT_DEPTHS.set(input.document, depth + base)
   const html = keepNode(document, node, () => renderTree(input))
   const indent = '  '.repeat(depth + base)
