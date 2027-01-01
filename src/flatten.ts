@@ -5,6 +5,7 @@ import { render } from './api.ts'
 import { forEachSlot, isRecord, pointerToken, type DocumentNode, type IncludeNode, type Node } from './ast.ts'
 import { write } from './write.ts'
 import { type NestedWriter, writeNested } from './nested-writer.ts'
+import { BLOCKS, DOCUMENT_CHILDREN } from './ast-validate-schema.ts'
 import { leadingIncludedFrontmatter } from './frontmatter-origin.ts'
 
 /**
@@ -39,29 +40,61 @@ function sameNodes(before: readonly Node[], after: readonly Node[]): boolean {
   return before.length === after.length && before.every((node, index) => node === after[index])
 }
 
-type Splicer = NestedWriter<readonly Node[], readonly Node[]>
+/** C2-A-049, C2-A-052, C2-A-220: the children of a document or an include that no container holds. */
+const TOP_LEVEL_ONLY: ReadonlySet<string> = new Set(DOCUMENT_CHILDREN.filter((type) => !BLOCKS.includes(type)))
 
-/** The nodes of one list with every expanded include replaced. A chain of includes is deeper than the call stack. */
-function* splicedList(nodes: readonly Node[], extensions: DocumentNode['extensions']): Splicer {
+/** A list to splice. `moved` takes what has to leave the container around it, and is null at the top level. */
+interface Spliced { nodes: readonly Node[], moved: Node[] | null }
+
+type Splicer = NestedWriter<Spliced, readonly Node[]>
+
+/**
+ * The nodes of one list with every expanded include replaced. C2-T-047: a definition that leaves a container stands
+ * directly after the outermost block, in the order of the expanded tree. A chain of includes is deeper than the call stack.
+ */
+function* splicedList({ nodes, moved }: Spliced, extensions: DocumentNode['extensions']): Splicer {
   const result: Node[] = []
   for (const node of nodes) {
-    if (node.type === 'include' && node.children !== undefined) pushAll(result, yield includedBody(node))
-    else result.push(yield* withSplicedSlots(node, extensions))
+    if (node.type === 'include' && node.children !== undefined) {
+      pushAll(result, yield { nodes: includedBody(node), moved })
+      continue
+    }
+    const target = moved !== null && TOP_LEVEL_ONLY.has(node.type) ? moved : result
+    const inner = moved === null || target === moved ? [] : moved
+    target.push(yield* withSplicedSlots(node, inner, extensions))
+    if (inner !== moved) pushAll(target, inner)
   }
   return result
 }
 
-function* withSplicedSlots(node: Node, extensions: DocumentNode['extensions']): Generator<readonly Node[], Node, readonly Node[]> {
+/** What stands in a slot whose include held only definitions: a cell has at least one child (C2-A-091). */
+function slotContent(node: Node, expanded: readonly Node[]): Node[] {
+  return node.type === 'table_cell' && expanded.length === 0 ? [{ type: 'cell_paragraph', children: [] }] : [...expanded]
+}
+
+/** `node` with `expanded` in place of the content of one slot, or null where the slot cannot hold it. */
+function withSlot(node: Node, step: string, single: boolean, expanded: readonly Node[]): Node | null {
+  const replacement = single ? expanded[0] : slotContent(node, expanded)
+  if (replacement === undefined || (single && expanded.length !== 1)) return null
+  return replacePath(node, step.split('/').map(pointerToken), replacement) as Node
+}
+
+function* withSplicedSlots(
+  node: Node, moved: Node[], extensions: DocumentNode['extensions'],
+): Generator<Spliced, Node, readonly Node[]> {
   const slots: { children: readonly Node[], step: string, single: boolean }[] = []
   forEachSlot(node, (children, step, single) => { slots.push({ children, step, single }) }, undefined, extensions)
+  const before = moved.length
   let copy: Node = node
   for (const { children, step, single } of slots) {
-    const expanded = yield children
-    if (sameNodes(children, expanded)) continue
-    if (single && expanded.length !== 1) continue
-    const replacement = single ? expanded[0] : [...expanded]
-    if (replacement === undefined) continue
-    copy = replacePath(copy, step.split('/').map(pointerToken), replacement) as Node
+    // Only these two can go unused; a list for every level would be copied once per level.
+    const own = single || step === 'fallback' ? [] : moved
+    const expanded = yield { nodes: children, moved: node.type === 'document' ? null : own }
+    const changed = sameNodes(children, expanded) ? null : withSlot(copy, step, single, expanded)
+    if (changed === null) continue
+    copy = changed
+    // The fallback of an extension repeats the content of its slots.
+    if (own !== moved && (single || moved.length === before)) pushAll(moved, own)
   }
   return copy
 }
@@ -77,7 +110,8 @@ export interface Flattened {
  * (C2-N-054, C2-N-055) and meet in one scope here, so the caller learns whether the render held.
  */
 export function flatten(document: DocumentNode): Flattened {
-  const [spliced] = writeNested<readonly Node[], readonly Node[]>([document], (nodes) => splicedList(nodes, document.extensions))
+  const [spliced] = writeNested<Spliced, readonly Node[]>({ nodes: [document], moved: null },
+    (slot) => splicedList(slot, document.extensions))
   const tree = { ...spliced } as DocumentNode
   delete (tree as { stages?: unknown }).stages
   const source = write(tree)

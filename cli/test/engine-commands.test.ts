@@ -129,6 +129,18 @@ describe('carve flatten', () => {
     expect(stdin.stderr).toContain('include-no-resolver')
     expect(cli(['flatten', '--include-root', '.'], '{{ a.crv }}\n', dir).stdout).toBe('A [^n].\n\n[^n]: One.\n')
   })
+
+  it('writes a definition that an include brings into a container behind the outermost block', () => {
+    const dir = temp({ 'main.crv': '> {{ a.crv }}\n', 'order.crv': '> {{ s.crv }}\n\n{$v}: two\n', 'twice.crv': '> {{ a.crv }}\n\n> {{ a.crv }}\n',
+      'a.crv': 'hi[^n]\n\n[^n]: note\n', 's.crv': 'v {{ $v }}\n\n{$v}: one\n' })
+    const run = (file: string): unknown[] => {
+      const { status, stdout, stderr } = cli(['flatten', file], '', dir)
+      return [status, stdout, stderr.split(':')[0]]
+    }
+    expect(run('main.crv')).toEqual([0, '> hi[^n]\n\n[^n]: note\n', ''])
+    expect(run('order.crv')).toEqual([0, '> v {{ $v }}\n\n{$v}: one\n\n{$v}: two\n', ''])
+    expect(run('twice.crv')).toEqual([1, '', 'carve[flatten-changed]'])
+  })
 })
 
 describe('--output, --strict, --ignore and upgrade --migrate', () => {
