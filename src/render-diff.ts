@@ -9,6 +9,7 @@ import { tokens } from './diff-tokens.ts'
 import { captureValues, displayValues } from './html-diff-values.ts'
 import { comparableCode, DiffHighlights } from './html-highlights.ts'
 import { notesDirective, relativeNotes, sameNoteHtml, topBlocks } from './render-diff-notes.ts'
+import { onlyComments } from './comment-lines.ts'
 import { readOptions, type RenderOptions } from './options.ts'
 import { closeSections, containsNestedType, headingSection, indentHtml, inside, quoteLevel, recursiveBlock,
   replaceItemText, replaceQuoteBody, replaceTextElement, taskCheckbox, withInside } from './render-diff-layout.ts'
@@ -447,7 +448,7 @@ function definitionText(a: DefinitionListNode['children'][number], b: Definition
     return inlineDiff(a.children, b.children, oldDoc, nextDoc, options)
   }
   return a.type === 'definition_description' && b.type === 'definition_description'
-    ? loneText(a.children, b.children, oldDoc, nextDoc, options) : null
+    ? loneText(withoutComments(a.children), withoutComments(b.children), oldDoc, nextDoc, options) : null
 }
 
 function pairedDefinition(a: DefinitionListNode['children'][number], b: DefinitionListNode['children'][number],
@@ -456,7 +457,7 @@ function pairedDefinition(a: DefinitionListNode['children'][number], b: Definiti
   const text = /<p[\s>]/.test(nextHtml) ? null : definitionText(a, b, oldDoc, nextDoc, options)
   if (text !== null) return [withInside(nextHtml, text)]
   if (a.type === 'definition_description' && b.type === 'definition_description') {
-    return [nestedBlocksDiff(a.children, b.children, false, nextHtml, oldDoc, nextDoc, options)]
+    return [nestedBlocksDiff(withoutComments(a.children), withoutComments(b.children), false, nextHtml, oldDoc, nextDoc, options)]
   }
   return [markedDefinition(oldHtml, 'old'), markedDefinition(nextHtml, 'new')]
 }
@@ -554,7 +555,7 @@ function nestedBlocksDiff(a: readonly Node[], b: readonly Node[], task: boolean,
 }
 
 /** A whole inserted or deleted item or description, marked block by block in render's layout (carve#7966). */
-function markedBlocks(kind: 'old' | 'new', children: readonly Node[], task: boolean, html: string,
+function markedBlocks(kind: 'old' | 'new', blocks: readonly Node[], task: boolean, html: string,
   document: ResolvedTree, options: RenderOptions | undefined): string {
   const open = /^<(li|dd)\b[^>]*>/.exec(html)
   if (open === null) return withInside(html, markInline(kind, inside(html)))
@@ -562,6 +563,7 @@ function markedBlocks(kind: 'old' | 'new', children: readonly Node[], task: bool
   const lead = html.slice(open[0].length + (control?.length ?? 0)).replace(/^ /, '')
   const inner = insideContainer(document, ITEM_LEVELS)
   const deleted = kind === 'old'
+  const children = withoutComments(blocks)
   const found = children[0]?.type === 'paragraph' && lead !== '' && !lead.startsWith('\n')
     ? LEAD_PARAGRAPH.exec(fragment(inner, children[0], options, deleted)) : null
   const checkbox = control === undefined ? '' : `${control} `
@@ -572,6 +574,16 @@ function markedBlocks(kind: 'old' | 'new', children: readonly Node[], task: bool
   const rest = children.slice(found === null ? 0 : 1)
     .map((child) => blockMarker(kind, fragment(inner, child, options, deleted))).filter(Boolean).join('\n')
   return `${open[0]}${first}${rest === '' ? '' : `\n${indentHtml(rest, 1)}\n`}</${open[1]}>`
+}
+
+/** C2-H-019: a comment writes nothing, and nor does a paragraph that holds only comments. */
+function isCommentBlock(block: Node): boolean {
+  return block.type === 'comment' || (block.type === 'paragraph' && block.caption === undefined && onlyComments(block.children))
+}
+
+/** The blocks of an item or description that render can write: its layout starts at the first of them. */
+function withoutComments(blocks: readonly Node[]): readonly Node[] {
+  return blocks.some(isCommentBlock) ? blocks.filter((block) => !isCommentBlock(block)) : blocks
 }
 
 function listItemStep(step: Step<ListItemNode>, old: ListNode, next: ListNode, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
@@ -592,8 +604,9 @@ function listItemStep(step: Step<ListItemNode>, old: ListNode, next: ListNode, o
   if (!a || !b) return []
   const html = listItemHtml(next, b, nextDoc, options)
   const task = b.task !== undefined
-  const text = loneText(a.children, b.children, oldDoc, nextDoc, options)
-  return [text === null ? nestedBlocksDiff(a.children, b.children, task, html, oldDoc, nextDoc, options)
+  const [before, after] = [withoutComments(a.children), withoutComments(b.children)]
+  const text = loneText(before, after, oldDoc, nextDoc, options)
+  return [text === null ? nestedBlocksDiff(before, after, task, html, oldDoc, nextDoc, options)
     : replaceItemText(html, text, task)]
 }
 
