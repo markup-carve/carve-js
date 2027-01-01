@@ -351,7 +351,7 @@ export function applyExportProfile(x: Exporter, options: ExportOptions | undefin
   const profile = options?.profile
   if (profile === undefined || profile === 'full') return
   const settings = readOptions({ profile, urlPolicy: options?.urlPolicy, smartTypography: options?.smartTypography }, 'render')
-  const run = applyProfile(x.document, profile, PROFILES.get(profile)!, x.resolution.xrefText, settings,
+  const run = applyProfile(x.document, profile, PROFILES.get(profile)!, x.resolution, x.resolution.xrefText, settings,
     {
     output: x.target === 'markdown' ? 'markdown' : 'text',
     // The profile can take out the block that kept the div from being a table.

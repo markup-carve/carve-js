@@ -20,6 +20,7 @@ import { includeSource } from './include.ts'
 import { type Settings } from './options.ts'
 import { type ProfileRule, PROFILES } from './render-tables.ts'
 import { type Resolution } from './resolve.ts'
+import { leadsToHeading } from './resolve-targets.ts'
 import { writtenNotes } from './note-references.ts'
 import { type Left, type Place, ProfileLosses } from './profile-losses.ts'
 import type { ExtensionView } from './rendered-extensions.ts'
@@ -555,23 +556,23 @@ function outermost(view: ExtensionView, outer: ExtensionView | null): ExtensionV
 /** C2-H-177: finds the references that lose their target because the profile takes out the heading. */
 class ReferenceTargets {
   private readonly headings = new Set<string>()
-  private readonly definedKeys = new Set<string>()
+  private readonly resolution: Resolution
   private readonly keepsHeadings: boolean
 
-  constructor(rule: ProfileRule) {
+  constructor(rule: ProfileRule, resolution: Resolution) {
+    this.resolution = resolution
     this.keepsHeadings = admitsType(rule, 'heading', true)
   }
 
   /** Takes every node of the document. */
   meet(node: Node): void {
-    if (node.type === 'link_reference_definition') this.definedKeys.add(node.key)
     if (this.keepsHeadings || node.type !== 'heading') return
     const id = node.attrs?.id ?? node.generatedId
     if (id !== undefined) this.headings.add(`#${id}`)
   }
 
   loses(node: LinkNode, href: string): boolean {
-    return node.key !== undefined && !this.definedKeys.has(node.key) && this.headings.has(href)
+    return node.key !== undefined && this.headings.has(href) && leadsToHeading(this.resolution, node)
   }
 }
 
@@ -735,12 +736,12 @@ function filterSlot(filter: Filter, node: Node, depth: number, list: Node[], ste
  * render calls `restore` when it has written the tree (C2-H-121).
  */
 export function applyProfile(
-  document: DocumentNode, name: string, rule: ProfileRule, texts: ReadonlyMap<Node, string>,
+  document: DocumentNode, name: string, rule: ProfileRule, resolution: Resolution, texts: ReadonlyMap<Node, string>,
   policy: Pick<Settings, 'allowed' | 'denied' | 'smartTypography'>,
   { captureRootOwners = false, output = 'html', titleLast = () => undefined, charge, degradeInline = degradedInline }: ProfileOptions = {},
 ): ProfileRun {
   const taskLabels = new Map<ListItemNode, string>()
-  const references = new ReferenceTargets(rule)
+  const references = new ReferenceTargets(rule, resolution)
   let describes = false
   walkPlaces(document, ({ node }) => {
     references.meet(node)

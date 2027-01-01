@@ -29,7 +29,7 @@ import { FALLBACK_COPIES } from './expand-fallbacks.ts'
 import { firstNotesDirective, isNote, rendersSlots } from './resolve-views.ts'
 import { visitReference, visitSnippetDefinition, visitUnwritten } from './resolve-unwritten.ts'
 import {
-  captionMark, findTargets, generateIds, generateLabelIds, generateNoteIds, headingId, lookUp, report, reserveIds,
+  captionMark, findTargets, generateIds, generateLabelIds, generateNoteIds, headingId, keepHeadingLinks, lookUp, report, reserveIds,
   resolveXrefs, setDestinations,
 } from './resolve-targets.ts'
 
@@ -729,6 +729,7 @@ export function resolve(
   generateLabelIds(walk, taken)
   generateNoteIds(walk, taken)
   setDestinations(walk, targets)
+  keepHeadingLinks(walk.resolution, targets)
   if (document.extensions !== undefined && walk.references.length) detachFallbacks(walk, targets, referenceHeadingKey)
   resolveXrefs(walk)
   // C2-N-006: a tree in which expansion ran keeps it among its stages.

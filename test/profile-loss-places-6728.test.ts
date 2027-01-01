@@ -208,3 +208,12 @@ it('sorts the places of a node that stands often once', () => {
   } finally { Array.prototype.sort = sort }
   expect(compared).toBeLessThan(20_000)
 })
+
+describe('a reference to a heading that the profile takes out', () => {
+  it('C2-H-177: is no link, also where an included file defines its key', () => {
+    const { html, diagnostics } = renderWithDiagnostics('[a [![x](i.png)](javascript:1)][h]\n\n# h\n\n{{ a }}\n',
+      { profile: 'comment', includes: { resolver: ({ path }) => ({ text: '[h]: /child\n', id: path }) } })
+    expect(html).toBe('<p>[a [img: x]][h]</p>\n<p># h</p>\n<p>{{ a }}</p>')
+    expect(listed(diagnostics)).toEqual([`${DENIED} /children/0/children/0/children/1/href`, `${DEGRADED} /children/1`, `${DEGRADED} /children/2`])
+  })
+})

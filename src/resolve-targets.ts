@@ -65,6 +65,18 @@ export function headingIndex(headings: readonly HeadingNode[], mode: IdMode): Ma
 /** What a reference resolves to: a definition, or a heading (C2-I-084). */
 export type Target = LinkReferenceDefinitionNode | HeadingNode
 
+const HEADING_LINKS = new WeakMap<Resolution, ReadonlySet<Node>>()
+
+/** Keeps which references of `resolution` lead to a heading: a definition in an included file can have the same key. */
+export function keepHeadingLinks(resolution: Resolution, targets: ReadonlyMap<Reference, Target>): void {
+  HEADING_LINKS.set(resolution, new Set([...targets].flatMap(([ref, target]) => target.type === 'heading' ? [ref] : [])))
+}
+
+/** Whether the reference `node` leads to a heading in `resolution`. */
+export function leadsToHeading(resolution: Resolution, node: Node): boolean {
+  return HEADING_LINKS.get(resolution)?.has(node) === true
+}
+
 /** C2-A-109: the definition or the heading each reference resolves to. An image never resolves to a heading (C2-I-083). */
 export function findTargets(walk: Walk, mode: IdMode,
   headingFor: (headings: Map<string, HeadingNode>, key: string) => HeadingNode | undefined): Map<Reference, Target> {
