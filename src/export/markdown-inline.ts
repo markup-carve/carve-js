@@ -796,9 +796,10 @@ function soleAbbreviation(nodes: readonly Inline[]): string | undefined {
   for (let list = nodes; list.length === 1;) {
     const node = list[0]!
     if (node.type === 'abbreviation') return node.key
-    if (!isInlineParent(node) || node.type === 'inline_footnote' || node.type === 'inline_extension' ||
-      (node.type === 'link' && isUnresolved(node))) return undefined
-    list = node.children
+    const flattened = flattenedInlines(node)
+    if (flattened !== undefined) list = flattened
+    else if (isInlineParent(node) && node.type !== 'inline_footnote' && !(node.type === 'link' && isUnresolved(node))) list = node.children
+    else return undefined
   }
   return undefined
 }

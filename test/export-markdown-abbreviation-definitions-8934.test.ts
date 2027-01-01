@@ -62,6 +62,7 @@ describe('Markdown export of abbreviation definitions (carve#8934)', () => {
     ['CC-9716: the term', '*[A]: x\n\n[A]{abbr=x}\n', '<abbr title="x">A</abbr>\n'],
     ['the term in a mark', '[*A*]{abbr=x}\n\n*[A]: x\n', '<abbr title="x">**A**</abbr>\n'],
     ['the term in a link', '*[A]: x\n\n[[A](/u)]{abbr=x}\n', '<abbr title="x">[A](/u)</abbr>\n'],
+    ['the term in an extension', '*[A]: x\n\n[:kbd[A]]{abbr=x}\n', '<abbr title="x">A</abbr>\n'],
   ])('takes a span with the same expansion around %s as a use (carve#9035)', (_name, source, output) => {
     expect(toMarkdown(parse(source), { strictLosses: true })).toEqual({ output, diagnostics: [], suppressedDiagnostics: 0 })
   })
