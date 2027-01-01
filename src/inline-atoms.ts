@@ -178,6 +178,12 @@ function rawMarkerEnd(text: string, pos: number, end: number): number {
   return nameEnd < end && text.charCodeAt(nameEnd) === BRACE_CLOSE ? nameEnd + 1 : NONE
 }
 
+/** C2-I-021: whether the marker of raw HTML or another format can name `format`. */
+export function isRawFormat(format: string): boolean {
+  const marker = `{=${format}}`
+  return rawMarkerEnd(marker, 0, marker.length) === marker.length
+}
+
 /** A code span whose token starts at `start` and whose opening run starts at `run` (C2-I-014 to C2-I-021). */
 function codeSpan(state: InlineState, start: number, run: number, kind: number, flags: number): number {
   const text = state.text

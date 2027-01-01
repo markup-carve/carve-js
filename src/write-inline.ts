@@ -21,6 +21,7 @@ import { parseChunk } from './write-check.ts'
 import { cellPipes, cellValue, commentValue } from './write-cell-values.ts'
 import { codeSpan, codeValue, joinBlankLines, joinsNextCode } from './write-code-span.ts'
 import { isCanonicalInline, ownsExtension } from './write-extension-source.ts'
+import { isRawFormat } from './inline-atoms.ts'
 import { imageNode } from './write-inline-image.ts'
 import { BARE_CARETS } from './write-switches.ts'
 import { NO_HOSTS } from './write-writable.ts'
@@ -276,7 +277,11 @@ const WRITERS: InlineWriters = {
   code: (w, node, flags) => spanValue(w, node, codeValue(w, node), flags),
   literal_inline: (w, node, flags) => `!${spanValue(w, node, node.value, flags)}`,
   math: (w, node, flags) => `${node.display ? '$$' : '$'}${spanValue(w, node, node.value, flags)}`,
-  raw_inline: (w, node, flags) => `${spanValue(w, node, node.value, flags)}{=${node.format}}`,
+  raw_inline: (w, node, flags) => {
+    // C2-W-124: with another format it reads back as a code span and text, which a report at its attributes would hide.
+    if ((node.attrs ?? node.lang ?? node.dir) !== undefined && !isRawFormat(node.format)) lose(w, node, null)
+    return `${spanValue(w, node, node.value, flags)}{=${node.format}}`
+  },
   symbol: (_w, node) => `:${node.name}:`,
   mention: mentionNode,
   snippet_use: (_w, node) => snippetUseSpelling(node.name),
