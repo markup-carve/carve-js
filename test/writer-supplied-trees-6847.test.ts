@@ -34,4 +34,9 @@ describe('a supplied tree', () => {
     expect(written(paragraph(strong(text('a\n\nb')), text(' *x*')))).toEqual(['*a\n\nb* \\*x*\n', losses])
     expect(written(paragraph(strong(text('a\n\nb')), text(' @bob')))).toEqual(['*a\n\nb* \\@bob\n', losses])
   })
+
+  it('C2-W-117: adds no line of a line block for a soft break at the end of a line', () => {
+    const block = node('line_block', [node('line', [text('a'), soft]), node('line', [text('b')])])
+    expect(written(block)).toEqual(['::: |\na\nb\n:::\n', ['structure /children/0/children/0/children/1']])
+  })
 })
