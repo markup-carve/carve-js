@@ -64,4 +64,11 @@ describe('a supplied tree with a loss', () => {
     const table = node('table', [body(cell(node('soft_break'), node('hard_break')))], { columns: [node('table_column')] })
     expect(written(table)).toEqual(['|  \\  |\n', ['structure /children/0/children/0/children/0/children/0/children/0/children/0']])
   })
+
+  it('C2-A-175, C2-W-088: gives a text in lost small caps the backslashes that it takes without them', () => {
+    const caps = (value: string): Fields => node('small_caps', [text(value)])
+    expect(written(paragraph(caps('*x* *')))).toEqual(['\\*x* *\n', ['structure /children/0/children/0']])
+    expect(written(paragraph(caps('/a/ /')))).toEqual(['\\/a/ /\n', ['structure /children/0/children/0']])
+    expect(written(paragraph(text('b '), caps('*x* *'), text(' c')))[0]).toBe('b \\*x* * c\n')
+  })
 })

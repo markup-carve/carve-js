@@ -104,9 +104,10 @@ function keepUnspelledReports(leaves: readonly Leaf[]): void {
   for (const leaf of leaves) if (leaf.text === null) delete leaf.last
 }
 
-function flatten(nodes: readonly Node[], out: Leaf[], bareBreaks: boolean): void {
+/** `follows`: whether a word character stands in front of `nodes`. */
+function flatten(nodes: readonly Node[], out: Leaf[], bareBreaks: boolean, follows = false): void {
   // C2-I-090: whether the character in front of the next node is a word character, which lets no sigil start a name.
-  let word = false
+  let word = follows
   for (const node of nodes) {
     const behindWord = word
     word = node.type !== 'symbol' && closesPlace(node, word)
@@ -115,6 +116,8 @@ function flatten(nodes: readonly Node[], out: Leaf[], bareBreaks: boolean): void
       out.push({ text: node, lineStart: before === undefined || (before.text === null && before.kind === 'break') })
     } else if (isBreak(node)) out.push(breakLeaf(node, bareBreaks))
     else if (node.type === 'non_breaking_space') out.push({ text: null, kind: 'space' })
+    // C2-A-175: small caps are written as what they hold, so nothing stands around it.
+    else if (node.type === 'small_caps') flatten(node.children, out, bareBreaks, behindWord)
     else flattenMarkup(node, out, bareBreaks, behindWord)
   }
 }
@@ -135,7 +138,7 @@ function flattenMarkup(node: Node, out: Leaf[], bareBreaks: boolean, behindWord:
 /** Whether `node` has no source form at its place. `last` is its `nameEnd` there. */
 function isUnspelled(node: Node, last: number | undefined): boolean {
   if (node.type === 'mention' || node.type === 'tag') return last === undefined
-  return node.type === 'ruby' || node.type === 'small_caps' || (node.type === 'inline_extension' && writesFallback(node))
+  return node.type === 'ruby' || (node.type === 'inline_extension' && writesFallback(node))
 }
 
 /** C2-I-092: a letter somewhere, runs joined by single dots, and no hyphen at the end. */
