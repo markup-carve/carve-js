@@ -196,7 +196,7 @@ function replaceBlocks(w: FlattenWriter, run: Run, slot: Slot): void {
   }
 }
 
-/** A caption mark needs content; leading soft breaks have no line to end. */
+/** A caption mark needs content; leading soft breaks have no line to end. A hard break ends one with its backslash. */
 function normalizeLeadingCaptionBreaks(run: Run, slot: CaptionNode): void {
   const block = slot.children[0]
   if (block?.type !== 'paragraph') return
@@ -204,11 +204,13 @@ function normalizeLeadingCaptionBreaks(run: Run, slot: CaptionNode): void {
   while (isBreak(block.children[first])) first++
   if (first === 0 || first === block.children.length) return
   const children = block.children
-  const hard = children.slice(0, first).find((node) => node.type === 'hard_break')
-  const kept = hard === undefined ? children.slice(first) : [hard, ...children.slice(first)]
+  const lead = children.slice(0, first)
+  const soft = lead.filter((node) => node.type === 'soft_break')
+  if (soft.length === 0) return
+  const kept = [...lead.filter((node) => node.type !== 'soft_break'), ...children.slice(first)]
   run.undo.push(() => { block.children = children })
   block.children = kept
-  for (const node of children.slice(0, first)) if (node !== hard) run.lost.push([node, null])
+  for (const node of soft) run.lost.push([node, null])
 }
 
 function flattenSlot(w: FlattenWriter, run: Run, slot: Slot, marks: SplitMarks): void {
