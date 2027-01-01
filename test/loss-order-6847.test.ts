@@ -61,3 +61,15 @@ it('C2-H-016: the nav of a placed table of contents carries its source line last
   expect(html('::: toc\n:::\n\n= A\n')).toContain('<nav class="toc" aria-label="Table of contents" data-source-line="1">')
   expect(html('::: toc "T"\n:::\n\n= A\n')).toContain('<nav class="toc" aria-labelledby="toc-title-1" data-source-line="1">')
 })
+
+it.each([
+  ['<javascript:name>@example.org', 'javascript:name<!---->@example.org'],
+  ['<javascript:_b>_', 'javascript:\\_b\\_'],
+  ['_<javascript:b_>', '\\_javascript:b\\_'],
+  ['[a](javascript:1)@example.org', 'a<!---->@example.org'],
+  ['[www](javascript:1).example.org', 'www\\.example.org'],
+  ['[http](javascript:1)://e.org', 'http\\://e.org'],
+  ['\\_[b\\_](javascript:1)', '\\_b\\_'],
+])('C2-H-163: escapes the text of the refused link in %j with the line around it', (source, markdown) => {
+  expect(toMarkdown(parse(`${source}\n`), { profile: 'comment' }).output).toBe(`${markdown}\n`)
+})
