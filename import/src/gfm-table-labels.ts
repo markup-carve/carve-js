@@ -7,7 +7,7 @@ export interface TableLabels { input: string, footnotes: Map<string, string>, or
 interface State { serial: number, edits: Edit[], footnotes: Map<string, string>,
   assigned: Map<number, string> }
 
-interface Line { text: string, start: number, code: boolean, raw: boolean }
+interface Line { text: string, start: number, number: number, code: boolean, raw: boolean }
 
 function linesOf(input: string, codeLines: ReadonlySet<number>): Line[] {
   const lines: Line[] = []
@@ -17,7 +17,7 @@ function linesOf(input: string, codeLines: ReadonlySet<number>): Line[] {
   for (let at = 0; at <= input.length; at++) {
     if (at !== input.length && input.charCodeAt(at) !== 10) continue
     const text = input.slice(start, at).replace(/\r$/u, '')
-    lines.push({ text, start, code: codeLines.has(number), raw: false })
+    lines.push({ text, start, number, code: codeLines.has(number), raw: false })
     number += text.includes('\r') ? text.split('\r').length : 1
     start = at + 1
   }
@@ -131,7 +131,8 @@ function quoteDepth(text: string): number {
 function delimiter(text: string): boolean {
   if (!text.includes('-') || !text.includes('|')) return false
   const line = tableLine(text)
-  return line.includes('|') && /^\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?$/u.test(line)
+  // `- |` opens a list item.
+  return line.includes('|') && /^(?!-[ \t])\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?$/u.test(line)
 }
 
 function columns(text: string, consumeSlash = false): number {
@@ -187,32 +188,47 @@ function tableRows(lines: Line[], consumeSlash = false): Line[] {
     if (!tableOpens(lines, at, consumeSlash)) continue
     const header = lines[at - 1]!
     rows.push(header, lines[at]!)
-    for (let next = at + 1; next < lines.length && tableContinues(header, lines[next]!); next++) rows.push(lines[next]!)
+    // No row of this table heads another one, so each line is read once.
+    for (at++; at < lines.length && tableContinues(header, lines[at]!); at++) rows.push(lines[at]!)
   }
   return rows
 }
 
-/** The character ranges of the table rows. */
-export function gfmTableRows(input: string, codeLines: ReadonlySet<number>): [number, number][] {
-  return tableRows(linesOf(input, codeLines), true).map(({ start, text }) => [start, start + text.length])
+type Parse = (source: string) => readonly Event[]
+
+/** Each pipe of `rows` behind an even run of backslashes, which GFM reads as escaped too. */
+function pipeEscapes(rows: readonly Line[]): Edit[] {
+  return rows.flatMap(row => [...row.text.matchAll(/(\\+)\|/gu)].flatMap(match => {
+    const slashes = match[1]!.length
+    const start = row.start + match.index
+    return slashes % 2 === 1 ? [] : [{ start, end: start + slashes, text: '\\'.repeat(slashes - 1) }]
+  }))
+}
+
+/** The `rows` that Micromark reads as table rows too, such as none in a list item or on a lazy line. */
+function parsedRows(input: string, rows: readonly Line[], parse: Parse): Line[] {
+  const numbers = new Set<number>()
+  for (const [kind, token] of parse(applyEdits(input, pipeEscapes(rows)).input)) {
+    if (kind === 'enter' && (token.type === 'tableRow' || token.type === 'tableDelimiterRow')) numbers.add(token.start.line)
+  }
+  return rows.filter(({ number }) => numbers.has(number))
+}
+
+/** The character ranges of the table rows, where a row `holds` what the caller looks for. */
+export function gfmTableRows(input: string, codeLines: ReadonlySet<number>, parse: Parse,
+  holds: (rows: readonly [number, number][]) => boolean): [number, number][] {
+  const ranges = (rows: readonly Line[]): [number, number][] => rows.map(({ start, text }) => [start, start + text.length])
+  const rows = tableRows(linesOf(input, codeLines), true)
+  return holds(ranges(rows)) ? ranges(parsedRows(input, rows, parse)) : []
 }
 
 /** A GFM table consumes one slash before a pipe at every run length (the released cmark-gfm reading). */
-export function gfmTablePipeEscapes(input: string, codeLines: ReadonlySet<number>):
+export function gfmTablePipeEscapes(input: string, codeLines: ReadonlySet<number>, parse: Parse):
   { input: string, originalOffset: (at: number) => number } {
   if (!input.includes('\\|')) return { input, originalOffset: at => at }
   const rows = tableRows(linesOf(input, codeLines), true)
-  if (rows.length === 0) return { input, originalOffset: at => at }
-  const edits: Edit[] = []
-  for (const row of rows) {
-    for (const match of row.text.matchAll(/(\\+)\|/gu)) {
-      const slashes = match[1]!.length
-      if (slashes % 2 === 1) continue
-      edits.push({ start: row.start + match.index, end: row.start + match.index + slashes,
-        text: '\\'.repeat(slashes - 1) })
-    }
-  }
-  return applyEdits(input, edits)
+  if (pipeEscapes(rows).length === 0) return { input, originalOffset: at => at }
+  return applyEdits(input, pipeEscapes(parsedRows(input, rows, parse)))
 }
 
 /** A table consumes one slash inside code too; Micromark otherwise consumes the replacement escape twice. */
