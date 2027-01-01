@@ -316,7 +316,7 @@ export function flattenSlots(w: FlattenWriter, document: Node, marks: SplitMarks
 }
 
 function reportFlattened(w: FlattenWriter, run: Run, document: Node): void {
-  relocateLosses(w, run.origins)
+  relocateLosses(w, run)
   for (const [node, field] of run.lost) lose(w, node, field)
   if (run.lineFeeds.size === 0) return
   for (const table of writtenTables(w, document)) {
@@ -343,9 +343,15 @@ function writtenTables(w: FlattenWriter, document: Node): TableNode[] {
   return found
 }
 
-function relocateLosses(w: FlattenWriter, origins: ReadonlyMap<Node, Node | null>): void {
+function relocateLosses(w: FlattenWriter, { origins, lost }: Run): void {
   const { losses } = w
-  const nodes = losses.nodes.map((node) => (node === null ? null : origins.get(node) ?? (origins.has(node) ? undefined : node)))
+  const whole = new Set(lost.flatMap(([node, field]) => field === null ? [node] : []))
+  const nodes = losses.nodes.map((node, at) => {
+    if (node === null || !origins.has(node)) return node
+    const origin = origins.get(node) ?? undefined
+    // C2-W-124: the report at a block stands for what is written in its place.
+    return origin !== undefined && whole.has(origin) && losses.entries[at]!.code === 'structure-unspellable' ? undefined : origin
+  })
   losses.entries = losses.entries.filter((_, at) => nodes[at] !== undefined)
   losses.nodes = nodes.filter((node) => node !== undefined)
 }
