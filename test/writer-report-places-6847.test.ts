@@ -81,3 +81,25 @@ describe('a caption of two paragraphs', () => {
     }
   })
 })
+
+describe('an empty text at the end of a title', () => {
+  const titled = (...title: unknown[]): Fields => node('admonition', [paragraph(text('a'))], { kind: 'tip', title })
+  const [comment, empty] = [{ type: 'comment', form: 'line', value: 'b\\' }, text('')]
+
+  it.each([
+    ['one', [comment, empty], '"%% b\\ "'],
+    ['two', [node('strong', [text('b')]), empty, text('')], '"*b*"'],
+  ])('C2-W-117, C2-W-040: is reported, not the block: %s', (_, title, source) => {
+    expect(written(titled(...title))).toEqual([`::: tip ${source}\na\n:::\n`, ['structure /children/0/title/1']])
+  })
+
+  it('C2-W-117: is reported in front of a paragraph that reads back as two', () => {
+    const [, losses] = written(titled(comment, empty), paragraph(node('strong', [text('a\n\nb')])))
+    expect(losses).toContain('structure /children/0/title/1')
+    expect(losses).not.toContain('structure /children/0')
+  })
+
+  it('C2-W-117: is reported beside the end of a paragraph with two empty texts', () => {
+    expect(written(paragraph(node('strong', [text('b')]), empty, text('')))[1]).toEqual(['structure /children/0/children/1'])
+  })
+})

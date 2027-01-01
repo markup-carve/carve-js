@@ -86,8 +86,10 @@ export function unreportedEmptyTexts(document: DocumentNode, diagnostics: readon
   const runs = new Runs(diagnostics)
   if (diagnostics.length === 0) return runs
   const visit = ({ node, path }: Placed, run: Placed[] | undefined): void => {
-    if (!runs.isOpen(path, node)) return
+    const isOpen = runs.isOpen(path, node)
     forEachSlot(node, (children, step, single) => {
+      // The comparison names the block where an empty text ends its title.
+      if (!isOpen && step !== 'title') return
       if (!writesSlotOf(node, step) || runs.isNamed(`${path}/${step}`)) return
       const own: Placed[] = run ?? []
       children.forEach((child, at) => {

@@ -1,7 +1,7 @@
 // C2-W-124: a loss is reported at the node that did not read back. Behind a block that a blank line splits or that reads
 // back as another one, the comparison of the writer is off by a block and names nodes that the source holds.
 import { pushAll } from './arrays.ts'
-import { childNodes, type DocumentNode, isInlineParent, type Node, nodeAt } from './ast.ts'
+import { childNodes, type DocumentNode, inlineTitleOf, isInlineParent, type Node, nodeAt } from './ast.ts'
 import { TreeKeys } from './ast-json.ts'
 import type { Diagnostic } from './diagnostics.ts'
 import { INLINE_TYPES } from './write-live-constructs.ts'
@@ -54,9 +54,29 @@ class StandingBlocks {
 
   /** Whether the source holds `own` without those of its nodes that are reported as a whole. */
   private isShell({ own, path, back }: Pair): boolean {
-    const nodes = childNodes(own)
-    const left = nodes.filter((_, at) => !this.reports.isLost(`${path}/children/${at}`))
-    return left.length < nodes.length && this.reports.isLost(path) && this.isSame(Object.assign({ ...own }, { children: left }), back)
+    if (!this.reports.isLost(path)) return false
+    const leftIn = (nodes: readonly Node[], step: string): readonly Node[] => {
+      let isGone = false
+      return nodes.filter((node, at) => {
+        // Empty texts side by side are one text, which the first of them names.
+        isGone = this.reports.isLost(`${path}/${step}/${at}`) || (isGone && isEmptyText(node) && isEmptyText(nodes[at - 1] ?? null))
+        return !isGone
+      })
+    }
+    const [nodes, title] = [childNodes(own), inlineTitleOf(own) ?? []]
+    const [left, leftTitle] = [leftIn(nodes, 'children'), leftIn(title, 'title')]
+    if (left.length + leftTitle.length === nodes.length + title.length) return false
+    return this.isSame(Object.assign({ ...own }, { children: left }, title.length > 0 ? { title: leftTitle } : {}), back)
+  }
+
+  /** Notes the shells among `nodes` in front of the first one that `read`, which has another length, does not hold. */
+  private addShells(nodes: readonly Node[], read: readonly Node[], pathOf: (at: number) => string): void {
+    for (const [at, own] of nodes.entries()) {
+      const back = read[at]
+      if (back === undefined) return
+      if (this.isShell({ own, path: pathOf(at), back })) this.shells.add(pathOf(at))
+      else if (!this.isSame(own, back)) return
+    }
   }
 
   /** The pairs of blocks below `pair` to look at next. */
@@ -77,7 +97,10 @@ class StandingBlocks {
     const isShift = nodes.length !== read.length && between.some((place, at) => isOpen(nodes[front + at] ?? own, place))
     if (isShift || !between.some((place) => this.reports.has(place))) return []
     nodes.forEach((_, at) => { if ((at < front || at >= last) && this.reports.has(pathOf(at))) this.paths.add(pathOf(at)) })
-    if (nodes.length !== read.length) return []
+    if (nodes.length !== read.length) {
+      this.addShells(nodes.slice(front, last), read.slice(front), (at) => pathOf(front + at))
+      return []
+    }
     return nodes.slice(front, last).flatMap((node, at): Pair[] => {
       const other = read[front + at]
       if (other?.type !== node.type) return []
