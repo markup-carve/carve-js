@@ -712,6 +712,9 @@ function mergeByStart(tree: readonly ModelId[], extra: ModelId[]): ModelId[] {
   return all
 }
 
+/** The nodes of a text run: an abbreviation is plain text in the source. */
+const RUN_TYPES: ReadonlySet<Node['type']> = new Set(['text', 'soft_break', 'abbreviation'])
+
 /**
  * The block records and inline records, collected during the lint visit so the tree is walked once: `child` is called
  * for every node in visit order, a parent before its children.
@@ -851,7 +854,7 @@ export class DataWalk {
 
   /** C2-W-140: a text or soft break child of an inline parent joins the run of its previous sibling, or starts one. */
   private run(node: Node, parent: Node, parentPath: string, index: number, leaf: string, titled = false): void {
-    if (node.type !== 'text' && node.type !== 'soft_break') {
+    if (!RUN_TYPES.has(node.type)) {
       this.open = undefined
       return
     }
