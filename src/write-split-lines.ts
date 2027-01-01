@@ -27,7 +27,7 @@ class LineSplit {
   addAll(nodes: readonly Inline[], follows: boolean): void {
     const end = contentEnd(nodes, follows)
     nodes.forEach((node, at) => {
-      if (node.type === 'soft_break') this.addBreak(node)
+      if (node.type === 'soft_break') this.addBreak(node, at < end)
       else if (node.type === 'hard_break' && hasContentBehind(nodes, at, end)) this.addHardBreak(node, staysBare(nodes, at))
       else if (isUnmarked(node) && holdsBreak(node)) this.addParts(node, hasContentBehind(nodes, at, end))
       else this.add(node)
@@ -38,9 +38,10 @@ class LineSplit {
     this.lines.at(-1)?.push(node)
   }
 
-  private addBreak(node: Inline): void {
+  /** `parts` is false behind the last content, where the break ends the line that ends there anyway. */
+  private addBreak(node: Inline, parts = true): void {
     this.lost.push([node, null])
-    this.lines.push([])
+    if (parts) this.lines.push([])
   }
 
   /** A hard break that keeps its backslash reads back, but its line ends there, so the line is lost at the break (C2-W-124). */
