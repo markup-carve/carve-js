@@ -28,4 +28,10 @@ describe('a supplied tree', () => {
     const div = node('div', [paragraph(text('i'))], { attrs: { classes: ['tip'] }, title: [comment('line', 'b\\'), text('')] })
     expect(written(div)[0]).toBe('{.tip}\n::: "%% b\\ "\ni\n:::\n')
   })
+
+  it('C2-W-117: keeps the escapes behind a mark that a blank line in a text splits', () => {
+    const losses = ['structure /children/0/children/0', 'field /children/0/children/0/children/0/value']
+    expect(written(paragraph(strong(text('a\n\nb')), text(' *x*')))).toEqual(['*a\n\nb* \\*x*\n', losses])
+    expect(written(paragraph(strong(text('a\n\nb')), text(' @bob')))).toEqual(['*a\n\nb* \\@bob\n', losses])
+  })
 })
