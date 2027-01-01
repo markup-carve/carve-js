@@ -19,16 +19,16 @@ const inkOf = (nodes: readonly Node[]): string => nodes.map(textOf).join('').rep
 function holdsParts(parts: readonly (string | null)[], text: string): boolean {
   let at = 0
   let isFree = false
-  for (const part of parts) {
+  for (const [index, part] of parts.entries()) {
     if (part === null) isFree = true
     else {
-      const found = isFree ? text.indexOf(part, at) : at
-      if (found < 0 || !text.startsWith(part, found)) return false
+      const found = !isFree ? at : index === parts.length - 1 ? text.length - part.length : text.indexOf(part, at)
+      if (found < at || !text.startsWith(part, found)) return false
       at = found + part.length
       isFree = false
     }
   }
-  return isFree || text.endsWith(parts.at(-1) ?? '')
+  return isFree || at === text.length
 }
 
 /** `nodes` in runs of texts and of single other nodes. */
@@ -75,6 +75,8 @@ class StandingBlocks {
   readonly paths = new Set<string>()
   /** The paths of blocks that lose some of their own nodes only, each with a report. */
   readonly shells = new Set<string>()
+  /** The paths of values that the source holds beside another one of their run. */
+  readonly values = new Set<string>()
   private readonly keys = new TreeKeys()
   private readonly reports: Reports
 
@@ -119,6 +121,42 @@ class StandingBlocks {
       })
   }
 
+  /** Notes the reported values of the leaf `own` that `back` holds, where only values of its texts differ. Whether that is so. */
+  private refine({ own, path, back }: Pair): boolean {
+    if (own.type !== back.type || !this.isSame({ ...own, children: [] } as Node, { ...back, children: [] } as Node)) return false
+    let first = 0
+    const runs = contentRuns(childNodes(own)).map((nodes) => {
+      const places = nodes.map((_, at) => `${path}/children/${first + at}/value`)
+      first += nodes.length
+      return { nodes, places, isOpen: nodes.every(isText) && places.some((place) => this.reports.has(place)) }
+    })
+    const others = contentRuns(childNodes(back))
+    const isHeld = runs.length === others.length && runs.every(({ nodes, isOpen }, at) => isOpen ? others[at]?.every(isText) === true
+      : this.isSame({ ...own, children: nodes } as Node, { ...own, children: others[at] } as Node))
+    if (!isHeld) return false
+    runs.forEach(({ nodes, places, isOpen }, at) => {
+      if (!isOpen) return
+      const text = (others[at] ?? []).map(textOf).join('')
+      const parts = nodes.map((node, index) => this.reports.has(places[index] ?? '') ? null : textOf(node))
+      nodes.forEach((node, index) => {
+        if (parts[index] !== null || textOf(node) === '') return
+        parts[index] = textOf(node)
+        if (holdsParts(parts, text)) this.values.add(places[index] ?? '')
+        else parts[index] = null
+      })
+    })
+    return true
+  }
+
+  /** Refines the leaves at the end of `nodes`, which has another length than `read`, up to one that the source does not hold. */
+  private refineEnd(nodes: readonly Node[], read: readonly Node[], pathOf: (at: number) => string): void {
+    for (let end = 1; end <= Math.min(nodes.length, read.length); end++) {
+      const [own, back] = [nodes.at(-end), read.at(-end)]
+      if (own === undefined || back === undefined) return
+      if (!this.isSame(own, back) && !(isInlineParent(own) && this.refine({ own, path: pathOf(nodes.length - end), back }))) return
+    }
+  }
+
   /** Notes the shells among `nodes` in front of the first one that `read`, which has another length, does not hold. */
   private addShells(nodes: readonly Node[], read: readonly Node[], pathOf: (at: number) => string): void {
     for (const [at, own] of nodes.entries()) {
@@ -149,6 +187,7 @@ class StandingBlocks {
     nodes.forEach((_, at) => { if ((at < front || at >= last) && this.reports.has(pathOf(at))) this.paths.add(pathOf(at)) })
     if (nodes.length !== read.length) {
       this.addShells(nodes.slice(front, last), read.slice(front), (at) => pathOf(front + at))
+      this.refineEnd(nodes, read, pathOf)
       return []
     }
     return nodes.slice(front, last).flatMap((node, at): Pair[] => {
@@ -156,6 +195,7 @@ class StandingBlocks {
       if (other?.type !== node.type) return []
       const pair = { own: node, path: pathOf(front + at), back: other }
       if (this.isShell(pair)) this.shells.add(pair.path)
+      if (isInlineParent(node)) this.refine(pair)
       return [pair]
     })
   }
@@ -173,9 +213,9 @@ export function withoutStandingBlocks(document: DocumentNode, diagnostics: Diagn
   const blocks = new StandingBlocks(new Reports(diagnostics))
   const pending: Pair[] = [{ own: document, path: '', back: read() }]
   for (let pair = pending.pop(); pair !== undefined; pair = pending.pop()) pushAll(pending, blocks.enter(pair))
-  if (blocks.paths.size + blocks.shells.size === 0) return diagnostics
+  if (blocks.paths.size + blocks.shells.size + blocks.values.size === 0) return diagnostics
   // An empty text and the fields that the source cannot show are no part of the comparison.
-  return diagnostics.filter(({ code, path }) => path === undefined || !(isIn(blocks.paths, path)
+  return diagnostics.filter(({ code, path }) => path === undefined || !(blocks.values.has(path) || isIn(blocks.paths, path)
     ? code === 'structure-unspellable' ? !isEmptyText(nodeAt(document, path)) : path.endsWith('/value')
     : code === 'structure-unspellable' && blocks.shells.has(path)))
 }

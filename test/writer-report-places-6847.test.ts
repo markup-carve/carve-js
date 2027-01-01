@@ -202,3 +202,13 @@ describe('two hard breaks behind a mark over two lines of a line block', () => {
       `structure ${line}/children/0`, `structure ${line}/children/0/children/1`, `structure ${line}/children/1`]])
   })
 })
+
+describe('a CR of a heading behind a paragraph that vanishes', () => {
+  it('C2-W-016, C2-W-117: is not reported where it reads back', () => {
+    const gone = paragraph(text('\r'), { type: 'soft_break' })
+    const [source, losses] = written(node('block_quote', [gone, node('heading', [text('\r'), text('a\r')], { level: 2 })]))
+    expect(source).toBe('> \r\n>\n> == \ra\r\n')
+    expect(losses).toEqual(['field /children/0/children/0/children/0/value', 'structure /children/0/children/0/children/1',
+      'field /children/0/children/1/children/1/value'])
+  })
+})
