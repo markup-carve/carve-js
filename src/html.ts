@@ -22,21 +22,9 @@ import { type Settings } from './options.ts'
 import { includeMessage } from './expand.ts'
 import { PROFILES } from './render-tables.ts'
 import { type Resolution } from './resolve.ts'
+import { isNotesDirective } from './resolve-views.ts'
 import { writeTree } from './write.ts'
 import { append } from './append.ts'
-
-function isNotesDirective(node: Node): node is DirectiveNode {
-  return node.type === 'directive' && node.kind === 'footnotes'
-}
-
-/** C2-H-093: the directive that places the notes, among `blocks` or the ones an expanded include holds there. */
-export function firstNotesDirective(blocks: readonly Node[]): DirectiveNode | undefined {
-  for (const block of blocks) {
-    const found = isNotesDirective(block) ? block : block.type === 'include' ? firstNotesDirective(block.children ?? []) : undefined
-    if (found !== undefined) return found
-  }
-  return undefined
-}
 
 function closeSections(r: Render, open: number[], level: number): void {
   for (let top = open.at(-1); top !== undefined && top >= level; top = open.at(-1)) {

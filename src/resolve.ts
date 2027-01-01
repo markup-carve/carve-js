@@ -26,7 +26,7 @@ import { type HeadingIds } from './options.ts'
 import { attributesAct } from './include.ts'
 import { alignColumns } from './resolve-columns.ts'
 import { FALLBACK_COPIES } from './expand-fallbacks.ts'
-import { isNote, rendersSlots } from './resolve-views.ts'
+import { firstNotesDirective, isNote, rendersSlots } from './resolve-views.ts'
 import { visitReference, visitSnippetDefinition, visitUnwritten } from './resolve-unwritten.ts'
 import {
   captionMark, findTargets, generateIds, generateLabelIds, generateNoteIds, headingId, lookUp, report, reserveIds,
@@ -153,9 +153,9 @@ export interface Walk {
   /** The document order of the nodes with an authored id, when two of them share one. */
   idOrder: ReadonlyMap<Node, number> | null
   noteRefs: { node: FootnoteRefNode | InlineFootnoteNode, note: Note, ordinal: number, authored: boolean }[]
-  /** C2-H-156: the titled admonitions and the titled top-level `footnotes` directives, in the order of the walk. */
+  /** C2-H-156: the titled admonitions and the titled `footnotes` directive that places the notes, in the order of the walk. */
   titled: (AdmonitionNode | DirectiveNode)[]
-  /** C2-H-093: the first top-level `footnotes` directive. */
+  /** C2-H-093: the `footnotes` directive that places the notes. */
   notesDirective: DirectiveNode | null
   /** C2-H-151: the figures and figure groups around the node that is visited whose caption has a number mark. */
   numberedFigures: number
@@ -274,10 +274,7 @@ function visitAdmonition(node: AdmonitionNode, walk: Walk): void {
 }
 
 function visitDirective(node: DirectiveNode, walk: Walk): void {
-  if (node.kind === 'footnotes' && walk.parent?.type === 'document') {
-    walk.notesDirective ??= node
-    if (node.title !== undefined) walk.titled.push(node)
-  }
+  if (node === walk.notesDirective && node.title !== undefined) walk.titled.push(node)
   visitSlots(walk, node)
 }
 
@@ -757,7 +754,8 @@ function newWalk(
     inactiveScopes: new Map(), document, includeParents: null,
     headings: [], references: [], xrefs: [], captions: [], idOrder: null, noteRefs: [], titled: [],
     identified: [], idLog: [], noteLogs: new Map(), unwrittenIds: new Map(), passedOver: false,
-    notesDirective: null, numberedFigures: 0, symbols, resolvableLeaves: facts?.resolvableLeaves ?? null, parent: null,
+    notesDirective: firstNotesDirective(document.children) ?? null,
+    numberedFigures: 0, symbols, resolvableLeaves: facts?.resolvableLeaves ?? null, parent: null,
     markupLine: facts?.markupLine ?? null, renderers, admitted, rendered: false, extensionDepth: 0, noteOwner: 0,
     snippets: facts?.snippets ?? true, deep: facts === null || facts.snippets || facts.includes.length > 0,
   }
