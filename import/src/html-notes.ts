@@ -112,8 +112,37 @@ function noteEntry(item: Html.Element, references: Set<string | undefined> | und
   return { item, ...(label !== undefined ? { label } : {}), inline: inline && fault === undefined }
 }
 
+function withoutFragment(url: URL): string {
+  url.hash = ''
+  return url.href.replace(/#$/u, '')
+}
+
+function parsedUrl(url: string, base?: string): URL | undefined {
+  try { return new URL(url, base) } catch { return undefined }
+}
+
+/** The first `<base>` with an `href` counts, and a relative one leaves the address of the page unknown. */
+function documentBase(nodes: Html.ChildNode[]): string | undefined {
+  const top = nodes.filter(isElement).flatMap(node => node.tagName === 'html' ? elements(node) : [node])
+  const all = top.flatMap(node => node.tagName === 'head' ? elements(node) : [node])
+  const named = all.find(node => node.tagName === 'base' && has(node, 'href'))
+  const url = named === undefined ? undefined : parsedUrl(attr(named, 'href') ?? '')
+  return url === undefined ? undefined : withoutFragment(url)
+}
+
+/** C2-M-062: the `href` of a note reference, as `#` and its fragment where it leads to the page that `<base>` names. */
+export function noteHref(node: Html.Element, context: HtmlContext): string | undefined {
+  const href = attr(node, 'href')
+  const hash = href?.indexOf('#') ?? -1
+  if (href === undefined || hash <= 0 || context.baseUrl === undefined) return href
+  const url = parsedUrl(href, context.baseUrl)
+  return url !== undefined && withoutFragment(url) === context.baseUrl ? href.slice(hash).trimEnd() : href
+}
+
 /** Records the notes of every footnote section before the references to them are read. */
 export function collectNotes(nodes: Html.ChildNode[], context: HtmlContext): void {
+  const base = documentBase(nodes)
+  if (base !== undefined) context.baseUrl = base
   const pending = [...nodes]
   const sections: Html.Element[] = []
   const referenced = new Map<string, Set<string | undefined>>()
@@ -121,16 +150,17 @@ export function collectNotes(nodes: Html.ChildNode[], context: HtmlContext): voi
     const node = pending.pop()
     if (node === undefined || !isElement(node) || isRawSpan(node)) continue
     if (node.tagName === 'section' && isFootnoteSection(node)) sections.push(node)
-    else recordReference(node, referenced)
+    else recordReference(node, referenced, context)
     // A note can hold the reference to another note.
     append(pending, content(node))
   }
   for (const section of sections) collectSection(section, referenced, context)
 }
 
-function recordReference(node: Html.Element, referenced: Map<string, Set<string | undefined>>): void {
-  const href = attr(node, 'href')
-  if (node.tagName !== 'a' || href?.startsWith('#') !== true || attr(node, 'role') !== 'doc-noteref' || isAuthoredMarkup(node)) return
+function recordReference(node: Html.Element, referenced: Map<string, Set<string | undefined>>, context: HtmlContext): void {
+  if (node.tagName !== 'a' || attr(node, 'role') !== 'doc-noteref' || isAuthoredMarkup(node)) return
+  const href = noteHref(node, context)
+  if (href?.startsWith('#') !== true) return
   const keys = referenced.get(href.slice(1)) ?? new Set<string | undefined>()
   keys.add(attr(node, 'data-carve-footnote-label'))
   referenced.set(href.slice(1), keys)
