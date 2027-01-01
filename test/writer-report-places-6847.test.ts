@@ -60,3 +60,24 @@ describe('an empty text without a text beside it', () => {
     expect(written(paragraph(b, { type: 'ruby', pairs: [] }, empty))[1]).toEqual(['structure /children/0/children/1'])
   })
 })
+
+describe('a caption of two paragraphs', () => {
+  const cell = { ...node('table_cell', [node('cell_paragraph', [text('a')])]), header: false }
+  const comment = { type: 'comment', form: 'line', value: 'q' }
+  const caption = node('caption', [
+    paragraph(comment, text('c d')), { ...paragraph({ type: 'ruby', pairs: [] }, text('a\n\nb')), attrs: { classes: ['k'] } }])
+  const table = (): Fields =>
+    node('table', [node('table_body', [node('table_row', [cell])])], { columns: [{ type: 'table_column' }], caption })
+
+  it('C2-W-117: has the same reports in a container as at the top level', () => {
+    const inCaption = (losses: string[]): string[] => losses.filter((loss) => loss.includes('/caption'))
+    const top = inCaption(written(table())[1])
+    expect(top).toEqual([
+      'structure /children/0/caption', 'structure /children/0/caption/children/0',
+      'field /children/0/caption/children/0/children/0/value', 'structure /children/0/caption/children/1/children/0',
+      'field /children/0/caption/children/1/children/1/value'])
+    for (const type of ['div', 'block_quote']) {
+      expect(inCaption(written(node(type, [table()]))[1])).toEqual(top.map((loss) => loss.replace(' ', ' /children/0')))
+    }
+  })
+})
