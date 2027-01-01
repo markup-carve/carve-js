@@ -97,14 +97,14 @@ export function isPlainText(src: string, start: number, end: number): boolean {
 /** The start of a content. It is never saved to. */
 const START = new ScanMark()
 
-/** Whether this is a first pass in parts that may end in notes. It tells the parts behind of all brackets there. */
-function recordsBrackets({ images, closedNotes }: InlineState): boolean {
-  return images.partsInNotes && closedNotes === null
+/** A pass starts at `pos` in parts that may end in notes. The first one tells the parts behind of all brackets there. */
+function startOpened(state: InlineState, pos: number): void {
+  if (state.closedNotes === null) state.noteRecord.startOpened(pos, state.end, state.bracketDepth, roomLeft(state))
 }
 
-/** A pass ended at `pos`. */
+/** That pass ended at `pos`. */
 function finishOpened(state: InlineState, pos: number): void {
-  if (pos === state.end && recordsBrackets(state)) state.noteRecord.finishOpened(state.text, state.depthPeak)
+  if (pos === state.end && state.closedNotes === null) state.noteRecord.finishOpened(state.text, state.depthPeak)
 }
 
 /** Sets the state back to `mark`, or for a first pass that goes on, to where it stood. */
@@ -117,7 +117,7 @@ function resetScan(state: InlineState, mark: ScanMark, from: FirstMark | null): 
   state.noteInNote = false
   state.noteMayClose = false
   state.noteRecord.on = false
-  if (recordsBrackets(state)) state.noteRecord.startOpened((from ?? mark).pos, state.end, state.bracketDepth, roomLeft(state))
+  if (state.images.partsInNotes) startOpened(state, (from ?? mark).pos)
   state.depthPeak = 0
   state.refusedFrom = Infinity
 }
@@ -140,7 +140,8 @@ function forgetContent(state: InlineState): void {
 function forgetReads(state: InlineState): void {
   state.ownReadsLeft = FREE_OWN_READS + OWN_READS * state.end
   state.shortReadsLeft = state.end
-  state.noteRecord.forget()
+  // Other reads forget the notes of the last one themselves.
+  if (state.images.partsInNotes) state.noteRecord.forget()
   state.endedInNotes.length = 0
   state.retriesLeft = VAIN_RETRIES
   state.walked = 0
@@ -194,7 +195,9 @@ function stopsAtLine(state: InlineState, pos: number, goal: number): boolean {
 /** Reads on from `mark` to the first end of a part at `goal` or behind it, or to the end, and returns the offset there. */
 function scanPass(state: InlineState, mark: ScanMark, goal: number): number {
   resetScan(state, mark, null)
-  return scanFrom(state, mark.pos, goal, NONE)
+  const to = scanFrom(state, mark.pos, goal, NONE)
+  if (state.images.partsInNotes) finishOpened(state, to)
+  return to
 }
 
 /**
@@ -203,7 +206,9 @@ function scanPass(state: InlineState, mark: ScanMark, goal: number): number {
  */
 function scanFirst(state: InlineState, mark: ScanMark, goal: number, from: FirstMark, mostNotes: number): number {
   resetScan(state, mark, from)
-  return scanFrom(state, from.pos, goal, mostNotes)
+  const to = scanFrom(state, from.pos, goal, mostNotes)
+  finishOpened(state, to)
+  return to
 }
 
 function endsPass(state: InlineState, pos: number, mostNotes: number): boolean {
@@ -229,7 +234,6 @@ function scanFrom(state: InlineState, start: number, goal: number, mostNotes: nu
     }
   }
   state.charactersRead += pos - start
-  finishOpened(state, pos)
   return pos
 }
 
@@ -431,6 +435,7 @@ function settleNotes(state: InlineState, mark: ScanMark, first: number): number 
 
 /** The notes up to `end` are settled, and the last pass tells later ones of its images. */
 function finishNotes(state: InlineState, end: number): number {
+  if (!state.images.inParts) return end
   if (state.images.partsInNotes || state.textNotes === null) state.images.finishPass(end, state.depthPeak)
   if (end === state.end) state.spanTo = state.textNotes?.lastSpan ?? NONE
   return end
