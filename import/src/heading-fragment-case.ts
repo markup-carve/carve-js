@@ -2,7 +2,7 @@ import { renderTree, resolveTree, type DocumentNode } from '../../src/index.ts'
 import { plainText } from '../../src/ast-text.ts'
 import { slugify } from '../../src/slug.ts'
 import type { Inline } from '../../src/ast.ts'
-import { fragmentHeading, type FragmentMatch, type FragmentTargets, headingAnchors, singleHeadingAnchor } from './heading-anchors.ts'
+import { type FragmentMatch, fragmentTarget, type FragmentTargets, headingAnchors, singleHeadingAnchor } from './heading-anchors.ts'
 import type { ImportDiagnostic } from './kit.ts'
 import { rawHtmlElements } from './raw-html-elements.ts'
 
@@ -71,9 +71,7 @@ function sites(document: DocumentNode): { links: LinkSite[], heading: Record<str
   return { links, heading, complex }
 }
 
-interface Targets extends FragmentTargets { ids: ReadonlySet<string> }
-
-function singleHeadingTarget(heading?: Record<string, unknown>): Targets {
+function singleHeadingTarget(heading?: Record<string, unknown>): FragmentTargets {
   const aliases = new Map<string, string | null>()
   const ids = new Set<string>()
   let anchors = new Map<string, string>()
@@ -82,24 +80,30 @@ function singleHeadingTarget(heading?: Record<string, unknown>): Targets {
     const id = slugify(plainText(text), 'keep-case')
     if (id) { aliases.set(id.toLowerCase(), id); ids.add(id); anchors = singleHeadingAnchor(text, id) }
   }
-  return { aliases, anchors, ids }
+  return { authored: new Set(), aliases, anchors, ids }
 }
 
-function headingTargets(document: DocumentNode): Targets {
+/** The targets of an imported document, whose HTML ids `ids` the caller may have at hand. */
+export function headingTargets(document: DocumentNode, known?: ReadonlySet<string>): FragmentTargets {
   const aliases = new Map<string, string | null>()
-  const ids = new Set<string>()
-  const resolved = resolveTree(document)
+  const authored = new Set<string>()
+  const ids = new Set(known)
+  const resolved = resolveTree(document, { rawHtml: true })
   walk(resolved.document, (node) => {
     const attrs = node['attrs'] as { id?: string } | undefined
-    if (attrs?.id) ids.add(attrs.id)
+    if (attrs?.id) authored.add(attrs.id)
     if ((node['type'] === 'raw_inline' || node['type'] === 'raw_block') && node['format'] === 'html') {
-      rawIds(String(node['value'] ?? ''), ids)
+      rawIds(String(node['value'] ?? ''), authored)
     }
     addHeading(node, resolved.settings.headingIds, aliases, ids)
   })
   const anchors = headingAnchors(resolved)
-  try { rawIds(renderTree(resolved), ids) } catch { aliases.clear(); anchors.clear() }
-  return { aliases, anchors, ids }
+  if (known === undefined) {
+    try { rawIds(renderTree(resolved), ids) } catch { aliases.clear(); anchors.clear() }
+  }
+  // Markup of an earlier node can hide an id that a node of raw HTML holds on its own.
+  for (const id of authored) if (!ids.has(id)) authored.delete(id)
+  return { authored, aliases, anchors, ids }
 }
 
 function encodeFragment(fragment: string): string {
@@ -114,10 +118,11 @@ function decoded(href: string): string | undefined {
   try { return decodeURIComponent(href.slice(1)) } catch { return undefined }
 }
 
-/** The heading for a local destination that is its GitHub anchor or differs from its id in case only. */
-function headingFor(href: string, targets: Targets): FragmentMatch | undefined {
+/** The id that a local destination takes, where it is another one. */
+function headingFor(href: string, targets: FragmentTargets): FragmentMatch | undefined {
   const fragment = href.length < 2 ? undefined : decoded(href)
-  return fragment === undefined || targets.ids.has(fragment) ? undefined : fragmentHeading(fragment, targets)
+  const target = fragment === undefined ? undefined : fragmentTarget(fragment, targets)
+  return target?.id === fragment ? undefined : target
 }
 
 /** A link, image or definition with its local destination; a use counts only where it has the one of its definition. */
@@ -132,7 +137,7 @@ function destination(node: Record<string, unknown>, definitions: Map<unknown, un
   return use && definitions.get(node['key']) !== href ? undefined : { field, href, use }
 }
 
-/** The single-file fixup: a local fragment that is no id takes the id of the heading it names on GitHub (carve#8811). */
+/** The single-file fixup: a local fragment takes the id of the heading it names on GitHub (carve#8811). */
 export function rewriteHeadingFragmentCase(document: DocumentNode): ImportDiagnostic[] {
   const found = sites(document)
   if (found.links.length === 0) return []

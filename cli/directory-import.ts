@@ -5,7 +5,8 @@ import { chmodSync, closeSync, constants, existsSync, fstatSync, lstatSync, mkdi
   readFileSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path'
 import { importDocument, type ImportDiagnostic } from '../import/src/index.ts'
-import { rawIds } from '../import/src/heading-fragment-case.ts'
+import { type FragmentMatch, fragmentTarget, type FragmentTargets } from '../import/src/heading-anchors.ts'
+import { headingTargets, rawIds } from '../import/src/heading-fragment-case.ts'
 import { type RawHtmlElement, rawHtmlElements } from '../import/src/raw-html-elements.ts'
 import { render, resolveTree, write } from '../src/index.ts'
 import { plainText } from '../src/ast-text.ts'
@@ -153,8 +154,10 @@ interface Targets {
   sources: Set<string>
   ids: Map<string, Set<string>>
   aliases: Map<string, Map<string, string | null>>
+  /** With `--from gfm`: what the fragments of each output file mean on GitHub (carve#8832). */
+  github: Map<string, FragmentTargets>
 }
-interface Inspected { href: string, check: LinkCheck, recased?: { from: string, to: string } }
+interface Inspected { href: string, check: LinkCheck, recased?: { from: string, to: string, reason: string } }
 /** A relative destination split as written (`path`, `query`, `hash`) and decoded (`pathname`, `fragment`). */
 interface Local { path: string, query: string, hash: string | undefined, pathname: string, fragment: string }
 
@@ -173,10 +176,12 @@ function localDestination(destination: string): Local | Inspected | null {
   } catch { return unresolved(destination, 'invalid URL encoding') }
 }
 
-/** The id a fragment names in the output file `mapped`: itself, or the one heading id it matches by case only. */
-function resolveFragment(fragment: string, mapped: string, targets: Targets): string | undefined {
-  const ids = targets.ids.get(mapped)!
-  return ids.has(fragment) ? fragment : targets.aliases.get(mapped)?.get(fragment.toLowerCase()) ?? undefined
+/** The id a fragment names in the output file `mapped`: without `--from gfm`, itself or the one heading id it matches by case. */
+function resolveFragment(fragment: string, mapped: string, targets: Targets): FragmentMatch | undefined {
+  const github = targets.github.get(mapped)
+  if (github !== undefined) return fragmentTarget(fragment, github)
+  const id = targets.ids.get(mapped)!.has(fragment) ? fragment : targets.aliases.get(mapped)?.get(fragment.toLowerCase())
+  return id === undefined || id === null ? undefined : { id, reason: 'the one heading id it matches without regard to case' }
 }
 
 /** The file a relative destination names in the output, or the reason it names none. */
@@ -203,12 +208,13 @@ function inspectDestination(destination: string, source: string, targets: Target
 }
 
 /** The destination with its `.crv` name and its respelled fragment. */
-function rewritten(destination: string, local: Local, renamed: boolean, resolved: string | undefined): Inspected {
-  const recased = resolved !== undefined && resolved !== local.fragment ? encodeFragment(resolved) : undefined
+function rewritten(destination: string, local: Local, renamed: boolean, resolved: FragmentMatch | undefined): Inspected {
+  const recased = resolved !== undefined && resolved.id !== local.fragment ? encodeFragment(resolved.id) : undefined
   const hash = local.hash === undefined ? '' : `#${recased ?? local.hash}`
   const href = `${renamed ? local.path.replace(MARKDOWN, '.crv') : local.path}${local.query}${hash}`
   const check: LinkCheck = { target: destination, status: href === destination ? 'valid' : 'rewritten' }
-  return recased === undefined ? { href, check } : { href, check, recased: { from: authoredFragment(local.hash!), to: recased } }
+  return recased === undefined ? { href, check }
+    : { href, check, recased: { from: authoredFragment(local.hash!), to: recased, reason: resolved!.reason } }
 }
 
 function pointerStep(key: string | number): string {
@@ -266,9 +272,9 @@ class LinkPass {
     const use = node.type !== 'link_reference_definition' && typeof node.key === 'string'
     if (!use) this.links.push(result.check)
     if (result.recased && !use) {
-      const { from, to } = result.recased
+      const { from, to, reason } = result.recased
       this.file.diagnostics.push({ code: 'link-fragment-case-rewritten', severity: 'hint', channel: 'parse', path,
-        message: `Rewrote link fragment #${from} to #${to}, the one heading id it matches without regard to case.` })
+        message: `Rewrote link fragment #${from} to #${to}, ${reason}.` })
     }
     if (result.href === destination) return
     node[key] = result.href
@@ -417,16 +423,20 @@ function roots(source: string, target: string): { sourceRoot: string, outputRoot
 }
 
 /** Writes each imported file after its link pass; returns the files that need review. */
-function writeFiles(tree: ImportedTree, temporary: string): string[] {
+function writeFiles(tree: ImportedTree, temporary: string, from: DirectoryFormat): string[] {
   const targets: Targets = {
     outputs: new Set([...tree.imported.map((item) => item.file.output), ...tree.assets]),
     sources: new Set(tree.imported.map((item) => item.file.source)),
     ids: new Map(),
     aliases: new Map(),
+    github: new Map(),
   }
   for (const item of tree.imported) {
-    targets.ids.set(item.file.output, htmlIds(render(item.document, { rawHtml: true })))
-    targets.aliases.set(item.file.output, headingAliases(item.document))
+    const { output } = item.file
+    const ids = htmlIds(render(item.document, { rawHtml: true }))
+    targets.ids.set(output, ids)
+    if (from === 'gfm') targets.github.set(output, headingTargets(item.document, ids))
+    else targets.aliases.set(output, headingAliases(item.document))
   }
   const review: string[] = []
   for (const item of tree.imported) {
@@ -455,7 +465,7 @@ export function importMarkdownDirectory(source: string, target: string, from: Di
   mkdirSync(temporary)
   try {
     const tree = importTree(entries, sourceRoot, temporary, from)
-    const review = writeFiles(tree, temporary)
+    const review = writeFiles(tree, temporary, from)
     const { assets, skipped } = tree
     const files = tree.imported.map((item) => item.file)
     const report = { schemaVersion: 1, sourceFormat: from, files, assets, skipped, review }

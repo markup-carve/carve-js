@@ -2,13 +2,14 @@ import { spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, lstatSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, expect, it } from 'vitest'
-import { importMarkdownDirectory as migrateMarkdownDirectory, placeOutput, readCollectedFile } from '../directory-import.ts'
+import { afterEach, describe, expect, it } from 'vitest'
+import { importDocument } from '../../public/formats.ts'
+import { importMarkdownDirectory, importMarkdownDirectory as migrateMarkdownDirectory, placeOutput, readCollectedFile } from '../directory-import.ts'
 
 interface Report {
   schemaVersion: number
   sourceFormat: string
-  files: { source: string, output: string, diagnostics: { code: string, channel?: string }[],
+  files: { source: string, output: string, diagnostics: { code: string, channel?: string, message?: string }[],
     links: { target: string, status: string, reason?: string }[] }[]
   assets: string[]
   skipped: string[]
@@ -127,13 +128,14 @@ it('rewrites verified document links and reports missing files, fragments, and a
   expect(readFileSync(join(output, 'index.crv'), 'utf8')).toContain('(chapters/intro.crv#Intro)')
   expect(readFileSync(join(output, 'index.crv'), 'utf8')).toContain('[empty](chapters/intro.crv#)')
   expect(readFileSync(join(output, 'index.crv'), 'utf8')).toContain('[quote](chapters/intro.crv#Quote-Head)')
+  expect(readFileSync(join(output, 'index.crv'), 'utf8')).toContain('[third](chapters/intro.crv#Intro-3)')
   expect(readFileSync(join(output, 'index.crv'), 'utf8')).toContain('(chapters/a%23b.crv#A)')
   expect(readFileSync(join(output, 'chapters/intro.crv'), 'utf8')).toContain('(../index.crv#Home)')
   expect(report.review).toEqual(['index.md'])
   expect(fileOf(report, 'index.md').links).toEqual(expect.arrayContaining([
     expect.objectContaining({ target: 'missing.md', status: 'unresolved' }),
     expect.objectContaining({ target: 'chapters/intro.md#intro', status: 'rewritten' }),
-    expect.objectContaining({ target: 'chapters/intro.md#intro-2', status: 'unresolved', reason: 'fragment missing from target' }),
+    expect.objectContaining({ target: 'chapters/intro.md#intro-2', status: 'rewritten' }),
     expect.objectContaining({ target: 'lost.png', status: 'unresolved' }),
     expect.objectContaining({ target: '/docs/intro', status: 'unresolved', reason: 'site-root path needs route mapping' }),
     expect.objectContaining({ target: '#Home', status: 'valid' }),
@@ -448,4 +450,57 @@ it('checks raw HTML nested 100,000 levels deep (carve#8840)', () => {
     { target: 'u.svg', status: 'unresolved', reason: 'target missing from output' },
     { target: 'image.md', status: 'unresolved', reason: 'raw HTML link needs manual rewrite' },
   ])
+})
+
+describe('GitHub anchors in a directory import (carve#8832)', () => {
+  const headings = {
+    'two.md': '# X\n\n# X\n',
+    'three.md': '# x\n\n# x\n\n# x\n',
+    'raw.md': '# x\n\n# x\n\n<i id="x-1">a</i>\n',
+    'case.md': '# Foo Bar\n\n# Foo Bar\n\n# Twin\n\n# twin\n',
+  }
+  const rows: [file: keyof typeof headings, fragment: string, gfm: string | null, markdown: string | null][] = [
+    ['two.md', 'x', 'X', 'X'], ['two.md', 'x-1', 'X-2', null], ['two.md', 'X-2', 'X-2', 'X-2'], ['two.md', 'x-2', null, null],
+    ['three.md', 'x', 'x', 'x'], ['three.md', 'x-1', 'x-2', null], ['three.md', 'x-2', 'x-3', 'x-2'], ['three.md', 'x-3', 'x-3', 'x-3'],
+    ['raw.md', 'x-1', 'x-1', 'x-1'], ['raw.md', 'x-2', 'x-2', 'x-2'],
+    ['case.md', 'foo-bar-1', 'Foo-Bar-2', null], ['case.md', 'FOO-BAR', 'Foo-Bar', 'Foo-Bar'], ['case.md', 'FOO-BAR-2', null, null],
+    ['case.md', 'twin', 'Twin', 'twin'], ['case.md', 'twin-1', 'twin', null], ['case.md', 'TWIN', null, null],
+  ]
+
+  /** The links of `all.md` and those each file holds to itself, by fragment. */
+  function run(from: 'gfm' | 'markdown') {
+    const root = mkdtempSync(join(tmpdir(), 'carve-migrate-'))
+    roots.push(root)
+    const source = join(root, 'source')
+    mkdirSync(source)
+    const own = (file: string): string => rows.filter(([name]) => name === file).map(([, fragment]) => `[${fragment}](#${fragment})`).join(' ')
+    for (const [name, text] of Object.entries(headings)) writeFileSync(join(source, name), `${text}\n${own(name)}\n`)
+    writeFileSync(join(source, 'all.md'), `${rows.map(([file, fragment]) => `[l](${file}#${fragment})`).join(' ')}\n`)
+    const output = join(root, 'output')
+    const report = reportOf(importMarkdownDirectory(source, output, from).report)
+    return { report, read: (name: string) => readFileSync(join(output, name), 'utf8'), source: (name: string) => readFileSync(join(source, name), 'utf8') }
+  }
+
+  it.each(['gfm', 'markdown'] as const)('resolves the links of one file and across files with --from %s', (from) => {
+    const { report, read, source } = run(from)
+    const expected = rows.map(([file, fragment, gfm, markdown]) => ({ file, fragment, id: from === 'gfm' ? gfm : markdown }))
+    expect(read('all.crv')).toBe(`${expected.map(({ file, fragment, id }) =>
+      id === null ? `[l](${file}#${fragment})` : `[l](${file.replace('.md', '.crv')}#${id})`).join(' ')}\n`)
+    expect(fileOf(report, 'all.md').links.filter((link: { status: string }) => link.status === 'unresolved')
+      .map((link: { target: string }) => link.target)).toEqual(expected.filter(({ id }) => id === null).map(({ file, fragment }) => `${file}#${fragment}`))
+    for (const name of Object.keys(headings)) {
+      const own = expected.filter(({ file }) => file === name).map(({ fragment, id }) => `[${fragment}](#${id ?? fragment})`).join(' ')
+      expect(read(name.replace('.md', '.crv')).trimEnd().split('\n').at(-1)).toBe(own)
+      // The import of the file alone gives the same links.
+      if (from === 'gfm') expect(read(name.replace('.md', '.crv'))).toBe(importDocument(source(name), { from }).source)
+    }
+  })
+
+  it('names the GitHub anchor in the hint', () => {
+    const messages = fileOf(run('gfm').report, 'two.md').diagnostics.filter((row) => row.code === 'link-fragment-case-rewritten').map((row) => row.message)
+    expect(messages).toEqual([
+      'Rewrote link fragment #x to #X, the one heading id it matches without regard to case.',
+      'Rewrote link fragment #x-1 to #X-2, the id of the heading with that GitHub anchor.',
+    ])
+  })
 })
