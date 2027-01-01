@@ -4,29 +4,30 @@ import { type DocumentNode, forEachSlot, isBreak, isInlineParent, type Node } fr
 import type { Diagnostic } from './diagnostics.ts'
 import { writesSlotOf } from './write-code-runs.ts'
 
-/** Whether the source of a node ends a line, in a break or in a written value. `known` keeps the answers of the nodes below. */
-function endsLine(node: Node, known: Map<Node, boolean>): boolean {
-  const found = known.get(node)
-  if (found !== undefined) return found
+/** Whether the line stands in a line comment behind the source of a node, or undefined where the node leaves that as it was. */
+type LineState = boolean | undefined
+
+/** The state behind `node`, by the last break, line feed or line comment in it. `known` keeps the answers of the nodes below. */
+function stateBehind(node: Node, known: Map<Node, LineState>): LineState {
+  if (known.has(node)) return known.get(node)
   const value = 'value' in node ? node.value : node.type === 'image' ? node.alt : node.type === 'citation_group' ? node.raw : undefined
-  let ends = isBreak(node) || typeof value === 'string' && value.includes('\n')
+  let state: LineState
+  if (node.type === 'comment' && node.form === 'line') state = true
+  else if (isBreak(node) || typeof value === 'string' && value.includes('\n')) state = false
   forEachSlot(node, (children, step) => {
-    ends ||= writesSlotOf(node, step) && children.some((child) => endsLine(child, known))
+    if (writesSlotOf(node, step)) for (const child of children) state = stateBehind(child, known) ?? state
   })
-  known.set(node, ends)
-  return ends
+  known.set(node, state)
+  return state
 }
 
 /** The indexes of the braced comments of `nodes` that stand on the line of a line comment, which takes them in. */
-function takenIn(nodes: readonly Node[], known: Map<Node, boolean>): Set<number> {
+function takenIn(nodes: readonly Node[], known: Map<Node, LineState>): Set<number> {
   const found = new Set<number>()
   let inComment = false
   nodes.forEach((node, at) => {
-    if (node.type === 'comment' && node.form === 'line') inComment = true
-    else if (inComment) {
-      if (node.type === 'comment' && node.form === 'braced') found.add(at)
-      if (endsLine(node, known)) inComment = false
-    }
+    if (inComment && node.type === 'comment' && node.form === 'braced') found.add(at)
+    inComment = stateBehind(node, known) ?? inComment
   })
   return found
 }
@@ -49,7 +50,7 @@ export function unreportedParts(document: DocumentNode, diagnostics: readonly Di
   if (diagnostics.length === 0) return found
   const own = new Set(diagnostics.map(({ path }) => path))
   const lost = new Set(diagnostics.flatMap(({ code, path }) => code === 'structure-unspellable' ? [path] : []))
-  const known = new Map<Node, boolean>()
+  const known = new Map<Node, LineState>()
   const visit = (node: Node, path: string): void => {
     if (lost.has(path) && path !== '' && !isInlineParent(node)) return
     const part = lostPart(node)

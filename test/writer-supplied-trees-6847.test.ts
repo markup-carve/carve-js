@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { DocumentNode } from '../src/ast.ts'
-import { writeWithDiagnostics } from '../src/index.ts'
+import { parse, writeWithDiagnostics } from '../src/index.ts'
 
 type Fields = Record<string, unknown>
 
@@ -105,5 +105,22 @@ describe('a supplied tree', () => {
     const losses = (name: string): string[] => written({ ...paragraph(text('s')), attrs: { classes: [name] } }, lost)[1]
     expect(losses('a\rb')).toEqual(['field /children/1/dir'])
     for (const name of ['a b', 'a\tb', 'a\nb']) expect(losses(name)).toContain('field /children/0/attrs')
+  })
+
+  it('C2-W-117: reports each braced comment that no reading of the source gives back behind a line comment', () => {
+    const line = comment('line', 'm')
+    const parts = [text('a'), text('p\nq'), soft, line, comment('braced', 'k'), node('code', undefined, { value: 'p\nq' })]
+    const contents = parts.flatMap((one) => [[one], ...parts.flatMap((two) => [[one, two], [one, two, line], [one, two, soft]])])
+    const marks = [strong, (...inner: unknown[]): Fields => node('link', inner, { href: '/u' }),
+      (...inner: unknown[]): Fields => node('span', [node('strong', inner)], { attrs: { classes: ['s'] } })]
+    const wrong = marks.flatMap((mark) => contents.flatMap((content) => [[], [line], [line, text('x')]].flatMap((front) =>
+      [[], [text('y')]].flatMap((between) => {
+        const inner = [...front, mark(...content), ...between, comment('braced', 'last'), soft, text('z')]
+        const [source, losses] = written(paragraph(text('a\n\nb '), strong(...inner)))
+        const isKept = JSON.stringify(parse(source)).includes('"last"')
+        const isReported = losses.includes(`structure /children/0/children/1/children/${inner.length - 3}`)
+        return isKept === isReported ? [source] : []
+      }))))
+    expect(wrong).toEqual([])
   })
 })
