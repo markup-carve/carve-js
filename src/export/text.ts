@@ -8,8 +8,8 @@ import {
 } from '../ast.ts'
 import { braceBlock } from '../write-attributes.ts'
 import {
-  allowedDestination, commentDeniedLink, commentLinkText, dispatch, drawDerived, eachNode, type Exporter, footnoteDefinitions,
-  descend, expansionKey, insideLink,
+  allowedDestination, commentDeniedAutolink, commentDeniedLink, commentLinkText, dispatch, drawDerived, eachNode, type Exporter,
+  footnoteDefinitions, descend, expansionKey, insideLink,
   isSkippedBreak, isUnresolved, loss, nested, noteLabel, profileAdmitsBlock, rawDropped, referenceLabel, slotsHoldInclude, smartText,
   stripBidi, unexpandedInclude, withoutStrong, xrefText,
 } from './common.ts'
@@ -472,7 +472,7 @@ const INLINES: NodeHandlers<string, TextState> = {
   image: (node, s) => image(s, node),
   autolink: (node, s) => {
     const text = clean(s, node.text ?? node.href)
-    return s.x.linkDepth > 0 ? text : style(s, text, UNDERLINE + FG_BLUE)
+    return s.x.linkDepth > 0 || commentDeniedAutolink(s.x, node) ? text : style(s, text, UNDERLINE + FG_BLUE)
   },
   xref: (node, s) => {
     const { text, resolved } = xrefText(s.x, node)
