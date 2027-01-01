@@ -23,8 +23,6 @@ export const HELD: ReadonlyMap<string, { fields: readonly string[], fix: string 
   ['CC-9401', { fields: ['carve', 'diagnosticsComplete', 'diagnosticsOrdered'],
     fix: 'carve#8736: a span beside a loss keeps too few escapes' }],
   ['CC-9403', { fields: ['carve', 'diagnosticsComplete'], fix: 'carve#8736: a span beside a loss keeps too few escapes' }],
-  ...['CC-9344', 'CC-9345', 'CC-9407', 'CC-9408'].map((id) =>
-    [id, { fields: ['carve'], fix: 'carve#8736: a no-break space at a line end is written as an escape' }] as const),
   ['CC-9390', { fields: ['carve'], fix: 'carve#8736: a percent comment in a span takes the longer spelling' }],
 ])
 

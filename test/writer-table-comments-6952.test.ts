@@ -106,7 +106,7 @@ describe('carve-js#6952: a whole node is reported without its fields', () => {
 
   it('reports each field of a no-break space, which hosts none, also beside the space at the end of a cell', () => {
     expect(written(1, [body(row(cell(text('a'), nbsp)))])).toEqual({
-      source: '| a\\  |\n', losses: ['structure /0/0/0/0/1', 'field /0/0/0/0/1/dir'] })
+      source: '| a\u00a0 |\n', losses: ['structure /0/0/0/0/1', 'field /0/0/0/0/1/dir'] })
   })
 
   it('reports a soft break with attributes', () => {

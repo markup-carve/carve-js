@@ -4,7 +4,7 @@
 // a nonempty neighbor is taken out the same way (C2-A-040, C2-A-161).
 import { setStandIn, standIn } from './diagnostics.ts'
 import { pushAll } from './arrays.ts'
-import { forEachSlot, type Node, type TableNode, type TextNode } from './ast.ts'
+import { forEachSlot, isBreak, type Node, type TableNode, type TextNode } from './ast.ts'
 import { braceBlock } from './write-attributes.ts'
 import { omittedPair, writesFallback } from './write-pairs.ts'
 import { holdsLineBreak } from './write-split-lines.ts'
@@ -39,6 +39,8 @@ interface Trimming {
   readonly wraps: WrapPoints
   /** What a line end takes from the tree, or null in a cell, whose end is no line end. */
   readonly lost: LineEndLosses | null
+  /** What the end of a cell takes from the tree, or null outside the cells of a pipe table. */
+  readonly cellLost: LineEndLosses | null
   /** The line blocks with a break inside a line. */
   readonly broken: Set<Node>
   /** C2-W-159: the nodes stand in a snippet value whose breaks are still to be replaced. No space is at a line end before. */
@@ -264,20 +266,20 @@ function dropTexts(nodes: Node[], dropped: ReadonlySet<Node>, run: Trimming): vo
  * lost, so the leaf takes the text that its line reads back as, and the repair rounds compare that.
  */
 function spellLineEnds(nodes: Node[], atLineEnd: boolean, run: Trimming): void {
-  const { lost } = run
+  const lost = run.lost ?? run.cellLost
   if (lost === null || run.inValue || !nodes.some((node) => node.type === 'non_breaking_space')) return
   const spelled: Node[] = []
   const before = lost.length
   for (let at = 0; at < nodes.length; at++) {
     const node = nodes[at]
     if (node === undefined) break
-    const end = node.type === 'non_breaking_space' ? spaceAtLineEnd(nodes, at, atLineEnd) : null
+    const end = node.type === 'non_breaking_space' ? spaceAtLineEnd(nodes, at, atLineEnd, run) : null
     if (end === null) {
       spelled.push(node)
       continue
     }
     lost.push(...end)
-    at += end.length - 1
+    at = nodes.indexOf(end.at(-1)?.[0] ?? node, at)
     addSpace(spelled, node)
   }
   if (lost.length === before) return
@@ -287,13 +289,30 @@ function spellLineEnds(nodes: Node[], atLineEnd: boolean, run: Trimming): void {
 }
 
 /** The space `nodes[at]` and the CR behind it, as a line end takes them, or null where the space ends no line. */
-function spaceAtLineEnd(nodes: readonly Node[], at: number, atLineEnd: boolean): LineEndLosses | null {
-  const [space, behind, last] = nodes.slice(at, at + 3)
+function spaceAtLineEnd(nodes: readonly Node[], at: number, atLineEnd: boolean, run: Trimming): LineEndLosses | null {
+  const space = nodes[at]
   if (space === undefined) return null
-  const cr = behind?.type === 'text' && ONLY_CR.test(behind.value) ? behind : undefined
-  const next = cr === undefined ? behind : last
-  if (next === undefined ? !atLineEnd : next.type !== 'soft_break') return null
-  return cr === undefined ? [[space, null]] : [[space, null], [cr, 'value']]
+  const behind = filledIndex(nodes, at + 1)
+  // In a cell a line break is a space, so only the end of the content ends the line. Alone there, the escape keeps the cell.
+  const isAlone = nodes.slice(0, at).every(isBreak)
+  if (run.lost === null) return atLineEnd && !isAlone && behind === nodes.length ? [[space, null]] : null
+  const cr = nodes[behind]
+  const hasCr = cr?.type === 'text' && ONLY_CR.test(cr.value)
+  if (!endsLineBefore(nodes[hasCr ? filledIndex(nodes, behind + 1) : behind], atLineEnd, isAlone)) return null
+  return hasCr ? [[space, null], [cr, 'value']] : [[space, null]]
+}
+
+/** The place from `at` on of the first node that is no empty text, which stands for nothing (C2-A-161). */
+function filledIndex(nodes: readonly Node[], at: number): number {
+  let index = at
+  for (let node = nodes[index]; node !== undefined && isPlainText(node) && node.value === ''; node = nodes[index]) index++
+  return index
+}
+
+/** Whether the line ends before `next`: at a break, where the content ends, or behind content at a line feed of a text. */
+function endsLineBefore(next: Node | undefined, atLineEnd: boolean, isAlone: boolean): boolean {
+  if (next === undefined) return atLineEnd
+  return next.type === 'soft_break' || (next.type === 'text' && !isAlone && /^\r?\n/.test(next.value))
 }
 
 /** Adds U+00A0 for `space` to `nodes`, joined to the text at the end. A copy takes it, as a tree may hold one node at two places. */
@@ -342,13 +361,14 @@ function trimCells(table: TableNode, groups: Node[], run: Trimming, delimited: (
   // Before the form is chosen: the cells of a tree and of its coalesced tree pick the same form.
   dropCellEmptyTexts(groups, run)
   if (delimited(table)) return
-  const cells: Trimming = { ...run, pending: [...groups].reverse(), values: [], removed: [], lost: null }
+  const cells: Trimming = { ...run, pending: [...groups].reverse(), values: [], removed: [], lost: null, cellLost: [] }
   drain(cells, delimited)
   if (cells.values.length === 0 && cells.removed.length === 0) return
   if (delimited(table)) {
     restore(cells)
     return
   }
+  if (cells.cellLost !== null) pushAll(run.lost ?? [], cells.cellLost)
   pushAll(run.values, cells.values)
   pushAll(run.removed, cells.removed)
 }
@@ -379,7 +399,8 @@ export function trimLineEnds(document: Node, delimited: (table: TableNode) => bo
   wraps: WrapPoints = null, lost: LineEndLosses | null = null, broken: Set<Node> = new Set(),
   onJoin: Trimming['onJoin'] = () => false): (() => void) | null {
   const run: Trimming = {
-    root: document, inValue: false, inSnippet: false, pending: [document], values: [], removed: [], coalesced: [], wraps, lost, broken,
+    root: document, inValue: false, inSnippet: false, pending: [document], values: [], removed: [], coalesced: [], wraps, lost,
+    cellLost: null, broken,
     onJoin,
   }
   drain(run, delimited)
