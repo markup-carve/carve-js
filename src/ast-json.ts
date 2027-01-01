@@ -1,6 +1,6 @@
 // The JSON form of a tree (C2-A-012, C2-A-165) and tree equality (C2-A-161, C2-A-162).
 import { type NestedWriter, writeNested } from './nested-writer.ts'
-import { type DocumentNode, type Envelope, type ExtensionDeclaration, forEachSlot, isRecord, type Node,
+import { type DocumentNode, type Envelope, expandedNode, type ExtensionDeclaration, forEachSlot, type IncludeNode, isRecord, type Node,
   pointerKey, type ReadonlyDocumentNode, type ReadonlyNode } from './ast.ts'
 import { AST_RESULTS } from './ast-tables.ts'
 import { type AnnotationRangeSidecar, CarveTreeError, validateEnvelope, validateTree, validateTreeWithAnnotations } from './ast-validate.ts'
@@ -454,6 +454,16 @@ function equalItems(a: unknown[], b: unknown[], context: ComparisonContext): boo
   return true
 }
 
+function isExpandedInclude(value: unknown): value is IncludeNode {
+  return isRecord(value) && value['type'] === 'include' && value['children'] !== undefined
+}
+
+/** C2-N-075: the items of a list with the blocks of each expanded include in its place. */
+function withIncluded(items: unknown[]): unknown[] {
+  return items.some(isExpandedInclude)
+    ? items.flatMap((item): readonly unknown[] => isExpandedInclude(item) ? expandedNode(item) : [item]) : items
+}
+
 function equalLists(a: unknown[], b: unknown[], context: ComparisonContext): boolean {
   // Parsed trees normally contain no adjacent text. Avoid two arrays per comparison in that case.
   if (a.length === b.length) {
@@ -473,14 +483,16 @@ function equalLists(a: unknown[], b: unknown[], context: ComparisonContext): boo
 
 function equalObjects(a: Fields, b: Fields, context: ComparisonContext): boolean {
   if (context >= DEEP_COMPARISON) {
-    const keys = new TreeKeys()
-    return keys.key(a) === keys.key(b)
+    const same = (keys: TreeKeys): boolean => keys.key(a) === keys.key(b)
+    return same(new TreeKeys()) && ((context & INCLUDED_BLOCKS) === 0 || same(new TreeKeys(undefined, true)))
   }
   if (a['type'] !== 'table' || b['type'] !== 'table' || sameSpans(a, b)) return equalRecords(a, b, context)
   return equalRecords(withoutSpelledCounts(a), withoutSpelledCounts(b), context)
 }
 
 function equalRecords(a: Fields, b: Fields, context: ComparisonContext): boolean {
+  if ((context & INCLUDED_BLOCKS) !== 0 && a['type'] === 'include' && b['type'] === 'include' &&
+    !equalValues(a['children'], b['children'], context)) return false
   const left = resultsOf(a)
   const right = resultsOf(b)
   return (context & OWN_KEYS_SAFE) !== 0 && plainRecord(a) && plainRecord(b)
@@ -523,12 +535,13 @@ function equalFields(a: Fields, b: Fields, left: Results, right: Results,
 /**
  * The records open around the current one, times `ONE_RECORD`, plus whether the comparison may walk plain records with
  * `for in`: `Object.prototype` had no enumerable key when it started, so `for in` over a record with that prototype or
- * none gives the keys `Object.keys` gives.
+ * none gives the keys `Object.keys` gives. `INCLUDED_BLOCKS` compares the blocks of an include too.
  */
 type ComparisonContext = number
 const OWN_KEYS_UNSAFE = 0
 const OWN_KEYS_SAFE = 1
-const ONE_RECORD = 2
+const INCLUDED_BLOCKS = 2
+const ONE_RECORD = 4
 /** Copies of snippets nest deeper than the stack is sure to hold: below 200 records a comparison goes on by `TreeKeys`. */
 const DEEP_COMPARISON = 200 * ONE_RECORD
 
@@ -552,6 +565,11 @@ function equalValues(a: unknown, b: unknown, context: ComparisonContext): boolea
 /** C2-A-161: whether two trees are the same document. */
 export function treesEqual(a: ReadonlyNode<Node>, b: ReadonlyNode<Node>): boolean {
   return equalValues(a, b, prototypeKeysFree() ? OWN_KEYS_SAFE : OWN_KEYS_UNSAFE)
+}
+
+/** C2-H-219: whether two trees are the same document and their includes hold the same blocks. */
+export function includedTreesEqual(a: ReadonlyNode<Node>, b: ReadonlyNode<Node>): boolean {
+  return equalValues(a, b, INCLUDED_BLOCKS | (prototypeKeysFree() ? OWN_KEYS_SAFE : OWN_KEYS_UNSAFE))
 }
 
 /** A string two trees share whenever `treesEqual` holds for them: it reads the fields that comparison reads. */
@@ -586,9 +604,15 @@ export class TreeKeys {
   /** An empty key: the value is open, so reading it again would never end. */
   private readonly known = new WeakMap<object, string>()
 
-  /** Keys that share `numbers` compare across instances, for trees that change between the calls. */
-  constructor(numbers = new Map<string, string>()) {
+  private readonly included: boolean
+
+  /**
+   * Keys that share `numbers` compare across instances, for trees that change between the calls. With `included` two
+   * nodes share a key when `treesEqual` holds for them with the blocks of each expanded include read in its place.
+   */
+  constructor(numbers = new Map<string, string>(), included = false) {
     this.numbers = numbers
+    this.included = included
   }
 
   key(node: object): string {
@@ -601,7 +625,7 @@ export class TreeKeys {
     if (before !== undefined) return before
     this.known.set(value, '')
     let content = ''
-    if (Array.isArray(value)) content = yield* this.list(value)
+    if (Array.isArray(value)) content = yield* this.list(this.included ? withIncluded(value) : value)
     else if (isRecord(value)) content = yield* this.record(withoutSpelledCounts(value))
     let number = this.numbers.get(content)
     if (number === undefined) this.numbers.set(content, number = `#${this.numbers.size}`)

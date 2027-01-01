@@ -12,9 +12,9 @@ function chain(length: number, mark: string, open: string, step: string): Docume
 }
 
 const SHAPES = [
-  ['quotes', '> ', '> ', '220c44296fca9e4a', '220c44296fca9e4a'],
-  ['lists', '- ', '  ', '11fd5075fbfc4b0e', '964aaffbf001e5b9'],
-  ['ordered lists', '1. ', '   ', '5c208d8788914329', '987644d5cacfb28f'],
+  ['quotes', '> ', '> ', '908e1887c43b14fa', '908e1887c43b14fa'],
+  ['lists', '- ', '  ', 'e2b2d61408674701', 'ba42e5c11e6f16cb'],
+  ['ordered lists', '1. ', '   ', 'e1864085266660c6', '394c149c26d8a8ba'],
 ] as const
 
 describe('renderDiff of a chain of deeply nested includes edited at every level', () => {

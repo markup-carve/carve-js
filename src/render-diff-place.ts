@@ -5,6 +5,7 @@ import { FRAGMENT_DEPTHS } from './html.ts'
 import { RAW_WRITTEN } from './html-extensions.ts'
 import { indentHtml, type NestedBodies } from './render-diff-layout.ts'
 import { inert } from './render-diff-inert.ts'
+import { isIncludedDefinition } from './render-diff-notes.ts'
 import { type RenderOptions } from './options.ts'
 import { snapshot } from './snapshot.ts'
 import { carryNodeMarks, carrySnippetBudget } from './snippet-marks.ts'
@@ -12,9 +13,11 @@ import { carryNodeMarks, carrySnippetBudget } from './snippet-marks.ts'
 /**
  * A resolved tree and the place of its blocks. Their HTML is indented by `depth`, the number of open sections. `base`
  * counts the levels of the containers around them, which indent the HTML later but which renderers read already. The HTML
- * of nested blocks waits in `bodies`, if given.
+ * of nested blocks waits in `bodies`, if given. `included` are the blocks that stand in
+ * an expanded include.
  */
-export type PlacedTree = ResolvedTree & { depth?: number, base?: number, bodies?: NestedBodies | undefined }
+export type PlacedTree = ResolvedTree & { depth?: number, base?: number, bodies?: NestedBodies | undefined,
+  included?: ReadonlySet<Node> | undefined }
 
 export function levelOf(document: PlacedTree): number {
   return (document.base ?? 0) + (document.depth ?? 0)
@@ -48,8 +51,10 @@ function holding<T extends Node>(node: T, children: readonly Node[]): T {
 }
 
 /** A quote or list stands on lines of its own, whatever it holds. */
-const trimmed = (node: Node): Node =>
-  (node.type === 'block_quote' || node.type === 'list') && !('caption' in node) ? holding(node, []) : node
+function trimmed(node: Node): Node {
+  if (node.type === 'include' && node.children !== undefined) return holding(node, node.children.map(trimmed))
+  return (node.type === 'block_quote' || node.type === 'list') && !('caption' in node) ? holding(node, []) : node
+}
 
 /**
  * `node` for its own tags and the line its first block opens: nested quotes and lists that are compared on their own
@@ -64,6 +69,8 @@ export function shell<T extends ListNode | ListItemNode | BlockQuoteNode>(docume
 }
 
 export function placedFragment(document: PlacedTree, node: Node, depth: number): string {
+  // A document writes them in their runs, a container nowhere.
+  if (isIncludedDefinition(node, document.included)) return ''
   // Another place matters to renderers alone, and raw HTML would lose its columns on the way back.
   const base = hasRenderers(document) && holds(document, node, part => rendered(document, part)) ? document.base ?? 0 : 0
   const input: ResolvedTree = { ...document, document: { ...document.document, children: [node] } as DocumentNode,
@@ -72,7 +79,7 @@ export function placedFragment(document: PlacedTree, node: Node, depth: number):
   if (depth + base > 0) FRAGMENT_DEPTHS.set(input.document, depth + base)
   const html = keepNode(document, node, () => renderTree(input))
   const indent = '  '.repeat(depth + base)
-  const raw = (node.type === 'raw_block' || node.type === 'include') && RAW_WRITTEN.has(input.document)
+  const raw = (node.type === 'raw_block' || document.included?.has(node) === true) && RAW_WRITTEN.has(input.document)
   return !raw && html.split('\n').every(line => line === indent) ? '' : indentHtml(html, -base)
 }
 

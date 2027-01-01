@@ -1,8 +1,8 @@
 // The footnote section of spec/0.2/html.md (C2-H-089 to C2-H-091).
-import { type Block, type DirectiveNode, type FootnoteNode, type InlineFootnoteNode, isBreak, type Node } from './ast.ts'
+import { type Block, type DirectiveNode, expandedBlocks, type FootnoteNode, type InlineFootnoteNode, isBreak, type Node } from './ast.ts'
 import { escapeAttribute, type Render } from './html-attributes.ts'
 import {
-  attr, expandedBlocks, finishBlock, isTextParagraph, isVisible, line, rawLine, tag, titleLines, writeBlocks,
+  attr, finishBlock, isTextParagraph, isVisible, line, rawLine, tag, titleLines, writeBlocks,
 } from './html-block-core.ts'
 import { onlyComments } from './comment-lines.ts'
 import { DeferredOutput, type DirectiveContent, SegmentLosses } from './html-placement.ts'

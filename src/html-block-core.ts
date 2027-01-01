@@ -1,8 +1,8 @@
 // The shared primitives of the block writers: output lines and tags, which blocks write (C2-H-019), paragraphs,
 // headings, titles and captions, and the call back into the block dispatcher of html-blocks.ts.
 import {
-  type AdmonitionNode, type CaptionNode, DEFINITION_TYPES, type DirectiveNode, type DivNode, type HeadingNode, type IncludeNode,
-  isBreak, type Node, type ParagraphNode,
+  type AdmonitionNode, type CaptionNode, DEFINITION_TYPES, type DirectiveNode, type DivNode, expandedBlocks, type HeadingNode,
+  type IncludeNode, isBreak, type Node, type ParagraphNode,
 } from './ast.ts'
 import {
   attributes, type BlockWriter, carriesAttributes, escapeAttribute, escapeText, isDenied, loss, prefixAttribute,
@@ -54,15 +54,6 @@ export function tag(r: Render, node: Node | null, parts: TagParts = NO_PARTS): s
   // Most blocks carry no attribute and add none.
   if (parts === NO_PARTS && !r.settings.sourceLines && (node === null || !carriesAttributes(r, node))) return ''
   return attributes(r, node, { ...parts, block: true })
-}
-
-/** C2-N-075: the blocks of `nodes` with each expanded include read as its children, recursively. */
-export function expandedBlocks(nodes: readonly Node[]): readonly Node[] {
-  return nodes.some((node) => node.type === 'include' && node.children !== undefined) ? nodes.flatMap(expandedNode) : nodes
-}
-
-export function expandedNode(node: Node): readonly Node[] {
-  return node.type === 'include' && node.children !== undefined ? expandedBlocks(node.children) : [node]
 }
 
 /** The blocks of `list` that write something, an expanded include read as its children: `list` itself where all of them do. */
