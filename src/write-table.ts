@@ -201,7 +201,12 @@ function pipeHeaderRows(table: TableNode, plan: BodyPlan): number | undefined {
   const rows = head + rowsOf(table, 'table_body').length + foot
   let reads = writtenHeadRows(table, plan)
   if (foot > 0 && foot <= rows && writtenEmptyBodyRows(table, plan)) reads = Math.min(reads, rows - foot)
-  return reads === head ? undefined : head
+  return reads === head && !keepsHeaderCount(table) ? undefined : head
+}
+
+/** C2-W-136: whether `attrs` holds a valid `header-rows`, which would set the head (C2-B-186); the key from the groups replaces it. */
+function keepsHeaderCount(table: TableNode): boolean {
+  return countValue(keptValue(table, 'header-rows') ?? null) >= 0
 }
 
 function headEndsAboveFoot(table: TableNode): boolean {
@@ -731,7 +736,7 @@ function headerRows(w: Pick<Writer, 'facts'> | null, table: TableNode): number |
   const head = rowsOf(table, 'table_head').length
   // With no rows there is no first row, and the default of the form holds.
   const first = rowsOf(table, 'table_body').length + rowsOf(table, 'table_foot').length + head === 0 ? 0 : 1
-  if (head !== first) return head
+  if (head !== first || (head > 0 && keepsHeaderCount(table))) return head
   return w?.facts?.get(table)?.headerRows === head ? head : undefined
 }
 
