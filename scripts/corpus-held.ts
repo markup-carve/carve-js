@@ -12,8 +12,6 @@ export const HELD: ReadonlyMap<string, { fields: readonly string[], fix: string 
   new Map<string, { fields: readonly string[], fix: string }>([
   ...['CC-9087', 'CC-9088', 'CC-9089'].map((id) =>
     [id, { fields: ['html'], fix: 'carve#8723, carve#8743: images behind notes and delimiters that stay open' }] as const),
-  ['CC-9192', { fields: ['diagnostics:carrier-attribute-dropped', 'diagnosticsOrdered'],
-    fix: 'carve-js#6847: maxLosses drops the report of a paragraph attribute before that of a snippet copy' }],
   ['CC-9308', { fields: ['diagnostics:field-unspellable'],
     fix: 'carve-js#6847: one of the texts behind a line comment of a cell has no report' }],
   ...['CC-9379', 'CC-9435'].map((id) =>
@@ -23,7 +21,7 @@ export const HELD: ReadonlyMap<string, { fields: readonly string[], fix: string 
   ['CC-9401', { fields: ['carve', 'diagnosticsComplete', 'diagnosticsOrdered'],
     fix: 'carve#8736: a span beside a loss keeps too few escapes' }],
   ['CC-9403', { fields: ['carve', 'diagnosticsComplete'], fix: 'carve#8736: a span beside a loss keeps too few escapes' }],
-  ...['CC-9344', 'CC-9345', 'CC-9407', 'CC-9408'].map((id) =>
+  ...['CC-9345', 'CC-9407', 'CC-9408'].map((id) =>
     [id, { fields: ['carve'], fix: 'carve#8736: a no-break space at a line end is written as an escape' }] as const),
   ['CC-8780', { fields: ['diagnosticsComplete', 'diagnosticsOrdered'],
     fix: 'carve#8935: C2-W-167 reports the declaration beside the root data, as CC-9624 states; the pin is older' }],
