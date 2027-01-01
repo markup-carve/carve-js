@@ -2,8 +2,8 @@
 // spell falls back to inline HTML (escaped where it is author content) or flattens, and the flattening is reported.
 
 import {
-  type Attrs, type AutolinkNode, isBreak, type EmphasisNode, type ImageNode, type Inline, type LinkNode, type MentionNode, type Node,
-  type NodeHandlers, type StrongNode, type TagNode
+  type Attrs, type AutolinkNode, isBreak, isInlineParent, type EmphasisNode, type ImageNode, type Inline, type LinkNode, type MentionNode,
+  type Node, type NodeHandlers, type StrongNode, type TagNode
 } from '../ast.ts'
 
 import { socialUrl } from '../social.ts'
@@ -791,6 +791,19 @@ function social(m: MarkdownState, node: MentionNode | TagNode, name: string, lab
   return `[${linkText(escapeText(label, true))}](${linkDestination(m, url, node)})`
 }
 
+/** The key of the abbreviation that is all of `nodes`, also inside marks and links, whose content stays in place. */
+function soleAbbreviation(nodes: readonly Inline[]): string | undefined {
+  for (let list = nodes; list.length === 1;) {
+    const node = list[0]!
+    if (node.type === 'abbreviation') return node.key
+    const flattened = flattenedInlines(node)
+    if (flattened !== undefined) list = flattened
+    else if (isInlineParent(node) && node.type !== 'inline_footnote' && !(node.type === 'link' && isUnresolved(node))) list = node.children
+    else return undefined
+  }
+  return undefined
+}
+
 const INLINES: NodeHandlers<string | InlineWriter, MarkdownState> = {
   text: (node, m) => escapeText(node.value, m.x.linkDepth > 0, m.underscorePairs?.get(node), autolinksOf(m, node)),
   emphasis: (node, m) => delimitedNode(m, node, '*', 'em'),
@@ -814,6 +827,8 @@ const INLINES: NodeHandlers<string | InlineWriter, MarkdownState> = {
       m.abbrDepth--
     }
     if (abbr === '' || !drawDerived(m.x, node, abbr)) return inner
+    const term = soleAbbreviation(node.children)
+    if (term !== undefined) m.usedExpansions.add(expansionKey(term, abbr))
     return `<abbr title="${escapeAttribute(abbr)}">${inner}</abbr>`
   },
   code: (node, _m) => codeSpan(node.value),

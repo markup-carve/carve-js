@@ -15,6 +15,7 @@ import { decodeString } from 'micromark-util-decode-string'
 import { frontmatter } from 'micromark-extension-frontmatter'
 import { directive } from 'micromark-extension-directive'
 import { isUrlAllowed } from '../../src/html-attributes.ts'
+import { closedFrontmatter } from '../../src/markdown-frontmatter.ts'
 import { type ImportResult } from './kit.ts'
 import { defaultTreeAdapter, type DefaultTreeAdapterTypes as Html } from 'parse5'
 import { type LinkCandidate, linkCandidates } from './gfm-recovery-candidates.ts'
@@ -430,46 +431,9 @@ function nativeCandidate(input: string): boolean {
   return false
 }
 
-/**
- * micromark-extension-frontmatter 2.0.0 tries an opening fence as a concrete construct up to the end of the input, so an
- * unclosed `---` on the first line kept the document from opening any list or quote. It runs only on a closed one.
- */
-const CLOSED_FRONTMATTER = /^\uFEFF?(---|\+\+\+)[ \t]*(?:\r\n?|\n)(?:[^\n\r]*(?:\r\n?|\n))*?\1[ \t]*(?:\r\n?|\n|$)/u
-const YAML_MAPPING_KEY = /^(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^\s\-[{"'#][^:\r\n]*):(?:[ \t]|$)/u
-
-/** The three typed openers supported by 0.1 Markdown import, closed by a bare `---`. */
-export const TYPED_FRONTMATTER = /^\uFEFF?(--- ?(yaml|toml|json))[ \t]*(?:\r\n?|\n)(?:[^\n\r]*(?:\r\n?|\n))*?---[ \t]*(?:\r\n?|\n|$)/u
-
 function frontmatterExtension(input: string, typed: RegExpExecArray | null): Extension[] {
   if (typed !== null) return [frontmatter([{ type: 'yaml', fence: { open: typed[1]!, close: '---' } }])]
   return closedFrontmatter(input) ? [frontmatter(['yaml', 'toml'])] : []
-}
-
-function frontmatterBodyStart(input: string): number {
-  let at = (input.charCodeAt(0) === 0xFEFF ? 1 : 0) + 3
-  while (input[at] === ' ' || input[at] === '\t') at++
-  if (input[at] === '\r') at++
-  if (input[at] === '\n') at++
-  return at
-}
-
-/** The #2799 shape test applies to an ambiguous bare dash fence, never to an explicit format. */
-function closedFrontmatter(input: string): boolean {
-  if (!CLOSED_FRONTMATTER.test(input)) return false
-  if (input.startsWith('+++', input.charCodeAt(0) === 0xFEFF ? 1 : 0)) return true
-  let at = frontmatterBodyStart(input)
-  while (at < input.length) {
-    let end = at
-    while (end < input.length && input[end] !== '\r' && input[end] !== '\n') end++
-    const line = input.slice(at, end)
-    if (/^---[ \t]*$/u.test(line)) return false
-    if (line.trim() === '' || line.trimStart().startsWith('#')) {
-      at = end + (input[end] === '\r' && input[end + 1] === '\n' ? 2 : 1)
-      continue
-    }
-    return YAML_MAPPING_KEY.test(line)
-  }
-  return false
 }
 
 export function markDeniedDefinition(definition: ImportResult['diagnostics'][number] | undefined, token: Token, source: string): void {

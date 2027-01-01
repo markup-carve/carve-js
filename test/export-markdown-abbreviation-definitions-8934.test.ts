@@ -58,6 +58,38 @@ describe('Markdown export of abbreviation definitions (carve#8934)', () => {
     expect(lost(source)).toEqual([['markdown-abbreviation-dropped', '/children/0']])
   })
 
+  it.each([
+    ['CC-9716: the term', '*[A]: x\n\n[A]{abbr=x}\n', '<abbr title="x">A</abbr>\n'],
+    ['the term in a mark', '[*A*]{abbr=x}\n\n*[A]: x\n', '<abbr title="x">**A**</abbr>\n'],
+    ['the term in a link', '*[A]: x\n\n[[A](/u)]{abbr=x}\n', '<abbr title="x">[A](/u)</abbr>\n'],
+    ['the term in an extension', '*[A]: x\n\n[:kbd[A]]{abbr=x}\n', '<abbr title="x">A</abbr>\n'],
+  ])('takes a span with the same expansion around %s as a use (carve#9035)', (_name, source, output) => {
+    expect(toMarkdown(parse(source), { strictLosses: true })).toEqual({ output, diagnostics: [], suppressedDiagnostics: 0 })
+  })
+
+  it.each([
+    ['has another expansion', '[A]{abbr=y}', '<abbr title="y">A</abbr>\n'],
+    ['holds more than the term', '[the A]{abbr=x}', '<abbr title="x">the A</abbr>\n'],
+    ['holds the term twice', '[A A]{abbr=x}', '<abbr title="x">A A</abbr>\n'],
+    ['holds the label of a missing reference too', '[[A][u]]{abbr=x}', '<abbr title="x">[A\\][u\\]</abbr>\n'],
+    ['holds another term (CC-9614)', '[B]{abbr=x}', '<abbr title="x">B</abbr>\n'],
+    ['holds the term in a footnote (CC-9717)', '[*^[A]*]{abbr=x}', '<abbr title="x">**[^1]**</abbr>\n\n[^1]: A\n'],
+  ])('reports a definition where the span around the term %s (carve#9035)', (_name, text, output) => {
+    const source = `*[A]: x\n\n${text}\n`
+    const result = toMarkdown(parse(source))
+    expect(result.output).toBe(output)
+    expect(result.diagnostics).toEqual([{
+      code: 'markdown-abbreviation-dropped', severity: 'warning', channel: 'render-loss', path: '/children/0',
+      message: 'Dropped an abbreviation definition that nothing uses in Markdown', range: { startOffset: 0, endOffset: 7 },
+    }])
+  })
+
+  it('reports a definition where the budget refused the expansion of the span around the term (carve#9035)', () => {
+    const { output, diagnostics } = withSnippetLimits({ derivedTextBytes: 1 }, () => toMarkdown(parse('*[A]: long\n\n[A]{abbr=long}\n')))
+    expect(output).toBe('A\n')
+    expect(diagnostics.map(({ code }) => code)).toEqual(['markdown-abbreviation-dropped', 'derived-text-budget'])
+  })
+
   it('reports a definition whose expansion the derived-text budget refused', () => {
     const { output, diagnostics } = withSnippetLimits({ derivedTextBytes: 1 }, () => toMarkdown(parse('A\n\n*[A]: expansion\n')))
     expect(output).toBe('A\n')

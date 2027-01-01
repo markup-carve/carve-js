@@ -17,6 +17,7 @@ import {
   type TableRowNode, forEachSlot
 } from '../ast.ts'
 
+import { opensFrontmatter } from '../markdown-frontmatter.ts'
 import { write } from '../write.ts'
 
 import {
@@ -803,6 +804,14 @@ function mayAutolink(x: Exporter, node: Inline): boolean {
   return value !== undefined && isCandidate(value)
 }
 
+/** `text` with a start that does not read as frontmatter: a thematic break as `***`, any other line behind a backslash. */
+function guardStart(text: string): string {
+  if (!opensFrontmatter(text)) return text
+  if (text.startsWith('---\n')) return `***${text.slice(3)}`
+  // Behind a byte-order mark, which a reader takes off: a backslash before it would escape nothing.
+  return text.replace(/^\uFEFF?/u, '$&\\')
+}
+
 /** The Markdown of a resolved tree. */
 export function exportMarkdown(x: Exporter, roundtrip = false): string {
   const { includes, numbered, extensions, ...keys } = collectKeys(x)
@@ -826,5 +835,6 @@ export function exportMarkdown(x: Exporter, roundtrip = false): string {
   const body = trimEndLine(written.replace(/^\n+/u, ''))
   const head = frontmatter(x)
   if (body === '') return head === '' ? '' : `${head.trimEnd()}\n`
-  return stripBidi(`${head}${body}\n`)
+  const text = stripBidi(`${head}${body}\n`)
+  return head === '' ? guardStart(text) : text
 }

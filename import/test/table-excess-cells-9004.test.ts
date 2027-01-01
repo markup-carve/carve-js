@@ -20,7 +20,7 @@ describe('cells of a GFM row beyond the header are reported (carve#9004, C2-T-08
     const { source, losses } = read(`${HEAD}| 1 | \`x | y\` |\n`)
     expect(source).toBe('|= a |= b |\n| 1 | `x |\n')
     expect(losses).toEqual([{ code: 'import-structure-repaired', severity: 'warning', channel: 'render-loss',
-      foreignType: 'tableRow', message: message(2, 'y`'), sourceLine: 3, fidelity: 'dropped', confidence: 'exact',
+      foreignType: 'tableRow', message: message(2, 'y`'), sourceLine: 3, fidelity: 'degraded', confidence: 'exact',
       range: { startOffset: 20, endOffset: 35 } }])
   })
 
