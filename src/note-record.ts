@@ -1,6 +1,7 @@
 // C2-I-089 with C2-I-118: the brackets that were read behind a note, those past the depth cap included. Inside a note
 // that closes each caret pair is an ordinary bracket, as it is inside every later note read on its own. So once a note
 // stays open, its brackets tell of each later note whether it closes, and one more pass settles all of them.
+import { DEPTH_CAP } from './inline-tables.ts'
 import { BACKSLASH, BACKTICK, BRACKET_CLOSE, BRACKET_OPEN, LF } from './chars.ts'
 
 const OPENS = 1
@@ -99,6 +100,8 @@ class BracketReading {
   to = 0
   /** The most delimiters that were open at once behind the note, which take room from the brackets. */
   delimiters = 0
+  /** The most entries that were open where an opener was read. */
+  peak = 0
   /** The delimiters that found no room. A later note may have it. */
   refused = 0
   /** Whether an extension bracket found no room. Where a later note has it, the closer takes no link tail. */
@@ -108,7 +111,8 @@ class BracketReading {
   /** Per offset, the bracket that was read there: it opens, it closes, or 0 for none. */
   private steps = new Int8Array(0)
   private next = 0
-  private readonly lines = new Set<number>()
+  /** The line starts outside every atom, each with how many brackets were open there and how many more entries could be. */
+  private readonly lines = new Map<number, { depth: number, room: number }>()
   /** The `%%` that were read as text, which may yet be comments. */
   readonly percents = new Set<number>()
   /** The last line start, and the last closer of a bracket in front of its line whose tail depends on what it closes. */
@@ -216,9 +220,19 @@ class BracketReading {
   }
 
   /** A line of the content starts at `at` outside every atom. */
-  startLine(at: number): void {
-    this.lines.add(at)
+  startLine(at: number, depth: number, room: number): void {
+    this.lines.set(at, { depth, room })
     this.line = at
+  }
+
+  /**
+   * Whether the text from the line start `at` on finds room as it did where now `depth` brackets are open there and `room`
+   * is left: it stands alike, or each opener finds room in both.
+   */
+  hadRoomAt(at: number, depth: number, room: number): boolean {
+    const line = this.lines.get(at)
+    if (line === undefined || at < this.from) return false
+    return (line.depth === depth && line.room === room) || (this.peak < DEPTH_CAP && this.peak - (DEPTH_CAP - line.room) < room)
   }
 
   /** The closer at `at` closed the bracket that opened at `open` in the content `text`, or none for -1. */
@@ -339,7 +353,8 @@ export class NoteRecord {
   }
 
   /** That pass came to the end of the content `text`. */
-  finishOpened(text: string): void {
+  finishOpened(text: string, peak: number): void {
+    this.current.peak = peak
     this.current.finish(text, text.length, null, this.tellsWorst)
     const last = this.opened
     this.opened = this.current
@@ -347,8 +362,8 @@ export class NoteRecord {
     this.on = false
   }
 
-  startLine(at: number): void {
-    this.current.startLine(at)
+  startLine(at: number, depth: number, room: number): void {
+    this.current.startLine(at, depth, room)
   }
 
   /** The `%%` at `at` was read as text. */
@@ -436,6 +451,16 @@ export class NoteRecord {
   openedStandsAt(at: number, depth: number): boolean {
     const { opened } = this
     return opened?.meetsAt(at) === true && opened.keepsTails(at) && opened.plain && opened.depthAt(at) === depth
+  }
+
+  /**
+   * Whether the notes behind `at` open and close as in the last pass with every caret pair open, where it now has `depth`
+   * brackets open and `room` for more.
+   */
+  openedReadsOn(at: number, depth: number, room: number): boolean {
+    const { opened } = this
+    if (opened?.meetsAt(at) !== true || !opened.keepsTails(at)) return false
+    return opened.hadRoomAt(at, depth, room)
   }
 
   /** Whether the last pass with every caret pair open tells what stands behind `at`. */

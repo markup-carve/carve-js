@@ -35,6 +35,7 @@ describe('carve#8723: percent signs settled from inside a note', () => {
     ],
     ['a hidden note around one that the first pass opens', '[[[[[[^[[^`]]`^[![[`] %%]\n![^[*[^x][[ %%]]]]()'],
     ['a comment that bares many code spans', '![[[[\n^[[^`]]` %%[\n![[[[*/[]]`](`[][)]][ %%]]()]]'],
+    ['a note whose closer depends on how deep the first pass stands', '![^[[[^[[ %%\n%%]]]]*!*x[[^`]*x\n*[[*[[`]*]*x]*x\n^[[][^][]'],
   ])('reads %s like the rule word for word', (_, source) => {
     expect(readInNotes(() => render(source))).toBe(readLiterally(() => render(source)))
   })

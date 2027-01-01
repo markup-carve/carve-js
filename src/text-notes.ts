@@ -76,6 +76,13 @@ export class TextNotes extends OffsetSpans {
     return [...this.spans.keys()].filter((start) => start >= from && start < to).sort((a, b) => a - b)
   }
 
+  /** The start of the last note that closed over some text, or -1. */
+  get lastSpan(): number {
+    let last = -1
+    for (const [start, end] of this.spans) if (end > start + 1 && start > last) last = start
+    return last
+  }
+
   /** An unclosed note was pushed during an earlier scan, even though its caret pair is now text. */
   wasUnclosed(start: number): boolean {
     return (this.spans.get(start) ?? this.around?.spans.get(start)) === start + 1

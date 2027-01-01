@@ -27,7 +27,8 @@ export class FirstMark extends ScanMark {
   /** How many notes are open, and how many other brackets in the last of them, or without one. */
   private notes = 0
   above = 0
-  /** How many more entries may be open. */
+  /** How many brackets are open, and how many more entries may be. */
+  depth = 0
   room = 0
   /** The last `%%` that the pass met and that is not settled, or -1. */
   met = -1
@@ -45,6 +46,7 @@ export class FirstMark extends ScanMark {
 
   override save(state: InlineState, pos: number): void {
     super.save(state, pos)
+    this.depth = state.bracketDepth
     this.room = roomLeft(state)
     this.notes = state.notesOpen
     this.above = 0

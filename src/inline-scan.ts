@@ -104,7 +104,7 @@ function recordsBrackets({ images, closedNotes }: InlineState): boolean {
 
 /** A pass ended at `pos`. */
 function finishOpened(state: InlineState, pos: number): void {
-  if (pos === state.end && recordsBrackets(state)) state.noteRecord.finishOpened(state.text)
+  if (pos === state.end && recordsBrackets(state)) state.noteRecord.finishOpened(state.text, state.depthPeak)
 }
 
 /** Sets the state back to `mark`, or for a first pass that goes on, to where it stood. */
@@ -144,6 +144,7 @@ function forgetReads(state: InlineState): void {
   state.endedInNotes.length = 0
   state.retriesLeft = VAIN_RETRIES
   state.walked = 0
+  state.spanTo = NONE
   state.walks = false
 }
 
@@ -431,6 +432,7 @@ function settleNotes(state: InlineState, mark: ScanMark, first: number): number 
 /** The notes up to `end` are settled, and the last pass tells later ones of its images. */
 function finishNotes(state: InlineState, end: number): number {
   if (state.images.partsInNotes || state.textNotes === null) state.images.finishPass(end, state.depthPeak)
+  if (end === state.end) state.spanTo = state.textNotes?.lastSpan ?? NONE
   return end
 }
 
@@ -470,7 +472,7 @@ function readNotesFurther(state: InlineState, mark: ScanMark, goal: number): num
       end = pos
       continue
     }
-    if (to <= pos && staysAsRead(state)) return finishNotes(state, to)
+    if (to <= pos && staysAsRead(state) && readsOnAlike(state, to)) return finishNotes(state, to)
     end = readFirstOn(state, mark, to, notes)
   }
   return NONE
@@ -511,6 +513,16 @@ function staysAsRead(state: InlineState): boolean {
   if (textNotes === null || firstPass.pos === end) return true
   if (!firstPass.hasOpenNote(textNotes)) return true
   return noteRecord.staysOpened(firstPass.pos, firstPass.room, firstPass.above)
+}
+
+/**
+ * Whether the notes behind the part that ends at `to` are those of the earlier read which told that the images open there
+ * form nothing. Near the depth limit that depends on how the first pass stands.
+ */
+function readsOnAlike(state: InlineState, to: number): boolean {
+  if (to > state.spanTo || to === state.end || !state.images.undecidedAt(to)) return true
+  const { pos, depth, room } = firstPassOf(state)
+  return pos === state.end || state.noteRecord.openedReadsOn(pos, depth, room)
 }
 
 // So many parts may be tried once more in vain.

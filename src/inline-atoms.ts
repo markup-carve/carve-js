@@ -96,7 +96,7 @@ export function scanBackslash(state: InlineState, pos: number): number {
 
 /** Records a line start of a content that is read in parts. */
 function startLine(state: InlineState, at: number): void {
-  if (state.noteRecord.on) state.noteRecord.startLine(at)
+  if (state.noteRecord.on) state.noteRecord.startLine(at, state.bracketDepth, roomLeft(state))
   if (state.notesOpen > 0 || state.textNotes?.covers(at) === true) return
   state.images.startLine({ at, brackets: state.bracketDepth, room: roomLeft(state), stack: openStack(state) })
 }

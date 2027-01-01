@@ -234,7 +234,7 @@ export class NoteWalk {
     this.readAs(null, null)
     const from = this.first.mark.pos
     const pos = this.readOn(this.first, next.pos === NONE ? this.mark : next, (at) => this.mayStop(at, close))
-    if (pos === state.end) state.noteRecord.finishOpened(state.text)
+    if (pos === state.end) state.noteRecord.finishOpened(state.text, state.depthPeak)
     while ((this.opened.at(-1) ?? NONE) >= from) this.opened.pop()
     for (const at of state.passNotes.keys()) if (at >= from) this.opened.push(at)
     if (this.behind !== NONE && !this.meetsBehind(pos)) return false

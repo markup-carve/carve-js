@@ -121,6 +121,8 @@ export interface InlineState extends AttributeMemo {
   retriesLeft: number
   /** The characters that walks inside notes read (`NoteWalk`). */
   walked: number
+  /** In the last read that came to the end: the start of the last note that is text and closed over some text, or -1. */
+  spanTo: number
   /** Whether a walk inside a note reads. */
   walks: boolean
   /** Whether a note formed in the last pass that holds a note. */
@@ -237,6 +239,7 @@ function createState(): InlineState {
     endedInNotes: [],
     retriesLeft: 0,
     walked: 0,
+    spanTo: NONE,
     walks: false,
     noteInNote: false,
     noteRecord: new NoteRecord(),
