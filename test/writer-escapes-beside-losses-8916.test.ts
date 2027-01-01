@@ -284,18 +284,22 @@ describe('the write beside a loss', () => {
   })
 
   it('hides no report of a block that still does not read back', () => {
-    const term = { type: 'definition_term' as const, children: [softBreak, softBreak, text('`c')] }
     const named: Block = { ...paragraph(text('')), attrs: { id: 'a' } }
     const last = paragraph(text('`c'), { type: 'soft_break', attrs: { id: 'b' } })
-    const list: Block = { type: 'definition_list', children: [term,
-      { type: 'definition_description', children: [paragraph(text('... a')), named, last] }] }
-    expect(write(documentOf(list))[1]).toContain(node('/children/0'))
+    const list = (...children: Inline[]): Block => ({ type: 'definition_list', children: [{ type: 'definition_term', children },
+      { type: 'definition_description', children: [paragraph(text('... a')), named, last] }] })
+    expect(write(documentOf(list(softBreak, softBreak, { type: 'non_breaking_space' }, softBreak)))[1]).toContain(node('/children/0'))
+    // The breaks in front of the content of a term are what is lost, and the list reads back (C2-W-117, C2-W-124).
+    const reports = write(documentOf(list(softBreak, softBreak, text('`c'))))[1]
+    expect(reports).toContain(node('/children/0/children/0/children/0'))
+    expect(reports).not.toContain(node('/children/0'))
   })
 
-  it('reports a list that no write gives, beside the loss of a level in it', () => {
+  it('reports the break that no write gives, beside the loss of a level in its list (C2-W-117, C2-W-124)', () => {
     const list: Block = { type: 'definition_list', children: [{ type: 'definition_term', children: [softBreak, text('a')] },
       { type: 'definition_description', children: [heading(9, text('b'))] }] }
-    expect(write(documentOf(list))[1]).toEqual([node('/children/0'), field('/children/0/children/1/children/0/level')])
+    expect(write(documentOf(list))[1]).toEqual([
+      node('/children/0/children/0/children/0'), field('/children/0/children/1/children/0/level')])
   })
 
   it('takes a write that reads back where the first one lost a whole block', () => {
@@ -303,7 +307,7 @@ describe('the write beside a loss', () => {
     const list: Block = { type: 'definition_list', children: [term,
       { type: 'definition_description', children: [paragraph(text('# h')), paragraph()] }] }
     expect(write(documentOf(list))).toEqual([':: `c\n: \\# h\n',
-      [node('/children/0/children/0/children/1'), node('/children/0/children/1/children/1')]])
+      [node('/children/0/children/0/children/0'), node('/children/0/children/0/children/1'), node('/children/0/children/1/children/1')]])
     const named: Block = { ...paragraph(softBreak, text('`c'), softBreak), attrs: { id: 'a' } }
     expect(write(documentOf({ type: 'definition_list', children: [] }, named))[0]).toBe('{#a}\n`c\n')
     expect(write(documentOf(quote(heading(2, text('<===>')), heading(2, text(''), softBreak))))[0]).toBe(`> == ${ARROW}\n`)

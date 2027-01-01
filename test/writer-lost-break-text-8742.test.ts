@@ -67,14 +67,14 @@ describe('a description list that a break ends', () => {
       .toEqual([':: a\n: \\*b*\n: %%\n:: \\*c*\n: \\*b*\n', ['/0/2', '/0/2/0/0']])
   })
 
-  it('is lost where its first term starts with the break', () => {
-    expect(write(list(term(soft, text('*a*')), b()))).toEqual(['::\n   \\*a*\n: \\*b*\n', ['/0']])
+  it('is kept where its first term starts with the break, which alone is lost (C2-W-117, C2-W-124)', () => {
+    expect(write(list(term(soft, text('*a*')), b()))).toEqual([':: \\*a*\n: \\*b*\n', ['/0/0/0']])
   })
 
   it('goes on behind a comment and behind a quote', () => {
     const comment: Entry = { type: 'comment', form: 'line', value: 'c' }
     const quote = (): Entry => description({ type: 'block_quote', children: [paragraph(text('*q*'))] })
-    expect(write(list(term(soft, text('*a*')), b(), comment, b()))[0]).toBe('::\n   \\*a*\n: \\*b*\n\n%% c\n: \\*b*\n')
+    expect(write(list(term(soft, text('*a*')), b(), comment, b()))[0]).toBe(':: \\*a*\n: \\*b*\n\n%% c\n: \\*b*\n')
     expect(write(list(quote(), b()))[0]).toBe(': > \\*q*\n: \\*b*\n')
     expect(write(list(term(text('a')), quote(), description(paragraph(soft, text('*c*'))), b()))[0])
       .toBe(':: a\n: > \\*q*\n: \\*c*\n: \\*b*\n')
@@ -101,7 +101,7 @@ describe('a description list that a break ends', () => {
   it('reads the attributes of a description as a line', () => {
     const attributed: Block = { type: 'paragraph', attrs: { id: 'b' }, children: [text('*c*')] }
     expect(write(list(term(soft, text('a')), b(), description(attributed))))
-      .toEqual(['::\n   a\n: \\*b*\n: {#b}\n  \\*c*\n', ['/0']])
+      .toEqual([':: a\n: \\*b*\n: {#b}\n  \\*c*\n', ['/0/0/0']])
   })
 
   it('writes a run of empty descriptions', () => {
