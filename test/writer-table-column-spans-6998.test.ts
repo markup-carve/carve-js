@@ -221,9 +221,15 @@ describe('the reports of the column spans of a joined row', () => {
     expect(losses.filter((loss) => loss.endsWith('span'))).toEqual(['field 0/0/colspan'])
   })
 
+  it('writes a row span below each column that a mark gives, and reports a column that this adds (C2-W-145)', () => {
+    const row = [link({ rowspan: 2 }), less(), ...plain('w', 'x', 'y')]
+    expect(written(5, row, plain('p', 'q', 'r')).losses).toEqual([])
+    expect(written(5, row, plain('p', 'q', 'r', 's')).losses).toEqual(['field /0/columns'])
+  })
+
   it('names a lost row span once, at the count that gives its mark', () => {
-    const { losses } = written(5, [link({ rowspan: 2 }), less(), ...plain('w', 'x', 'y')], plain('p', 'q', 'r', 's'))
-    expect(losses.filter((loss) => loss.endsWith('span'))).toEqual(['field 0/0/rowspan'])
+    const { losses } = written(3, [...plain('w'), link({ rowspan: 2 }), ...plain('x')], [words('p', { colspan: 2 }), ...plain('q')])
+    expect(losses.filter((loss) => loss.endsWith('span'))).toEqual(['field 0/1/rowspan'])
   })
 
   it('counts the pipes in the attributes of a joined cell', () => {

@@ -2,7 +2,6 @@ import { readFileSync } from 'node:fs'
 import { afterAll, describe, expect, it } from 'vitest'
 import { clauseCaseMismatches } from '../scripts/corpus-checks.ts'
 import type { ClauseCase } from '../scripts/corpus.ts'
-import { expectHeld, type Holds } from '../scripts/holds.ts'
 import { newCaseMismatches, removeCliBundle } from '../scripts/corpus-new.mjs'
 import { importDocument } from '../public/import.ts'
 import { assessTablePreservation } from '../src/table-preservation.ts'
@@ -13,10 +12,6 @@ import {
 
 // The cases of carve#8906, newer than the pin; they leave the fixtures once the pin holds them. CC-9491 is built below.
 const { cases } = JSON.parse(readFileSync(new URL('./fixtures/table-spans-8906.json', import.meta.url), 'utf8')) as { cases: ClauseCase[] }
-
-const HELD: Holds = new Map([
-  ['CC-9678', 'the case states column 11 for the second mark, whose cell starts behind the pipe at column 10 (C2-A-149)'],
-])
 
 afterAll(removeCliBundle)
 
@@ -40,10 +35,13 @@ function written(tree: DocumentNode): { source: string, losses: (string | undefi
 const CELL = '/children/0/children/0/children'
 
 describe('C2-B-172, C2-B-174, C2-A-092, C2-A-093, C2-W-145: a cell that spans rows and columns (carve#8906)', () => {
-  it.each(cases.map((entry) => [entry.id, entry.summary, entry] as const))('%s, %s', (id, _summary, entry) => {
-    expectHeld(id, HELD, () => {
-      expect(entry.kind === undefined ? clauseCaseMismatches(entry) : newCaseMismatches(entry)).toEqual([])
-    })
+  it.each(cases.map((entry) => [entry.id, entry.summary, entry] as const))('%s, %s', (_id, _summary, entry) => {
+    expect(entry.kind === undefined ? clauseCaseMismatches(entry) : newCaseMismatches(entry)).toEqual([])
+  })
+
+  it('writes the run of `<` of the cell above below it, where the tree has no colspan', () => {
+    expect(written(table(3, [cell('a', { rowspan: 2 }), mark('colspan'), cell('b')], [cell('c')])))
+      .toEqual({ source: '| a | < | b |\n| ^ | < | c |\n', losses: [] })
   })
 
   it('CC-9491, a colspan of 1,001 and a rowspan write 1,000 columns in both rows and report the colspan', () => {

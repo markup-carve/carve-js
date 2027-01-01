@@ -110,7 +110,10 @@ class GroupMarks {
       this.added = true
     }
     if (!marked) this.cutCovered(colspan)
-    if ((cell.rowspan ?? 1) > 1) this.pending[this.column] = { cell, rows: cell.rowspan! - 1, width: colspan, marked: undefined }
+    if ((cell.rowspan ?? 1) > 1) {
+      const width = Math.max(colspan, 1 + columnRun(cells, at))
+      this.pending[this.column] = { cell, rows: cell.rowspan! - 1, width, marked: undefined }
+    }
     this.column += marked ? 1 : colspan
   }
 
