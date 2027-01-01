@@ -8,6 +8,7 @@ import { holdsBlankLine } from './write-check-placed.ts'
 import { combineStats } from './write-code-line-feed.ts'
 import { withJoinedCode, writesSlotOf } from './write-code-runs.ts'
 import { withEscapedCitations } from './write-cited-links.ts'
+import type { FullerSource } from './write-live-text.ts'
 import { NO_COPIES, type Origins, originsOf, targetsOf } from './write-copied-ranges.ts'
 import { CODE_LIKE } from './write-tables.ts'
 import { CONTEXT, INLINE_TYPES, lettersOf, pointerKey, shownOf } from './write-live-constructs.ts'
@@ -23,8 +24,9 @@ interface Pointer {
   path: string
   /** The node, or that of the tree which it is known to come from. */
   node: Node
-  /** The node itself, where it is a reference with a text and a key of its own. */
-  full: Node | undefined
+  /** The node itself, and whether it is a reference with a text and a key of its own. */
+  own: Node
+  isFull: boolean
   /** Whether some source can hold its target. */
   isSpellable: boolean
   /** Whether it is an image whose alt text ends the block, so the report of a lost node around it stands for both (C2-W-124). */
@@ -128,7 +130,7 @@ function pointersOf(root: DocumentNode, isPlaced: boolean, origins = NO_COPIES):
     depth--
     if (origins.isCopied(node)) return
     const pointer: Pointer = { path: isPlaced ? steps.join('/') : '', node: origins.ownerOf(node) ?? node,
-      full: isFullReference(node) ? node : undefined,
+      own: node, isFull: isFullReference(node),
       isSpellable: !hasNoSpelling(node), text: undefined, endsBlock: endsBlock(node), start, end: letters.length }
     addPointer(byKey, key, pointer)
     if (shown.sources === sources) ranges.push([pointer, from, shown.length])
@@ -217,6 +219,7 @@ interface Written {
   stats: WriterStats
   /** The parse of the source, where a step before has it. */
   read?: DocumentNode
+  fuller?: FullerSource
 }
 
 interface Covered {
@@ -279,7 +282,7 @@ function changedKeys(wanted: Pointers, found: Pointers): string[] {
 }
 
 function fullOnes(pointers: readonly Pointer[] = []): Pointer[] {
-  return pointers.filter(({ full }) => full !== undefined)
+  return pointers.filter(({ isFull }) => isFull)
 }
 
 /** The keys for which `found` has fewer full references than `wanted`. */
@@ -288,17 +291,30 @@ function shortKeys(wanted: Pointers, found: Pointers): string[] {
     fullOnes(pointers).length > fullOnes(found.byKey.get(key)).length ? [key] : [])
 }
 
-/** The full references of the source, each with the one of the tree whose target it has. */
-function fullOwners(keys: readonly string[], found: Pointers, origins: Origins): Map<Pointer, Node> {
-  const owners = new Map<Pointer, Node>()
+/** The pointers of a tree whose nodes stand once, and the path in it of the one whose target each one of a source has. */
+interface Owners {
+  wanted: Pointers
+  paths: ReadonlyMap<Pointer, string>
+}
+
+/** The owners of the nodes with one of `keys`. */
+function ownersOf(keys: readonly string[], document: DocumentNode, source: string, found: Pointers): Owners | undefined {
+  if (keys.length === 0) return undefined
+  const owners = new Map<Pointer, string>()
+  // A node that stands twice has no target of its own.
+  const copy = copyOccurrences(document)
+  const wanted = pointersOf(copy, true)
+  const paths = new Map(keys.flatMap((key) => (wanted.byKey.get(key) ?? []).map(({ node, path }) => [node, path])))
+  const origins = targetsOf(copy, source)
   // A step back in the source costs time, so the nodes come in its order and not key by key.
-  const inOrder = keys.flatMap((key) => fullOnes(found.byKey.get(key)))
-    .sort((a, b) => (a.full?.pos?.startOffset ?? 0) - (b.full?.pos?.startOffset ?? 0))
+  const inOrder = keys.flatMap((key) => found.byKey.get(key) ?? [])
+    .sort((a, b) => (a.own.pos?.startOffset ?? 0) - (b.own.pos?.startOffset ?? 0))
   for (const pointer of inOrder) {
-    const owner = pointer.full && origins.ownerOf(pointer.full)
-    if (owner !== undefined) owners.set(pointer, owner)
+    const owner = origins.ownerOf(pointer.own)
+    const path = owner && paths.get(owner)
+    if (path !== undefined) owners.set(pointer, path)
   }
-  return owners
+  return { wanted, paths: owners }
 }
 
 /**
@@ -310,33 +326,37 @@ function showsStartOf(reported: Pointer | undefined, found: Pointer): boolean {
   return word !== undefined && found.text?.includes(word) === true
 }
 
+/** `found`, each node with a target with the node of the one of `wanted` whose target it has. The `open` ones have no report yet. */
+function ownedOnes(found: readonly Pointer[], wanted: readonly Pointer[], open: readonly Pointer[],
+  owners: Owners | undefined): readonly Pointer[] {
+  if (owners === undefined) return found
+  const openNodes = new Set(open.map(({ node }) => node))
+  const openTexts = new Set(open.map(({ text }) => text))
+  const byPath = new Map(wanted.map((pointer) => [pointer.path, pointer]))
+  return found.map((pointer) => {
+    const owner = byPath.get(owners.paths.get(pointer) ?? '')
+    if (owner === undefined) return pointer
+    const isShown = showsStartOf(owner, pointer)
+    // An empty text tells nothing: an image in it can read back as text.
+    if (!isShown && owner.text !== '' && owner.text !== pointer.text && openTexts.has(pointer.text)) return pointer
+    return isShown || openNodes.has(owner.node) ? { ...pointer, node: owner.node } : pointer
+  })
+}
+
 /**
  * Adds to `silent` the full references with one of `keys` that the source has no full reference for and no report covers. The
  * writer never spells one in a shorter form, so a shortcut reference to the same key is the label of a lost one.
  */
-function addLostFullOnes(keys: readonly string[], document: DocumentNode, source: string, found: Pointers, coverage: Covered,
+function addLostFullOnes(keys: readonly string[], owners: Owners | undefined, found: Pointers, coverage: Covered,
   silent: Set<string>): void {
-  if (keys.length === 0) return
-  // A node that stands twice has no target of its own.
-  const copy = copyOccurrences(document)
-  const wanted = pointersOf(copy, true)
-  const owners = fullOwners(keys, found, targetsOf(copy, source))
+  if (owners === undefined) return
+  const { wanted } = owners
   for (const key of keys) {
     const fulls = fullOnes(wanted.byKey.get(key))
     // A node with a report is the lost one, so the others come first.
     const open = fulls.filter((pointer) => !silent.has(pointer.path) && !isCovered(pointer, coverage))
     const openNodes = new Set(open.map(({ node }) => node))
-    const openTexts = new Set(open.map(({ text }) => text))
-    const byNode = new Map(fulls.map((pointer) => [pointer.node, pointer]))
-    const back = fullOnes(found.byKey.get(key)).map((pointer) => {
-      const node = owners.get(pointer)
-      const owner = node && byNode.get(node)
-      if (owner === undefined) return pointer
-      const isShown = showsStartOf(owner, pointer)
-      if (!isShown && openTexts.has(pointer.text) && owner.text !== pointer.text) return pointer
-      return isShown || openNodes.has(owner.node) ? { ...pointer, node: owner.node } : pointer
-    })
-    const { lost, rest } = placedOf(fulls, back)
+    const { lost, rest } = placedOf(fulls, ownedOnes(fullOnes(found.byKey.get(key)), fulls, open, owners))
     const left = lost.filter(({ node }) => openNodes.has(node))
     for (const { path } of matched(left, wanted.letters, rest, found.letters).lost) silent.add(path)
   }
@@ -358,12 +378,14 @@ function lostLinks(document: DocumentNode, { output: { source, diagnostics }, re
   const found = pointersOf(back, true, origins)
   const coverage = coveredPaths(document, diagnostics)
   const above = new Set(coverage.above)
+  const owners = ownersOf([...new Set([...keys, ...short])], document, source, found)
   const unlike: Pointer[] = []
   for (const key of keys) {
     const pointers = wanted.byKey.get(key) ?? []
     const covered = new Set(pointers.filter((pointer) => isCovered(pointer, coverage)))
     // A node with a report is the lost one, so the others come first.
-    const placed = placedOf(pointers, found.byKey.get(key) ?? [])
+    const uncovered = pointers.filter((pointer) => !covered.has(pointer))
+    const placed = placedOf(pointers, ownedOnes(found.byKey.get(key) ?? [], pointers, uncovered, owners))
     const open = matched(placed.lost.filter((pointer) => !covered.has(pointer)), wanted.letters, placed.rest, found.letters)
     const others = matched(placed.lost.filter((pointer) => covered.has(pointer)), wanted.letters, open.rest, found.letters)
     for (const { path, isSpellable } of [placed.changed, open.lost, open.changed, others.lost, others.changed].flat()) {
@@ -375,7 +397,7 @@ function lostLinks(document: DocumentNode, { output: { source, diagnostics }, re
   }
   // A node with another text because a node in it is lost is no loss of its own.
   for (const { path } of unlike) if (!above.has(path)) silent.add(path)
-  addLostFullOnes(short, document, source, found, coverage, silent)
+  addLostFullOnes(short, owners, found, coverage, silent)
   return { count: paths.size, silent, paths, origins }
 }
 
@@ -488,6 +510,26 @@ class FreedLinks {
   }
 }
 
+/** `best`, or its write with the fuller source that the escapes of its texts left aside, where that one keeps more links. */
+function withFullerSource(document: DocumentNode, best: Attempt): Attempt {
+  const { written, lost } = best
+  const { fuller, output } = written
+  if (fuller === undefined || fuller.of !== output.source || lost.count === 0) return best
+  const other = { ...written, output: { ...output, source: fuller.source }, read: fuller.read }
+  const left = lostLinks(document, other)
+  if (left.count >= lost.count || [...left.paths].some((path) => !lost.paths.has(path))) return best
+  const isBack = (path: string): boolean => lost.paths.has(path) && !left.paths.has(path)
+  const found = pointersOf(fuller.read, false)
+  const isFull = (node: Node | null): boolean => node !== null && isFullReference(node) &&
+    (found.byKey.get(pointerKey(node) ?? '') ?? []).every((pointer) => pointer.isFull)
+  other.output.diagnostics = output.diagnostics.filter(({ code, path = '' }) => {
+    if (code === 'structure-unspellable') return !isBack(path)
+    const place = path.slice(0, path.lastIndexOf('/'))
+    return !(path.endsWith('/refForm') && isBack(place) && isFull(nodeAt(document, place)))
+  })
+  return { written: other, lost: left }
+}
+
 /**
  * `written`, or the write with joined code spans or escaped citations where that one keeps more links, with a report for
  * each link, image, reference and definition of `document` that is lost.
@@ -505,6 +547,7 @@ export function withKeptLinks(document: DocumentNode, options: WriteOptions | un
     } else best = { written: withStats(written, joined), lost: best.lost }
   }
   best = new FreedLinks(document, best, (tree) => writeBest(tree, options)).find()
+  best = withFullerSource(document, best)
   return withReports(document, best.written, best.lost.silent)
 }
 

@@ -306,7 +306,7 @@ function renderProfiledText(resolved: ResolvedTree, reportShift: boolean, fragme
   const { reported } = derived
   const placement = resolved.resolution.notes.length === 0 ? undefined : firstNotesDirective(document.children)
   let placed = true
-  const run = applyProfile(document, settings.profile, rule, xrefTexts, settings, {
+  const run = applyProfile(document, settings.profile, rule, resolved.resolution, xrefTexts, settings, {
     captureRootOwners: fragments !== undefined, charge,
     // C2-H-158: the title of the note section stands behind the content of the directive that places it.
     // Without a note that is written, the directive is an ordinary one.

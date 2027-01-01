@@ -9,6 +9,7 @@ export {
   repairGroup, restoreGroup, saveGroup, writeOrdinaryGroup, writeSimpleSpanForest
 } from './write-repair-group.ts'
 export { refuseRepair, resetLines } from './write-repair-state.ts'
+import { holdsRunsBehindKeys } from './write-cell-backticks.ts'
 import { pushAll } from './arrays.ts'
 import { BLANK_IN_CONTAINERS, CODE_MARK, NEXT_LINE_CONTROL, QUOTE_CHAIN } from './write-tables.ts'
 import { CarveError } from './error.ts'
@@ -609,7 +610,7 @@ function writeInRounds(unwritten: Unwritten, [document, options, ...rest]: Write
     const refused = lostPlaces(output.diagnostics).filter((path) => kept.includes(path) && !isInlineSourceAt(document, path))
     if (unwritten.places) {
       const scope = documentScope(document, rest[2], rest[6])
-      pushAll(refused, unreadAfter(round, document, output, failed, scope))
+      pushAll(refused, unreadOrEscaped(document, { output, stats }, (written) => unreadAfter(round, document, written, failed, scope)))
       output.diagnostics = withoutShiftedSources(document, output, failed, aloneIn(scope))
     }
     if (refused.length === 0) {
@@ -622,6 +623,20 @@ function writeInRounds(unwritten: Unwritten, [document, options, ...rest]: Write
 
 function aloneIn(scope: SourceScope): SourceForms {
   return { read: (node) => coreReadback(node, scope), write: writeInlineAlone }
+}
+
+/**
+ * What `unread` gives for the written source, or for the one with more escapes: beside a loss a text can stand without
+ * one and read as attributes of the source in front of it. The output takes that source where it gives back them all.
+ */
+function unreadOrEscaped(document: DocumentNode, written: Written, unread: (output: WriteOutput) => string[]): string[] {
+  const { output } = written
+  const refused = unread(output)
+  if (refused.length === 0) return refused
+  const escaped = withoutLiveText(document, written, sourceSpelling).output
+  if (escaped.source === output.source || unread(escaped).length > 0) return refused
+  output.source = escaped.source
+  return []
 }
 
 /** The places of the sources that the write number `round` does not give back. */
@@ -658,6 +673,19 @@ function lostPlaces(diagnostics: readonly Diagnostic[]): string[] {
   return diagnostics.flatMap(({ code, path }) => code === 'structure-unspellable' && path !== undefined ? [path] : [])
 }
 
+/** `first`, or what `write` gives with fewer losses. Most rows have a shorter form than that one, so it comes last. */
+function withFreedKeys(document: DocumentNode, first: Written, repairTables: boolean, write: () => Written):
+  { joined: Written, freesKeys: boolean } {
+  const losses = first.output.diagnostics.length
+  if (losses === 0 || !repairTables || !holdsRunsBehindKeys(document)) return { joined: first, freesKeys: false }
+  const freed = write()
+  const freesKeys = freed.output.diagnostics.length < losses
+  const [other, joined] = freesKeys ? [first, freed] : [freed, first]
+  // The texts and the lint of the attempt that is not taken say nothing about the source.
+  const { joinedTexts = [], unsettledLint = false } = joined.stats
+  return { joined: { ...joined, stats: { ...combineStats([other.stats, joined.stats]), joinedTexts, unsettledLint } }, freesKeys }
+}
+
 /**
  * C2-A-161, C2-W-091: adjacent texts are written as the one text they equal. Its loss stands at the first of them, so
  * where those texts on their own give the same source, the losses of that write name the text that changed (C2-W-124).
@@ -665,18 +693,19 @@ function lostPlaces(diagnostics: readonly Diagnostic[]): string[] {
 function writeSpellableTree(...[document, options, path = 'plan', check = options?.check !== false, linkKeys,
   original = layoutSource(options?.layout), bytes, budget, abbreviations, authored, repairCode = true,
   repairTables = true]: WriteArguments): Written {
-  const write = (apart: readonly string[]) =>
-    writeOnce(document, options, path, check, linkKeys, original, bytes, budget, abbreviations, authored, repairCode, repairTables, apart)
-  const joined = write([])
+  const write = (apart: readonly string[], frees: boolean) => writeOnce(document, options, path, check, linkKeys, original,
+    bytes, budget, abbreviations, authored, repairCode, repairTables, apart, frees)
+  const { joined, freesKeys } = withFreedKeys(document, write([], false), repairTables, () => write([], true))
   if (!joined.stats.joinedTexts?.length) return joined
-  const apart = write(joined.stats.joinedTexts)
+  const apart = write(joined.stats.joinedTexts, freesKeys)
   return apart.output.source === joined.output.source ? { ...apart, stats: combineStats([joined.stats, apart.stats]) } : joined
 }
 
 function writeOnce(document: DocumentNode, options: WriteOptions | undefined, path: WriterPath, check: boolean,
   linkKeys: ReadonlySet<string> | undefined, original: string | null, verifiedSourceBytes: Uint8Array | undefined,
   budget: LossBudget | undefined, abbreviations: ReadonlyMap<string, string> | undefined,
-  authoredSource: AuthoredSource | undefined, repairCode: boolean, repairTables: boolean, apart: readonly string[]): Written {
+  authoredSource: AuthoredSource | undefined, repairCode: boolean, repairTables: boolean, apart: readonly string[],
+  freesKeys = false): Written {
   const inputDocument = document
   const stats: WriterStats = { planned: 0, repaired: 0, differences: [], reasons: new Map(), samples: new Map(), parses: 0, work: [] }
   const run: WriterRun & { compared: Set<Node> } = { path, check, stats, compared: new Set() }
@@ -684,6 +713,7 @@ function writeOnce(document: DocumentNode, options: WriteOptions | undefined, pa
   const facts = layout === undefined ? null : new Map<Node, WriterFacts>()
   const w = createWriter(facts, options?.alignTables === true, spellClaimedNode, options?.extensions)
   w.verifiedSourceBytes = verifiedSourceBytes
+  w.freesKeys = freesKeys
   // C2-W-127: under `normalize` the fallback of C2-W-088 still reads the source the tree was parsed from.
   const authored = layout === undefined ? original : layoutSource(layout)
   attachAuthoredSource(w, authored, authoredSource)

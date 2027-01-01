@@ -12,7 +12,7 @@ import { collapsedReferenceTexts } from './write-lint.ts'
 import { repairedBracketBelow, repairedLineBelow, repairExposedOwnerClosers } from './write-check-stageb.ts'
 import { escapeCaretLabels } from './write-check-brackets.ts'
 import { withReadBlocks } from './write-check-cr-lines.ts'
-import { type PairedBacktick, pairedBackticks } from './write-cell-backticks.ts'
+import { type PairedBacktick, pairedBackticks, runsBehindKeys } from './write-cell-backticks.ts'
 import { commentOpeners } from './write-comment-openers.ts'
 import { earlierOpeners, laterClosers } from './write-closer-chain.ts'
 import { stageBInitialBlank } from './write-first-blank.ts'
@@ -565,6 +565,16 @@ function* plainSteps(w: Writer, group: readonly Node[], first: boolean, start: n
   for (const node of plain.earlier) setForm(w, node)
   yield plain.earlier.some((node) => !asked.has(node))
   yield escape([...groupNodes(group)].filter((node) => node.type === 'text'))
+  yield freeRunsBehindKeys(w, group)
+}
+
+/** Takes back the escapes of `runsBehindKeys`. Whether there was one. */
+function freeRunsBehindKeys(w: Writer, group: readonly Node[]): boolean {
+  if (!w.freesKeys) return false
+  const dropped = groupNodes(group).flatMap((node) => node.type === 'table_row' ? runsBehindKeys(node) : [])
+    .filter((place) => holdsEscape(w, place))
+  for (const [node, at] of dropped) w.escapes.set(node, (w.escapes.get(node) ?? []).filter((other) => other !== at))
+  return dropped.length > 0
 }
 
 function escapeFailingLeaves(w: Writer, group: readonly Node[], first: boolean, end: number, start: number,

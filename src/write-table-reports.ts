@@ -13,7 +13,7 @@ import {
   contentCells, contentPlaces, type FormRow, type FormTable, type Group, isGroup, missingContent, missingInside, sameRow, sameWrapper,
 } from './write-form-tables.ts'
 import { type CellSpan, type RowLayout, lostColumnMarks, rowLayouts } from './write-spans.ts'
-import { isLostWhole, lose, loseToComments, type RepairWriter } from './write-state.ts'
+import { isJoinedCaption, isLostWhole, lose, loseToComments, type RepairWriter } from './write-state.ts'
 
 /** The fields that hold the content of a leaf. */
 const CONTENT_FIELDS: readonly string[] = ['value', 'href', 'src']
@@ -245,6 +245,8 @@ export class TableReports {
       const [own, ...others] = table.caption?.children ?? []
       const back = now[at]?.table.caption?.children[0]
       if (own === undefined || back === undefined || others.length > 0) return
+      // C2-W-117: the source holds the text of several blocks as one, which gives back none of them.
+      if (table.caption !== undefined && isJoinedCaption(table.caption)) return
       if (this.holdsReport(own, (node) => isLostWhole(this.w, node))) this.addForm(at, own, back)
     })
     if (this.given.size === 0) return

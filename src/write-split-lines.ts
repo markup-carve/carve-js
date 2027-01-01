@@ -99,7 +99,7 @@ function writesNothing(node: Node): boolean {
  * How the hard break `nodes[at]` is written: as a bare line ending, or with its backslash behind a blank and at a line
  * start. Null behind an extension, whose source decides it.
  */
-function breakForm(nodes: readonly Node[], at: number): 'bare' | 'kept' | null {
+export function breakForm(nodes: readonly Node[], at: number): 'bare' | 'kept' | null {
   let last = at - 1
   for (let node = nodes[last]; node !== undefined && writesNothing(node); node = nodes[last]) last--
   const before = nodes[last]
@@ -161,7 +161,7 @@ function breaksCleanly(nodes: readonly Node[], follows: boolean, top: boolean): 
 }
 
 /** The place of the hard break that ends the line `nodes`, or -1. The comments at the end of a line are written below it. */
-function lineEndBreak(nodes: readonly Node[]): number {
+export function lineEndBreak(nodes: readonly Node[]): number {
   let last = contentLength(nodes) - 1
   while (nodes[last]?.type === 'comment') last--
   return nodes[last]?.type === 'hard_break' ? last : -1

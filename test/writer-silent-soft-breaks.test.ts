@@ -49,7 +49,7 @@ describe('a soft break without a source', () => {
 
   it('is reported in front of the content where nothing there has a report', () => {
     expect(write(quote(paragraph(soft()), paragraph(soft()), paragraph(text(''), soft(), text('b'))))[1])
-      .toEqual(['/0/0/0', '/0/1/0', '/0/2/1'])
+      .toEqual(['/0/0/0', '/0/1/0', '/0/2/0/value', '/0/2/1'])
     expect(write(paragraph(text(''), soft(), text('b')))[1]).toEqual(['/0/0'])
   })
 

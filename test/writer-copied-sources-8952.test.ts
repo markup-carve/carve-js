@@ -185,7 +185,7 @@ describe('C2-W-117: the reports beside a text over a blank line (carve#8952)', (
   })
 
   it('names a line break that ends the block in front of an empty text', () => {
-    expect(write(paragraph(split, text(' '), { type: 'soft_break' }, text('')))[1]).toEqual(['/0/0/value', '/0/2'])
+    expect(write(paragraph(split, text(' '), { type: 'soft_break' }, text('')))[1]).toEqual(['/0/0/value', '/0/2', '/0/3'])
   })
 
   it('names a mention that is lost with its attributes', () => {

@@ -1,5 +1,5 @@
 import { pushAll, pushReversed } from './arrays.ts'
-import { childNodes, type Node, type TableCellNode, type TableRowNode, type TextNode } from './ast.ts'
+import { childNodes, forEachSlot, type Node, type TableCellNode, type TableRowNode, type TextNode } from './ast.ts'
 import { braceBlock } from './write-attributes.ts'
 import { codeSpan } from './write-code-span.ts'
 import type { Writer } from './write-state.ts'
@@ -213,4 +213,38 @@ export function pairedBackticks(w: Writer, row: TableRowNode, linesOf: FragmentL
     })
     return [...crossing, ...paired]
   })
+}
+
+/**
+ * The backticks of the texts of `row` behind a reference whose key holds a single backtick, in runs of a length of their
+ * own. The key takes no backslash, and each backtick that has one closes it, while a bare run closes only one of its length.
+ */
+export function runsBehindKeys(row: TableRowNode): [TextNode, number][] {
+  const runs: { node: TextNode, start: number, size: number }[] = []
+  const pending: Node[] = [row]
+  let isBehind = false
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if ((node.type === 'link' || node.type === 'image') && node.key !== undefined) {
+      isBehind ||= runLengths(node.key).includes(1)
+      continue
+    }
+    if (isBehind && node.type === 'text') {
+      for (const { 0: found, index } of node.value.matchAll(/`{2,}/g)) runs.push({ node, start: index, size: found.length })
+    }
+    pushReversed(pending, childNodes(node))
+  }
+  const counts = new Map<number, number>()
+  for (const { size } of runs) counts.set(size, (counts.get(size) ?? 0) + 1)
+  return runs.filter(({ size }) => counts.get(size) === 1)
+    .flatMap(({ node, start, size }) => Array.from({ length: size }, (_, at): [TextNode, number] => [node, start + at]))
+}
+
+/** Whether a row below `root` holds such a run. */
+export function holdsRunsBehindKeys(root: Node): boolean {
+  const pending = [root]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (node.type === 'table_row' && runsBehindKeys(node).length > 0) return true
+    forEachSlot(node, (children) => { pushAll(pending, children) })
+  }
+  return false
 }

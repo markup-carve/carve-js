@@ -27,7 +27,8 @@ describe('a break in front of the content of a term', () => {
   it.each<[string, Inlines, string[]]>([
     ['one break', [BREAK, text('b')], [`structure-unspellable ${TERM}/0`]],
     ['two breaks', [BREAK, BREAK, text('b')], [`structure-unspellable ${TERM}/0`, `structure-unspellable ${TERM}/1`]],
-    ['behind an empty text', [text(''), BREAK, text('b')], [`structure-unspellable ${TERM}/1`]],
+    ['behind an empty text (CC-9524)', [text(''), BREAK, text('b')],
+      [`field-unspellable ${TERM}/0/value`, `structure-unspellable ${TERM}/1`]],
     ['in small caps', [caps(BREAK), text('b')], [`structure-unspellable ${TERM}/0`]],
   ])('is left out and reported: %s', (_name, term, losses) => {
     const result = written(list(term))

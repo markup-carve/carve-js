@@ -6,7 +6,7 @@ import { treeKey } from './ast-json.ts'
 import { standIn } from './diagnostics.ts'
 import { joinBlankLines } from './write-code-span.ts'
 import { parseWritten } from './write-readback.ts'
-import { holdsBreak, inlineLists, isUnmarked, staysBare, writtenLines } from './write-split-lines.ts'
+import { breakForm, holdsBreak, inlineLists, isUnmarked, lineEndBreak, staysBare, writtenLines } from './write-split-lines.ts'
 import { lose, type ReadbackWriter, type RepairWriter } from './write-state.ts'
 
 type LossWriter = ReadbackWriter & RepairWriter
@@ -55,6 +55,15 @@ function nodesBelow(root: Node): Node[] {
     forEachSlot(node, (children) => pushAll(pending, children))
   }
   return found
+}
+
+/** The hard breaks below `node` that are written with a backslash for sure. The one that ends the line `node` always is. */
+function slashedBreaks(node: Node, isLine: boolean): Node[] {
+  return inlineLists(node).flatMap((list) => {
+    const ending = isLine ? lineEndBreak(list) : -1
+    return list.flatMap((child, at) => child.type !== 'hard_break' ? slashedBreaks(child, false)
+      : at === ending || breakForm(list, at) === 'kept' ? [child] : [])
+  })
 }
 
 function nodeKey(node: Node): string {
@@ -147,6 +156,11 @@ class CrossedLines {
     const nodes = lines.flatMap(nodesBelow).filter((node) => !this.nodes.has(node))
     const written = nodeCounts(nodes)
     for (const node of nodes) if ((read.get(nodeKey(node)) ?? 0) >= (written.get(nodeKey(node)) ?? 0)) this.kept.add(node)
+    // Of several breaks, those with a backslash are the ones that the source holds.
+    const breaks = lines.flatMap((line) => slashedBreaks(line, line.type === 'line'))
+    if (back.flatMap(nodesBelow).filter(({ type }) => type === 'hard_break').length >= breaks.length) {
+      for (const node of breaks) if (!this.nodes.has(node)) this.kept.add(node)
+    }
     this.findUnread(lines, back)
   }
 

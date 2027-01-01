@@ -61,7 +61,8 @@ describe('signs without a text between them', () => {
 
   it.each<[string, Inline[], string, string[]]>([
     ['two', [unequal, arrow], '!===>\n', [`${NODE}0/children/0`, `${NODE}0/children/1`]],
-    ['two around an empty text', [unequal, text(''), arrow], '!===>\n', [`${NODE}0/children/0`, `${NODE}0/children/2`]],
+    ['two around an empty text', [unequal, text(''), arrow], '!===>\n',
+      [`${NODE}0/children/0`, `${NODE}0/children/1`, `${NODE}0/children/2`]],
     ['the same beside another loss', [unequal, arrow, text('a\n\nb')], '!===>a\n\nb\n',
       [`${NODE}0/children/0`, `${NODE}0/children/1`, `${FIELD}0/children/2/value`]],
     ['two with a text between them', [unequal, text('a'), arrow], '!=a==>\n', []],
