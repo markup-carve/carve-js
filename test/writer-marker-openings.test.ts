@@ -1,5 +1,5 @@
-// C2-W-117, C2-W-124: a term marker alone on its line reads as text, so a break in front of its content is left out and
-// reported.
+// C2-W-117, C2-W-124: a heading or term marker alone on its line reads as text, so a break in front of its content is left
+// out and reported, and a heading that holds a CR alone is reported itself.
 import { describe, expect, it } from 'vitest'
 import { AST_VERSION, type DocumentNode } from '../src/ast.ts'
 import { parse, writeWithDiagnostics } from '../public/index.ts'
@@ -47,5 +47,19 @@ describe('a break in front of the content of a term', () => {
 
   it('keeps a break that has content in front of it', () => {
     expect(written(list([text('a'), BREAK, text('b')]))).toEqual({ source: ':: a\n   b\n: c\n', losses: [] })
+  })
+})
+
+describe('a heading that holds a CR alone', () => {
+  const heading = (...children: Inlines): Children => [{ type: 'heading', level: 2, children }]
+
+  it('is reported beside the small caps around the CR', () => {
+    expect(written(heading(caps(text('\r'))))).toEqual({ source: '== \r\n', losses: [
+      'structure-unspellable /children/0', 'structure-unspellable /children/0/children/0',
+      'field-unspellable /children/0/children/0/children/0/value'] })
+  })
+
+  it('is not reported with content beside the CR', () => {
+    expect(written(heading(caps(text('a\r')))).losses).not.toContain('structure-unspellable /children/0')
   })
 })

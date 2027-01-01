@@ -5,6 +5,7 @@ import {
   captionOf, childNodes, type DocumentNode, forEachSlot, isBlockParent, isBreak, isInlineParent, type Node, nodeAt,
 } from './ast.ts'
 import type { Diagnostic } from './diagnostics.ts'
+import { isBlank as leavesLinesEmpty } from './write-blank-content.ts'
 import { writesSlotOf } from './write-code-runs.ts'
 import { isEmptyLeaf } from './write-leaf-end.ts'
 import { type LostLineEnd, lostLineEnds } from './write-lost-line-ends.ts'
@@ -152,14 +153,18 @@ function unreportedIn(leaf: Step, { paths, lost }: Reported): string[] {
     .filter((at) => !isNamed(at)).map((at) => `${path}/children/${at}`)
 }
 
-/** The nodes of the heading `leaf`, by their paths, that lose a line end and have no report. That of a lost heading stands for them. */
+/**
+ * The nodes of the heading `leaf`, by their paths, that lose a line end and have no report. That of a lost heading stands for
+ * them. One that holds a CR alone loses it, and its marker reads back as text (C2-W-016, C2-W-124).
+ */
 function unreportedNodes({ node, ...place }: Step, { own, lost }: Reported): LostLineEnd[] {
   if (node.type !== 'heading' || lost.has(node)) return []
   const ends = lostLineEnds(node.children)
   if (ends.length === 0) return []
   const path = pathOf({ node, ...place })
-  return ends.map(([end, field]): LostLineEnd => [`${path}/children${end}`, field])
+  const nodes = ends.map(([end, field]): LostLineEnd => [`${path}/children${end}`, field])
     .filter(([end]) => !own.has(end) && !own.has(`${end}/value`))
+  return leavesLinesEmpty(node.children, true) ? [[path, null], ...nodes] : nodes
 }
 
 /**
