@@ -38,6 +38,19 @@ describe('migration of a deeply nested tree', () => {
       })
     }
 
+    it(`refuses a value that holds itself in contract ${version}, and keeps one that stands twice`, () => {
+      const quote: { type: string, children: object[] } = { type: 'block_quote', children: [] }
+      quote.children.push(quotes(3, quote))
+      assert.throws(() => migrateTree({ type: 'document', astVersion: version, children: [quote] }),
+        (error) => error instanceof CarveTreeError && error.reason === 'not-a-tree')
+      const data: { self?: object } = {}
+      data.self = data
+      assert.throws(() => migrateTree({ type: 'document', astVersion: version, children: [{ type: 'paragraph', children: [], data }] }), CarveTreeError)
+      const text = { type: 'paragraph', children: [{ type: 'text', value: 'x' }] }
+      const twice = { type: 'document', astVersion: version, children: [text, { type: 'block_quote', children: [text] }] }
+      assert.equal(migrateTree(twice).tree.children.length, 2)
+    })
+
     it(`refuses nesting past the limit of the reader in contract ${version} as the reader does`, () => {
       const document = { type: 'document', astVersion: version, children: [quotes(10_000, { type: 'paragraph', children: [] })] }
       for (const input of [document, { astVersion: version, document }]) {

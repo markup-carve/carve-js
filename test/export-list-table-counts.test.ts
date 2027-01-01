@@ -29,6 +29,11 @@ describe('counts above 10,000 of a list table in the Markdown export', () => {
     expect(codes.get('table-span-flattened')).toBeUndefined()
   })
 
+  it('does not count the zeros in front of a count', () => {
+    expect(run('header-rows=0000000002', 3, () => 'a').codes.get('table-header-row-demoted')).toBe(1)
+    expect(run('header-rows=0000000000', 3, () => 'a').codes).toEqual(run('header-rows=0', 3, () => 'a').codes)
+  })
+
   it('takes a count no number holds as every row there is', () => {
     expect(run(`header-rows=${'9'.repeat(400)}`, 3, () => 'a').codes.get('table-header-row-demoted')).toBe(2)
   })

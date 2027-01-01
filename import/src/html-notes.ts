@@ -136,7 +136,7 @@ export function noteHref(node: Html.Element, context: HtmlContext): string | und
   const hash = href?.indexOf('#') ?? -1
   if (href === undefined || hash <= 0 || context.baseUrl === undefined) return href
   const url = parsedUrl(href, context.baseUrl)
-  return url !== undefined && withoutFragment(url) === context.baseUrl ? href.slice(hash).trimEnd() : href
+  return url !== undefined && withoutFragment(url) === context.baseUrl ? href.slice(hash).replace(/[\0-\x20]+$/u, '') : href
 }
 
 /** Records the notes of every footnote section before the references to them are read. */

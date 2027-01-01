@@ -110,8 +110,12 @@ export function attributeKeys({ attrs, lang }: Pick<Node, 'attrs' | 'lang'>): st
 }
 
 /** A verbatim value without what a line end or a blank line changes in it. */
+export function unspaced(value: string): string {
+  return value.replaceAll(/\s+/gu, '')
+}
+
 export function verbatimKey(kind: string, value: string): string {
-  return `${kind} ${value.replaceAll(/\s+/gu, '')}`
+  return `${kind} ${unspaced(value)}`
 }
 
 /** The key of a target. A reference that is not resolved has none, an image without a source an empty one. */

@@ -27,6 +27,15 @@ describe('C2-M-062: a note reference that spells the address of its own page', (
     }
   })
 
+  it('keeps a no-break space at the end of the fragment', () => {
+    const notes = ['fn1', 'fn1\u00A0'].map((id) => `<li id="${id}"><p>${id.length}</p></li>`).join('')
+    const keyOf = (href: string) => JSON.stringify(importDocument(`<html><head><base href="${PAGE}"></head><body>
+<p>A<a href="${href}" role="doc-noteref">1</a></p><section role="doc-endnotes"><ol>${notes}</ol></section></body></html>`,
+    { from: 'html' }).tree.children)
+    expect(keyOf(`${PAGE}#fn1\u00A0`)).toBe(keyOf('#fn1\u00A0'))
+    expect(keyOf(`${PAGE}#fn1\u00A0`)).not.toBe(keyOf(`${PAGE}#fn1`))
+  })
+
   it.each([
     ['no base', `${PAGE}#fn1`, undefined],
     ['a relative base', `${PAGE}#fn1`, '/page'],

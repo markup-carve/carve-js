@@ -1,6 +1,7 @@
 // C2-W-005, C2-W-097: beside an open `^[` an alt text can read back in a form that does not read back in the image alone,
 // so `imageAlt` wrote a later one of its forms. Here the earlier ones are tested where the image stands (carve#8700).
 import { treesEqual } from './ast-json.ts'
+import { pushAll } from './arrays.ts'
 import {
   childNodes, type DocumentNode, type ImageNode, inlineTitleOf, isInlineParent, type Node, withoutCaption, writtenCaption,
 } from './ast.ts'
@@ -81,8 +82,9 @@ class NoteAlts {
     const title = inlineTitleOf(node)
     const leaves: Node[] = title === undefined ? [] : [{ type: 'paragraph', children: title }]
     if (isInlineParent(node)) leaves.push(caption === undefined ? node : withoutCaption(node))
-    else if (node.type !== 'table' || !this.w.alignTables) leaves.push(...childNodes(node).flatMap((child) => this.leavesOf(child)))
-    return caption === undefined ? leaves : [...leaves, ...this.leavesOf(caption)]
+    else if (node.type !== 'table' || !this.w.alignTables) for (const child of childNodes(node)) pushAll(leaves, this.leavesOf(child))
+    if (caption !== undefined) pushAll(leaves, this.leavesOf(caption))
+    return leaves
   }
 
   private edited(editsOf: (leaf: LeafTrials) => Edits): string {

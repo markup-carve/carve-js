@@ -220,6 +220,28 @@ function migrationInput(json: unknown): unknown {
   }
 }
 
+/** The walks below have no stack to overflow, so an object that holds itself is refused first. One that stands twice is fine. */
+function refuseCycle(root: object): void {
+  const open = new Set<object>()
+  const done = new Set<object>()
+  const pending: object[] = [root]
+  for (let value = pending.at(-1); value !== undefined; value = pending.at(-1)) {
+    if (open.has(value) || done.has(value)) {
+      pending.pop()
+      open.delete(value)
+      done.add(value)
+      continue
+    }
+    open.add(value)
+    const fields: Fields[string][] = Object.values(value)
+    for (const field of fields) {
+      if (typeof field !== 'object' || field === null || done.has(field)) continue
+      if (open.has(field)) throw new CarveTreeError('', 'not-a-tree', 'a value of the tree holds itself')
+      pending.push(field)
+    }
+  }
+}
+
 export function migrateTree(json: unknown, options: MigrateOptions = {}): MigrationResult {
   const input = migrationInput(json)
   const envelope = object(input) && input['type'] === undefined ? input : undefined
@@ -237,6 +259,7 @@ export function migrateTree(json: unknown, options: MigrateOptions = {}): Migrat
     return { tree: value, ...(envelope === undefined ? {} : { envelope: outputEnvelope(envelope, value) }),
       layout: layout(value), diagnostics: [] }
   }
+  refuseCycle(given)
   const [old, outer] = given['astVersion'] === '2.0' ? contract2(given, envelope, state) : [given, envelope]
   if (given['astVersion'] === '2.0') {
     try {

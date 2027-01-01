@@ -690,8 +690,10 @@ export function countValue(value: string | null): number {
   if (value === null) return -1
   if (value === '') return 1
   for (let p = 0; p < value.length; p++) if (!isAsciiDigit(value.charCodeAt(p))) return -1
+  let first = 0
+  while (value[first] === '0') first++
   // A count past any table takes every row, so its size is capped and not parsed.
-  return value.length > MAX_COUNT_DIGITS ? 10 ** MAX_COUNT_DIGITS : decimalValue(value, 0, value.length)
+  return value.length - first > MAX_COUNT_DIGITS ? 10 ** MAX_COUNT_DIGITS : decimalValue(value, first, value.length)
 }
 
 /**

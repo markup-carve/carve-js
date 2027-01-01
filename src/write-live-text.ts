@@ -9,7 +9,7 @@ import type { Diagnostic } from './diagnostics.ts'
 import { ByteCursor } from './positions.ts'
 import {
   attributeKeys, type Construct, constructsOf, CONTEXT, holdsCommentOpener, INLINE_TYPES, isFiller, isReferenceTarget,
-  lettersOf, type Place, pointerCounts, pointerOf, referenceKey, Reported, shownOf, verbatimKey,
+  lettersOf, type Place, pointerCounts, pointerOf, referenceKey, Reported, shownOf, unspaced, verbatimKey,
 } from './write-live-constructs.ts'
 import { type Losses, lossesOf, unescaped } from './write-live-losses.ts'
 import { TreeNodes } from './write-live-nodes.ts'
@@ -17,6 +17,7 @@ import { textMarks } from './write-live-marks.ts'
 import { Order, OrderPair } from './write-live-order.ts'
 import { attributePlaces, openerPlaces, type Places, placesByKey, type Spelled, spelledKeys } from './write-live-places.ts'
 import { TakenLines } from './write-live-taken.ts'
+import { TickedTexts } from './write-live-ticks.ts'
 import {
   type BlockSpelling, CopiedSources, Copies, constructsIn, leftOutOf, lettersOfSource, type SourceRun,
 } from './write-live-copied.ts'
@@ -321,16 +322,6 @@ function constructs(root: DocumentNode, watch?: Watch, reported?: Reported, read
 /** The losses with the extensions whose fallback is written for their source. */
 type CopyLosses = Losses & { leftOut?: ReadonlySet<Node> }
 
-/** What stands between each backtick run of `text` and the next one of its length. */
-function betweenTicks(text: string): string[] {
-  const nextOfLength = new Map<number, number>()
-  return [...text.matchAll(/`+/gu)].reverse().flatMap(({ 0: { length }, index }) => {
-    const closer = nextOfLength.get(length)
-    nextOfLength.set(length, index)
-    return closer === undefined ? [] : [text.slice(index + length, closer)]
-  })
-}
-
 function holdsInlines(node: Node): boolean {
   return INLINE_TYPES.has(node.type) && (childNodes(node).length > 0 || (node.type === 'inline_extension' && node.source !== undefined))
 }
@@ -361,9 +352,9 @@ class Expected {
   /** The last letters up to the end of each code span of the tree. */
   private readonly codeEnds = new Set<string>()
   /** The code spans that the texts would read as. */
-  private readonly quoted = new Set<string>()
-  /** The letters of those that run over the marks between the texts. */
-  private readonly quotedLetters = new Set<string>()
+  private readonly quoted = new TickedTexts(unspaced)
+  /** Those that run over the marks between the texts, by their letters. */
+  private readonly quotedLetters = new TickedTexts(lettersOf, TEXT_END)
   private fenced = false
   /** Whether a text holds a code fence, and whether a value of several lines does, as a math span or a data cell. */
   private readonly codeFence = { text: false, value: false }
@@ -434,7 +425,7 @@ class Expected {
   /** Notes what stands between two backtick runs of one length in the texts of `nodes`, and which marks they hold. */
   private quote(nodes: readonly Node[], parent: Node): void {
     if (this.crossesMarks && !INLINE_TYPES.has(parent.type) && nodes.some(holdsInlines)) {
-      for (const value of betweenTicks(textBelow(nodes))) if (value.includes(TEXT_END)) this.quotedLetters.add(lettersOf(value))
+      this.quotedLetters.add(textBelow(nodes))
     }
     const text = nodes.map((node) => node.type === 'text' ? node.value : '').join('')
     const values = nodes.map((node) => node.type !== 'text' && 'value' in node ? String(node.value) : '')
@@ -443,8 +434,7 @@ class Expected {
     this.commented ||= holdsCommentOpener(text)
     this.codeFence.text ||= text.includes(CODE_FENCE)
     this.codeFence.value ||= values.some((value) => value.includes(CODE_FENCE))
-    if (!text.includes(CODE_MARK)) return
-    for (const value of betweenTicks(text)) this.quoted.add(verbatimKey('code', value))
+    if (text.includes(CODE_MARK)) this.quoted.add(text)
   }
 
   count(key: string): number {
@@ -459,15 +449,11 @@ class Expected {
   comesFromText(construct: Construct): boolean {
     const { key, part, node, place, trail } = construct
     if (place.inCell && this.split.has(key)) return false
-    if (part === 'code') return (this.quoted.has(key) || this.isQuoted(node)) && !this.codeEnds.has(trail)
+    if (part === 'code') return (this.quoted.has(shownOf(node)) || this.quotedLetters.has(shownOf(node))) && !this.codeEnds.has(trail)
     if (part === 'comment') return this.commented && !isFiller(construct)
     if (node.type === 'definition_term') return part !== 'node' || this.count(key) === 0
     if (node.type === 'div') return part !== 'node' || this.fenced
     return node.type !== 'footnote_ref' || part !== 'node' || this.noted || !this.hasFootnote
-  }
-
-  private isQuoted(node: Node): boolean {
-    return this.quotedLetters.size > 0 && this.quotedLetters.has(lettersOf(shownOf(node)))
   }
 
   /** Whether the element at `spelling` is known: it stands in a reported value, or in the place of a node with its attributes. */
