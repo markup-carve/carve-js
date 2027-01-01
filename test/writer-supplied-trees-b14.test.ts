@@ -100,4 +100,14 @@ describe('a supplied tree with a loss', () => {
     expect(source).toBe('::foo[q]{class="a\r b"}\n')
     expect(diagnostics.map(({ path }) => path)).toEqual(['/children/0/attrs'])
   })
+
+  it.each([['a %% z', '[a][]\\ |\n+ [z][]q'], ['a]z', '[a][]\\ |\n+ [z][]q'], ['a\\]z', '[a][a\\]z]\\ |\n+ [z][a\\]z]q'], ['a z', '[a][a z]\\ |\n+ [z][a z]q']])(
+    'C2-W-067, C2-W-117: keeps the text behind a split reference with the key %j', (key, spelled) => {
+      const link = node('link', [text('a'), node('hard_break'), text('z')], { refForm: 'collapsed', key, namespace: 'link', href: '/u' })
+      const { source } = writeWithDiagnostics({ type: 'document', astVersion: '3.0', extensions: [], children: [
+        node('table', [body(cell(link, text('q')))], { columns: [node('table_column')] }),
+        node('link_reference_definition', undefined, { key, href: '/u', namespace: 'link' }),
+      ] } as unknown as DocumentNode)
+      expect(source).toBe(`| ${spelled} |\n\n[${key}]: /u\n`)
+    })
 })

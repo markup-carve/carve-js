@@ -3,6 +3,7 @@
 import type { Inline, InlineParent, Node, RubyNode, TableCellNode } from './ast.ts'
 import { pushAll } from './arrays.ts'
 import { setStandIn, standIn } from './diagnostics.ts'
+import { endsLabel } from './write-pending-note.ts'
 import type { LineEndLosses } from './write-trim.ts'
 
 type Mark = Extract<Inline, InlineParent>
@@ -35,8 +36,9 @@ function partOf(run: SplitMarks, mark: Mark, children: Inline[], first: boolean)
   const part = { ...mark, children } as Mark
   delete part.pos
   // The text of a part is not the label of a collapsed or shortcut reference. A key with an escaped pipe has no full
-  // form in a cell, since the cell takes that backslash (C2-B-169), so such a link keeps its form and the loss report.
-  if (part.type === 'link' && part.key !== undefined && !ESCAPED_PIPE.test(part.key)) part.refForm = 'full'
+  // form in a cell, since the cell takes that backslash (C2-B-169), and one that ends the label early has none
+  // at all, so such a link keeps its form and the loss report.
+  if (part.type === 'link' && part.key !== undefined && !ESCAPED_PIPE.test(part.key) && !endsLabel(part.key)) part.refForm = 'full'
   if (!first && part.attrs?.id !== undefined) {
     const { id: _, ...attrs } = part.attrs
     if (Object.keys(attrs).length > 0) part.attrs = attrs
