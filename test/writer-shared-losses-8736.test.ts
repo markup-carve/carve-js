@@ -96,3 +96,15 @@ describe('a lost node has one report, at the node', () => {
     expect(write(block)).toEqual([source, losses])
   })
 })
+
+describe('an extension that its source gives back has no report', () => {
+  const wiki = (body: string): Inline => ({ type: 'inline_extension', name: 'x.y', version: '1', children: [], fallback: [text('q')],
+    source: { form: 'inline', name: 'wiki', body } })
+  it('beside a cell that loses a line break', () => {
+    expect(write(row([wiki('m')], [text('a\n\nb')]))).toEqual(['| :wiki[m] | a  b |\n', ['field /0/0/0/1/0/0/value']])
+  })
+
+  it('but is reported where its source does not read back', () => {
+    expect(write(row([wiki('m')], [wiki('a]b'), text('a\n\nb')]))[1]).toContain('structure /0/0/0/1/0/0')
+  })
+})
