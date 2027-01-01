@@ -41,3 +41,19 @@ describe('a no-break space at a line end is written as the character', () => {
     expect(write(row([text('x'), space, text('y')]))).toEqual(['| x\\ y |\n', []])
   })
 })
+
+describe('a span beside a lost break or blank takes the escapes it takes alone', () => {
+  const SOURCE = '[\\^\\{t\\=\\"\\^\\[\\"\\}\\^\\[a\\]]{.c}'
+  const span = (): Inline => ({ type: 'span', attrs: { classes: ['c'] }, children: [text('^{t="^["}^[a]')] })
+  it.each<[string, Block, string, string[]]>([
+    ['a tab at the start of a heading', { type: 'heading', level: 1, children: [text('\t'), text('x'), span()] },
+      `= \tx${SOURCE}\n`, ['field /0/0/value']],
+    ['a soft break at the end', paragraph(text('x'), span(), soft), `x${SOURCE}\n`, ['structure /0/2']],
+    ['a blank line', paragraph(span(), soft, soft, text('z')), `${SOURCE}\n\nz\n`, ['structure /0/2']],
+    ['a line feed', paragraph(span(), text('\nb')), `${SOURCE}\nb\n`, ['field /0/1/value']],
+    ['an empty text at the end', paragraph(text('x'), span(), text('')), `x${SOURCE}\n`, ['structure /0/2']],
+    ['an empty text between two spans', paragraph(span(), text(''), span()), `${SOURCE}${SOURCE}\n`, ['structure /0/1']],
+  ])('%s', (_, block, source, losses) => {
+    expect(write(block)).toEqual([source, losses])
+  })
+})
