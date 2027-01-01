@@ -48,4 +48,9 @@ describe('a supplied tree', () => {
     expect(written(node('line_block', [node('line', [text('a'), space, text('', { lang: 'de' })])]))).toEqual(
       ['::: |\na\u00A0\n:::\n', ['structure /children/0/children/0/children/1', 'field /children/0/children/0/children/2/lang']])
   })
+
+  it('C2-W-116, C2-W-124: leaves out a mark around a ruby without pairs and reports both', () => {
+    expect(written(paragraph(text('b '), strong(node('ruby', undefined, { pairs: [] })), text(' c')))).toEqual(
+      ['b  c\n', ['structure /children/0/children/1', 'structure /children/0/children/1/children/0']])
+  })
 })
