@@ -139,4 +139,12 @@ describe('a supplied tree with a loss', () => {
     expect(written(line(math, mark))).toEqual(['::: |\n$`c\nd`/y/\n:::\n', ['structure /children/0/children/0/children/0']])
     expect(written(line(mark, math, mark))[1]).toContain('structure /children/0/children/0/children/1')
   })
+
+  it('C2-W-117, C2-L-036: compares the bodies behind a lost comment with their own in the source', () => {
+    const comment = node('comment', undefined, { form: 'braced', value: 'c' })
+    const table = node('table', [comment, node('table_body', [], { rowHeadColumns: 1 }), node('table_body', [], { rowHeadColumns: 2 })],
+      { columns: [node('table_column')] })
+    expect(written(table)).toEqual(['{table body-rows=0,0 body-header-cols=1,2}\n```csv\n```\n',
+      ['field /children/0/columns', 'structure /children/0/children/0']])
+  })
 })
