@@ -64,7 +64,8 @@ class WorstFall {
     this.fall = Math.max(this.fall, this.below)
     this.below = Math.max(0, this.below - step)
     this.textFall = Math.max(this.textFall, this.textBelow)
-    this.textBelow = Math.max(0, this.textBelow - this.textStep(at))
+    // Capped, since the sums of many such steps would not fit where they are saved.
+    this.textBelow = Math.min(ANY, Math.max(0, this.textBelow - this.textStep(at)))
     if (percent) this.mayHideLine()
     if (startsLine) {
       this.textBelow = this.below
