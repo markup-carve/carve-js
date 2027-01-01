@@ -21,7 +21,7 @@ export const INLINES = [
   'xref',
 ]
 const TABLE_GROUPS = ['table_head', 'table_body', 'table_foot']
-const DOCUMENT_CHILDREN = [
+export const DOCUMENT_CHILDREN = [
   ...BLOCKS, 'footnote', 'link_reference_definition', 'abbreviation_def', 'snippet_definition', 'citation_definition', 'frontmatter',
 ]
 export const COMMON = ['type', 'id', 'attrs', 'data', 'pos', 'segments', 'metadata', 'dir', 'lang']

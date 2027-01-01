@@ -49,8 +49,9 @@ export function extensionRun(node: BlockExtensionNode, direct = false): number {
   return spelling === null ? 0 : DIV_PREFIX.exec(spelling)![0].length
 }
 
-/** The longest colon run among the blocks below `node`, or 0. */
+/** The longest colon run among the blocks below `node`, or 0. C2-N-080: the blocks of an include are never written. */
 export function runsBelow(w: ColonRuns, node: Node): number {
+  if (node.type === 'include') return 0
   const known = w.colonRuns.get(node)
   if (known !== undefined) return known
   let longest = 0
