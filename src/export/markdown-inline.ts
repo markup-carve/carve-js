@@ -2,8 +2,8 @@
 // spell falls back to inline HTML (escaped where it is author content) or flattens, and the flattening is reported.
 
 import {
-  type Attrs, type AutolinkNode, isBreak, type EmphasisNode, type ImageNode, type Inline, type LinkNode, type MentionNode, type Node, type NodeHandlers,
-  type StrongNode, type TagNode
+  type Attrs, type AutolinkNode, isBreak, type EmphasisNode, type ImageNode, type Inline, type LinkNode, type MentionNode, type Node,
+  type NodeHandlers, type StrongNode, type TagNode
 } from '../ast.ts'
 
 import { isUrlAllowed } from '../html-attributes.ts'
