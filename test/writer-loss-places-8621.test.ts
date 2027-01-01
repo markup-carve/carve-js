@@ -24,11 +24,11 @@ function write(children: Block[], fields: Partial<DocumentNode> = {}): [source: 
 
 describe('the fields of the document node (carve#8565)', () => {
   it.each<[Partial<DocumentNode>, string[]]>([
-    [own, ['f /data/x.y']],
-    [{ data: { 'x.y': 1, 'a.b': { q: 2 } } }, ['f /data/a.b', 'f /data/x.y']],
+    [own, ['f /extensions', 'f /data/x.y']],
+    [{ data: { 'x.y': 1, 'a.b': { q: 2 } } }, ['f /extensions', 'f /data/a.b', 'f /data/x.y']],
     [{ metadata: { date: '2026-01-01' } }, ['f /metadata/date']],
     [{ metadata: { title: [{ type: 'text', value: 'm' }] } }, ['f /metadata/title']],
-    [{ ...own, lang: 'de', metadata: { keywords: ['k'] } }, ['f /metadata/keywords', 'f /lang', 'f /data/x.y']],
+    [{ ...own, lang: 'de', metadata: { keywords: ['k'] } }, ['f /extensions', 'f /metadata/keywords', 'f /lang', 'f /data/x.y']],
     [{ data: { 'carve.annotation': { ids: ['z'] } } }, []],
   ])('are reported for %j', (fields, losses) => {
     expect(write([paragraph(text('a'))], fields)).toEqual(['a\n', losses])
