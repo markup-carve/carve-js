@@ -47,8 +47,16 @@ class OpenElements {
   /** For each line, the first one behind it that starts with a space. */
   private nextIndented: Int32Array | undefined
 
+  /** Whether each closing tag so far closed an element of these lines. */
+  private matched = true
+
   constructor(lines: readonly string[]) {
     this.lines = lines
+  }
+
+  /** Whether the lines so far close what they open and nothing else. */
+  isBalanced(): boolean {
+    return this.matched && this.names.length === 0
   }
 
   isBlockLine(line: string): boolean {
@@ -117,6 +125,7 @@ class OpenElements {
   private close(name: string, endsBlock: boolean): void {
     // The heading ends its line, and raw HTML in it can leave a div of its own open.
     const at = this.heading >= 0 && name === 'div' && endsBlock ? this.heading : this.names.lastIndexOf(name)
+    if (at < 0) this.matched = false
     if (at < 0 || (at === this.heading && !endsBlock)) return
     this.names.length = at
     if (at <= this.heading) this.heading = -1
@@ -137,6 +146,55 @@ export function indentHtml(html: string, level: number): string {
     if (!block) return line
     return level > 0 ? '  '.repeat(level) + line : line.slice(Math.min(-2 * level, /^ */.exec(line)![0].length))
   }).join('\n')
+}
+
+const DEFERRED = /^( *)<carve-deferred-(\d+)\/>$/
+
+/**
+ * The bodies of nested blocks. Each is indented once at the end and not again for every block around it: a line of its
+ * own stands for it, which the blocks around it move as they would move its lines.
+ */
+export class NestedBodies {
+  private readonly bodies: { lines: readonly string[], blocks: readonly boolean[] }[] = []
+
+  /** `indentHtml(html, level)`, with one line for `html` where its lines move alike in every balanced block around it. */
+  indent(html: string, level: number): string {
+    const lines = html.split('\n')
+    if (lines.length < 2 || html.includes(' role="heading"')) return indentHtml(html, level)
+    const open = new OpenElements(lines)
+    const blocks = lines.map((line, at) => {
+      const block = open.isBlockLine(line)
+      open.follow(line, at)
+      return block
+    })
+    if (!open.isBalanced()) return indentHtml(html, level)
+    this.bodies.push({ lines, blocks })
+    return `${'  '.repeat(level)}<carve-deferred-${this.bodies.length - 1}/>`
+  }
+
+  /** `html` with each body in the place of its line. */
+  fill(html: string): string {
+    if (this.bodies.length === 0) return html
+    const output: string[] = []
+    const open = [{ lines: html.split('\n') as readonly string[], blocks: undefined as readonly boolean[] | undefined, indent: '', at: 0 }]
+    for (let frame = open[0]; frame !== undefined; frame = open[open.length - 1]) {
+      const at = frame.at++
+      const line = frame.lines[at]
+      if (line === undefined) {
+        open.pop()
+        continue
+      }
+      const found = DEFERRED.exec(line)
+      const indent = frame.blocks?.[at] === true ? frame.indent : ''
+      if (found === null) output.push(indent + line)
+      else open.push({ ...this.bodies[Number(found[2])]!, indent: indent + found[1]!, at: 0 })
+    }
+    return output.join('\n')
+  }
+}
+
+export function indentBody(bodies: NestedBodies | undefined, html: string, level: number): string {
+  return bodies === undefined ? indentHtml(html, level) : bodies.indent(html, level)
 }
 
 export function inside(html: string): string {
@@ -168,12 +226,12 @@ export function quoteLevel(html: string): number {
   return Math.floor((/(?:^|\n)( *)$/.exec(prefix)?.[1]?.length ?? 0) / 2)
 }
 
-export function replaceQuoteBody(html: string, body: string, level: number): string {
+export function replaceQuoteBody(html: string, body: string, level: number, bodies: NestedBodies | undefined): string {
   const start = html.indexOf('<blockquote')
   const open = start < 0 ? -1 : html.indexOf('>', start) + 1
   const close = html.lastIndexOf('</blockquote>')
   if (open < 1 || close < open) return html
-  return html.slice(0, open) + (body === '' ? '\n' : `\n${indentHtml(body, level + 1)}\n${'  '.repeat(level)}`)
+  return html.slice(0, open) + (body === '' ? '\n' : `\n${indentBody(bodies, body, level + 1)}\n${'  '.repeat(level)}`)
     + html.slice(close)
 }
 
