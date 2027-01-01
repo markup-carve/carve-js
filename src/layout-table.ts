@@ -70,11 +70,8 @@ interface CellWalk {
 /** Adds the wrap of the fragment that starts at the source offset `fragment`. */
 function addWrap(walk: CellWalk, fragment: number, path: string, offset: number): void {
   const rows = walk.table.rows
-  // carve#6691: a cell over several columns holds them in column order, so a fragment can lie before the last one.
-  if (rows[walk.row]!.start > fragment || (walk.line > 0 && continuationRows(walk.src, walk.table, walk.row)[walk.line]! > fragment)) {
-    walk.row = walk.home
-    walk.line = 0
-  }
+  // carve#6691: a cell over several columns holds the fragments of each row in column order, so one can lie before the last one.
+  if (walk.line > 0 && continuationRows(walk.src, walk.table, walk.row)[walk.line]! > fragment) walk.line = 0
   let row = walk.row
   while (row < rows.length && rows[row]!.end < fragment) row++
   if (row >= rows.length || rows[row]!.start > fragment) return

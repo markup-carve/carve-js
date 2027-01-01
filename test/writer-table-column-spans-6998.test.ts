@@ -52,9 +52,11 @@ describe('carve-js#6998: a column span in a joined cell', () => {
     expect(written(5, [link({ colspan: 3 }), note(), words('a`b')], wide).losses).toEqual(['field 0/0/colspan', 'structure 0/1'])
   })
 
-  it('reports the column span and the row span of one cell', () => {
+  it('reports the column span of a cell whose row span stands, and the columns that its marks add (C2-W-145)', () => {
     expect(written(4, [link({ colspan: 2, rowspan: 2 }), note(), words('a`b')], below).losses)
-      .toEqual(['field 0/0/rowspan', 'field 0/0/colspan', 'structure 0/1'])
+      .toEqual(['field /0/columns', 'field 0/0/colspan', 'structure 0/1'])
+    expect(written(4, [link({ colspan: 2, rowspan: 2 }), note(), words('a`b')], plain('q', 'r')).losses)
+      .toEqual(['field 0/0/colspan', 'structure 0/1'])
   })
 
   it('reports no span whose marks stand behind the joined cell', () => {

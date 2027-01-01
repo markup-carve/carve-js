@@ -31,11 +31,11 @@ describe('C2-W-145: a span count that no mark cell covers is written with span m
       '<tr><td>e</td><td>f</td></tr></table>').source).toBe('| a | b | c |\n| ^ | d | ^ |\n| ^ | e | f |\n')
   })
 
-  it('writes the colspan of a cell with both counts and reports its rowspan', () => {
+  it('writes both counts of a cell with the marks of both (carve#8906)', () => {
     expect(imported('<table><tr><td rowspan="2" colspan="2">a</td><td>b</td></tr><tr><td>c</td></tr>' +
       '<tr><td>1</td><td>2</td><td>3</td></tr></table>')).toEqual({
-      source: '| a | < | b |\n| c |\n| 1 | 2 | 3 |\n',
-      codes: ['field-unspellable /children/0/children/0/children/0/children/0/rowspan'],
+      source: '| a | < | b |\n| ^ | < | c |\n| 1 | 2 | 3 |\n',
+      codes: [],
     })
   })
 

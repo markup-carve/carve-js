@@ -48,9 +48,10 @@ describe('a supplied colspan past 1,000', () => {
     expect(render(source)).toContain('<td colspan="1501">a</td>')
   })
 
-  it('reports the row span of the cell too', () => {
+  it('writes the row span of the cell with the columns of the limit (C2-W-145, carve#8906)', () => {
     const rows = [[cell('a', { colspan: COUNT, rowspan: 2 }), cell('b')], [cell('c')]]
-    expect(written(doc(table(rows, 1001)))[1]).toEqual([`field-unspellable ${CELL}/colspan`, `field-unspellable ${CELL}/rowspan`])
+    const marks = ' < |'.repeat(999)
+    expect(written(doc(table(rows, 1001)))).toEqual([`| a |${marks} b |\n| ^ |${marks} c |\n`, [`field-unspellable ${CELL}/colspan`]])
   })
 
   it('reports each cell past the limit', () => {

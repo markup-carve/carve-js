@@ -126,6 +126,32 @@ function markdownAlignments(table: TableNode): (TableCellNode['align'] | undefin
 
 interface Frame { node: Node, path: string }
 
+/**
+ * Uses up one row of the row span over `column`. `covered` holds the rows left by column, negative for each column of a
+ * cell but its first.
+ */
+function takeRow(covered: number[], column: number): void {
+  const left = covered[column] ?? 0
+  covered[column] = left > 0 ? left - 1 : left === -1 ? 0 : left + 1
+}
+
+function isLaterColumn(covered: readonly number[], column: number): boolean {
+  return (covered[column] ?? 0) < 0
+}
+
+/** The first column from `column` on that no row span covers. Each one before it uses up a row. */
+function firstFree(covered: number[], column: number): number {
+  let free = column
+  while ((covered[free] ?? 0) !== 0) takeRow(covered, free++)
+  return free
+}
+
+function coverBelow(covered: number[], column: number, { colspan = 1, rowspan = 1 }: TableCellNode): void {
+  const below = rowspan - 1
+  covered[column] = below
+  for (let at = column + 1; at < column + colspan; at++) covered[at] = below === 0 ? 0 : -below
+}
+
 class Assessment {
   private readonly diagnostics: TableFinding[] = []
   private readonly pending = new Map<TableField, TableFinding[]>()
@@ -256,22 +282,24 @@ class Assessment {
     const marked = row.children.some(cell => cell.span !== undefined)
     let column = 0
     let horizontalEnd = 0
+    // C2-B-172: whether the cell to the left joined a cell above, which the `<` marks for its other columns join too.
+    let joinedRow = false
     const columns: number[] = []
     row.children.forEach((cell, index) => {
-      if (!marked) while ((covered[column] ?? 0) > 0) {
-        covered[column] = (covered[column] ?? 0) - 1
-        column++
-      }
+      if (!marked) column = firstFree(covered, column)
       columns.push(column)
       const width = cell.colspan ?? 1
       if (cell.span === 'rowspan') {
-        if ((covered[column] ?? 0) === 0) this.add(`${path}/children/${index}`, 'cell-span', 'flattened')
-        else covered[column] = (covered[column] ?? 0) - 1
+        joinedRow = (covered[column] ?? 0) > 0
+        if (joinedRow) takeRow(covered, column)
+        else this.add(`${path}/children/${index}`, 'cell-span', 'flattened')
       } else if (cell.span === 'colspan') {
-        if (column >= horizontalEnd) this.add(`${path}/children/${index}`, 'cell-span', 'flattened')
+        if (joinedRow && isLaterColumn(covered, column)) takeRow(covered, column)
+        else if (column >= horizontalEnd) this.add(`${path}/children/${index}`, 'cell-span', 'flattened')
       } else {
+        joinedRow = false
         horizontalEnd = column + width
-        for (let at = column; at < horizontalEnd; at++) covered[at] = (cell.rowspan ?? 1) - 1
+        coverBelow(covered, column, cell)
       }
       column += marked ? 1 : width
     })

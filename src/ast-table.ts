@@ -183,17 +183,22 @@ function compactEmptyCell(ctx: TreeContext, node: BlockNode, index: number, last
   return bodyHeader ? LINT_EMPTY_HEADER_CELL : LINT_EMPTY_CELL
 }
 
-/**
- * The cells of one row with the cells of its span marks back at their columns (C2-A-092).
- * `covered` holds, per column, how many further rows a cell above still spans.
- */
-function rowCells(ctx: TreeContext, row: BlockNode, covered: number[], rowEnd: number, bodyHeader: boolean): TableCellNode[] {
+/** By the first column of a cell above: how many further rows it still spans, and its columns where it spans any. */
+interface Covered {
+  rows: number[]
+  columns: number[]
+}
+
+/** The cells of one row with the cells of its span marks back at their columns (C2-A-092). */
+function rowCells(ctx: TreeContext, row: BlockNode, covered: Covered, rowEnd: number, bodyHeader: boolean): TableCellNode[] {
   const cells: TableCellNode[] = []
   const marks: Marks = { row, next: 0 }
   const takeCovered = (): void => {
-    while (cells.length < covered.length && covered[cells.length]! > 0) {
-      covered[cells.length]!--
+    while (cells.length < covered.rows.length && covered.rows[cells.length]! > 0) {
+      const column = cells.length
+      covered.rows[column]!--
       cells.push(coveredCell(ctx, 'rowspan', marks))
+      for (let more = 1; more < covered.columns[column]!; more++) cells.push(coveredCell(ctx, 'colspan', marks))
     }
   }
   const formed: TableCellNode[] = []
@@ -205,7 +210,8 @@ function rowCells(ctx: TreeContext, row: BlockNode, covered: number[], rowEnd: n
     cells.push(cell)
     if (node.start >= rowEnd) formed.push(cell)
     for (let more = 1; more < (cell.colspan ?? 1); more++) cells.push(coveredCell(ctx, 'colspan', marks))
-    covered[column] = (cell.rowspan ?? 1) - 1
+    covered.rows[column] = (cell.rowspan ?? 1) - 1
+    if (cell.rowspan !== undefined) covered.columns[column] = cell.colspan ?? 1
   }
   takeCovered()
   if (formed.length > 0 && isHeaderRow(cells.filter((cell) => !formed.includes(cell)))) for (const cell of formed) cell.header = true
@@ -239,7 +245,7 @@ function rowComment(ctx: TreeContext, start: number, marker: number, lineEnd: nu
   return place(ctx, { type: 'comment', form: 'line', value: commentValue(ctx.src.slice(marker + 2, lineEnd), false) }, start, lineEnd)
 }
 
-function rowNode(ctx: TreeContext, row: BlockNode, covered: number[], rowEnd: number, bodyHeader: boolean): TableRowNode {
+function rowNode(ctx: TreeContext, row: BlockNode, covered: Covered, rowEnd: number, bodyHeader: boolean): TableRowNode {
   const firstEnd = rowRangeEnd(ctx.src, row)
   const joined = firstEnd < row.end
   const out: TableRowNode = { type: 'table_row', children: rowCells(ctx, row, covered, joined ? firstEnd : row.end + 1, bodyHeader) }
@@ -264,7 +270,7 @@ interface RowCursor {
   /** The row index of the next row that is no comment. */
   index: number
   group: GroupRows
-  covered: number[]
+  covered: Covered
   /** The end of the last comment in `groups.trailing`. */
   trailingEnd: number
 }
@@ -289,7 +295,7 @@ function flushTrailing(groups: Groups, cursor: RowCursor, rowStart: number): voi
 function addRow(ctx: TreeContext, groups: Groups, cursor: RowCursor, child: BlockNode): void {
   flushTrailing(groups, cursor, child.start)
   // C2-B-174: a row span does not cross the head boundary.
-  if (cursor.index === cursor.headRows) cursor.covered = []
+  if (cursor.index === cursor.headRows) cursor.covered = { rows: [], columns: [] }
   const [body, header] = bodyRow(groups, cursor.index - cursor.headRows)
   if (cursor.index < cursor.headRows) cursor.group = groups.head
   else cursor.group = cursor.index < cursor.footStart ? body : groups.foot
@@ -321,7 +327,7 @@ function sortRows(ctx: TreeContext, node: BlockNode, comment: CommentBuilder, at
   partitionBodies(groups, bodyPartition(attributes, rowCount - node.rowFacts - headRows))
   const cursor: RowCursor = {
     headRows, footStart: rowCount - node.rowFacts, index: 0, group: headRows > 0 ? groups.head : bodyRow(groups, 0)[0],
-    covered: [], trailingEnd: 0,
+    covered: { rows: [], columns: [] }, trailingEnd: 0,
   }
   for (const child of node.children!) {
     if (child.kind !== COMMENT) {

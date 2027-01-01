@@ -33,10 +33,15 @@ const supersededImportCases: ReadonlySet<string> = new Set<string>([
   'test-html-c0df670900',
 ])
 // Ruled expectations that correct a pinned fixture, until the spec pin moves past them.
-const correctedExpectations: ReadonlyMap<string, Partial<Fixture['expected']>> = new Map<string, Partial<Fixture['expected']>>(
+const correctedExpectations: ReadonlyMap<string, Partial<Fixture['expected']>> = new Map<string, Partial<Fixture['expected']>>([
   // carve#9018, C2-M-022: a <br> in a code span is one space; the pinned rows join the text around it.
-  readJson<Fixture[]>(join(import.meta.dirname, '../import/test/fixtures/html-code-line-break-9018.json'))
-    .filter(({ id }) => id === 'test-html-8484e8b355' || id === 'test-html-a3482dcc8f').map(({ id, expected }) => [id, expected]))
+  ...readJson<Fixture[]>(join(import.meta.dirname, '../import/test/fixtures/html-code-line-break-9018.json'))
+    .filter(({ id }) => id === 'test-html-8484e8b355' || id === 'test-html-a3482dcc8f').map(({ id, expected }) => [id, expected] as const),
+  // carve#8906, C2-W-145: a cell with both counts is written with the marks of both; the pinned rows drop its rowspan.
+  ['test-html-8495b8fdcf', { carve: '| A | < | B |\n| ^ | < | C |\n', losses: [] }],
+  ['test-html-a08e375c45', { carve: '| a | < | b |\n| ^ | < | c |\n| 1 | 2 | 3 |\n', losses: [] }],
+  ['test-html-daf1ab6a11', { carve: '| a | < | b |\n| ^ | < | c |\n| 1 | 2 | 3 |\n', losses: [] }],
+])
 
 // carve#8832: with GFM the GitHub anchor of a heading wins over an equal generated id and over a match by case alone.
 const respelledFragments: ReadonlyMap<string, readonly [from: string, to: string]> = new Map([
