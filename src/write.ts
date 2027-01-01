@@ -561,7 +561,7 @@ type WriteArguments = [document: DocumentNode, options: WriteOptions | undefined
 export function writeTreeWithStats(...[document, options, ...rest]: WriteArguments): Written {
   const written = withEmptyHeadings(document, options, (tree, settings) => writeWithHeadings(tree, settings, ...rest))
   // The fields of the root stand in front of its blocks (C2-W-158).
-  written.output.diagnostics.unshift(...declarationLosses(document))
+  written.output.diagnostics.unshift(...declarationLosses(document, options?.extensions))
   return written
 }
 

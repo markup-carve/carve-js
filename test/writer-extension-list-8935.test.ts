@@ -60,6 +60,25 @@ describe('the extension list of a supplied document', () => {
     expect(written({ ...tree, extensions: [...own, NOTES] }, { extensions })[1]).toEqual([LOSS])
   })
 
+  it('C2-W-167: is reported where the parse of the written source with the same extensions declares an entry otherwise', () => {
+    const extensions = tabs().extensions
+    const tree = parse(TABS, { extensions })
+    const [own, ...rest] = tree.extensions!
+    const changed = (fields: Partial<ExtensionDeclaration>): [string, string[]] =>
+      written({ ...tree, extensions: [{ ...own!, ...fields }, ...rest] }, { extensions })
+    const source = write(tree, { extensions })
+    expect(own!.slots.length).toBeGreaterThan(0)
+    expect(changed({})).toEqual([source, []])
+    expect(changed({ required: true })).toEqual([source, [LOSS]])
+    expect(changed({ slots: [...own!.slots, 'more'] })).toEqual([source, [LOSS]])
+  })
+
+  it('C2-W-167: is no loss for a source form that a writer without the extension writes', () => {
+    const tree = parse(TABS, { extensions: tabs().extensions })
+    const extensions = tree.extensions!.map((entry) => ({ ...entry, required: false, slots: [...entry.slots].reverse() }))
+    expect(written({ ...tree, extensions })[1]).toEqual([])
+  })
+
   it('does not stop a source patch of another block', () => {
     const extensions = tabs().extensions
     const source = `${TABS}\nold\n`
