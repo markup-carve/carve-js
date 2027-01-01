@@ -76,6 +76,8 @@ export interface HtmlContext extends Context {
   labels: Readonly<Record<string, string>>
   alignmentClasses?: AlignmentClasses
   notes: Map<string, NoteEntry>
+  /** The absolute URL that the `<base>` of the document names, without its fragment. */
+  baseUrl?: string
   /** The footnotes the references named, in the order of the section. */
   footnotes: FootnoteNode[]
   /** C2-H-114: the abbreviation definitions read from templates, by key. */
