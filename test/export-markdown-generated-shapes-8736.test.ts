@@ -1,8 +1,10 @@
-// carve#8736: Markdown export of a fence behind a tab.
+// carve#8736: Markdown export of a fence behind a tab and of raw HTML that starts with empty lines.
 import { describe, expect, it } from 'vitest'
 import type { DocumentNode } from '../src/ast.ts'
+import { parse } from '../src/api.ts'
 import { toMarkdown } from '../src/export/index.ts'
 
+const markdown = (source: string): string => toMarkdown(parse(source)).output
 const code = { type: 'code_block', value: '\t```\nx\n' }
 
 describe('generated shapes of carve#8736', () => {
@@ -13,5 +15,12 @@ describe('generated shapes of carve#8736', () => {
     ['no container', code, '```\n\t```\nx\n```\n'],
   ])('writes a fence that a tab and three backticks do not close, in %s', (_, block, expected) => {
     expect(toMarkdown({ type: 'document', astVersion: '3.0', children: [block] } as DocumentNode).output).toBe(expected)
+  })
+
+  it.each([
+    ['a\n\n```=html\n\n\n<b>\n```\n\nb\n', 'a\n\n&lt;b&gt;\n\nb\n'],
+    ['a\n\n```=html\n\n\n```\n\nb\n', 'a\n\nb\n'],
+  ])('leaves out the empty lines at the start of raw HTML: %j', (source, expected) => {
+    expect(markdown(source)).toBe(expected)
   })
 })
