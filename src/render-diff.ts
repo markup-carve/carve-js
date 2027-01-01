@@ -689,7 +689,7 @@ function sameBlock(old: Node, next: Node, oldDoc: PlacedTree, nextDoc: PlacedTre
 }
 
 /** Includes nest deeper than the stack is sure to hold: a pair this many levels down is replaced whole. */
-const DEEPEST_PAIR = 800
+const DEEPEST_PAIR = 400
 
 /** A block marked inside is put together from its parts, which stand at its margin. */
 function changedBlock(old: Node, next: Node, oldDoc: PlacedTree, nextDoc: PlacedTree, options: RenderOptions | undefined): string {
