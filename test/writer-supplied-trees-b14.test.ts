@@ -71,4 +71,13 @@ describe('a supplied tree with a loss', () => {
     expect(written(paragraph(caps('/a/ /')))).toEqual(['\\/a/ /\n', ['structure /children/0/children/0']])
     expect(written(paragraph(text('b '), caps('*x* *'), text(' c')))[0]).toBe('b \\*x* * c\n')
   })
+
+  it('C2-W-117: gives a comment in front of a lost hard break no backslash', () => {
+    const comment = node('comment', undefined, { form: 'line', value: 'c' })
+    const block = (...children: unknown[]): Fields => node('div', [paragraph(...children)], { attrs: { classes: ['hardbreaks'] } })
+    const source = '::: \\\n%% c\n:::\n'
+    expect(written(block(comment, node('hard_break')))[0]).toBe(source)
+    expect(written(block(comment, text(''), node('hard_break')))).toEqual(
+      [source, ['structure /children/0/children/0/children/0', 'structure /children/0/children/0/children/2']])
+  })
 })
