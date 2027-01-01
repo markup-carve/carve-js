@@ -1,9 +1,10 @@
 // What resolution reads of content that is not written: unused footnote definitions and snippet definitions.
-import { childNodes, type FootnoteNode, forEachSlot, type Node } from './ast.ts'
+import { childNodes, type FootnoteNode, forEachSlot, type IncludeNode, type Node } from './ast.ts'
 import { attributesAct } from './include.ts'
 import type { Reference, Scope, Walk } from './resolve.ts'
 import { alignColumns } from './resolve-columns.ts'
 import { type Viewed, viewedSlots } from './resolve-views.ts'
+import { COPY_SCOPE } from './snippet-marks.ts'
 
 export function visitReference(node: Reference, walk: Walk): void {
   if (node.key === undefined) return
@@ -18,23 +19,30 @@ function readUnwritten(walk: Walk, { node, active }: Viewed): void {
   if (active && node.attrs?.id !== undefined && attributesAct(node)) walk.identified.push(node)
 }
 
+/** C2-N-092: gives the scope of the file that holds the snippet definition of a copy. */
+type ScopeOfCopy = (walk: Walk, origin: IncludeNode | null, current: Scope) => Scope
+
 /**
  * C2-A-109: a reference in a footnote definition that no reference uses, or that a duplicate lost to (C2-B-085), still
  * resolves, although the note is not written. Only its references and authored ids are read: it takes no number and no id.
  */
-function resolveUnwrittenFootnote(walk: Walk, footnote: FootnoteNode, scope: Scope): void {
-  walk.scope = walk.scopes.get(footnote) ?? scope
+function resolveUnwrittenFootnote(walk: Walk, footnote: FootnoteNode, outer: Scope, scopeOfCopy: ScopeOfCopy): void {
+  const own = walk.scopes.get(footnote) ?? outer
+  walk.scope = own
   const known = walk.identified.length
   let whole = true
-  const pending = viewedSlots(walk, { node: footnote, rendered: false, active: true })
+  const pending = viewedSlots(walk, { node: footnote, rendered: false, active: true }).map((below) => ({ ...below, scope: own }))
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+    const origin = COPY_SCOPE.get(next.node)
+    const scope = origin === undefined ? next.scope : scopeOfCopy(walk, origin, next.scope)
+    walk.scope = scope
     readUnwritten(walk, next)
     // A snippet copy can refer to a note in here, whose body was then read with the written notes.
     if (next.node.type === 'footnote' && walk.resolution.noteOf.has(next.node)) {
       whole = false
       continue
     }
-    for (const below of viewedSlots(walk, next)) pending.push(below)
+    for (const below of viewedSlots(walk, next)) pending.push({ ...below, scope })
   }
   if (whole) walk.unwrittenIds.set(footnote, walk.identified.slice(known))
 }
@@ -48,9 +56,18 @@ export function visitSnippetDefinition(walk: Walk, definition: Node): void {
   }
 }
 
-export function visitUnwritten(walk: Walk, children: readonly Node[], scope: Scope): void {
-  children.forEach((child) => {
-    if (child.type === 'include') visitUnwritten(walk, child.children ?? [], walk.scopes.get(child) ?? scope)
-    if (child.type === 'footnote' && !walk.resolution.noteOf.has(child)) resolveUnwrittenFootnote(walk, child, scope)
+export function visitUnwritten(walk: Walk, children: readonly Node[], top: Scope, scopeOfCopy: ScopeOfCopy): void {
+  const seen = new Set<FootnoteNode>()
+  const resolve = (note: FootnoteNode, scope: Scope): void => {
+    if (walk.resolution.noteOf.has(note) || seen.has(note)) return
+    seen.add(note)
+    resolveUnwrittenFootnote(walk, note, scope, scopeOfCopy)
+  }
+  const visit = (nodes: readonly Node[], scope: Scope): void => nodes.forEach((node) => {
+    if (node.type === 'include') visit(node.children ?? [], walk.scopes.get(node) ?? scope)
+    if (node.type === 'footnote') resolve(node, scope)
   })
+  visit(children, top)
+  // An include can stand in another block, such as a quote. The walk kept the scope of each definition in such a file.
+  for (const [node, scope] of [...walk.scopes]) if (node.type === 'footnote') resolve(node, scope)
 }

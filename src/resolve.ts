@@ -719,7 +719,7 @@ export function resolve(
   })
   visit(walk, document, null)
   visitNoteBodies(walk, top)
-  visitUnwritten(walk, document.children, top)
+  visitUnwritten(walk, document.children, top, scopeForCopy)
   const targets = findTargets(walk, mode, headingFor)
   const taken = reserveIds(walk)
   generateIds(walk, mode, taken, PUBLISHED_IDS.get(document))
@@ -762,7 +762,7 @@ export function headingIdsAlone(document: DocumentNode, mode: HeadingIds): Map<N
   const walk = newWalk(document, null, {})
   visit(walk, document, null)
   // No note is resolved here, so every footnote definition is read as unwritten and its ids are reserved (C2-H-024).
-  visitUnwritten(walk, document.children, walk.scope)
+  visitUnwritten(walk, document.children, walk.scope, scopeForCopy)
   const taken = reserveIds(walk)
   generateIds(walk, mode, taken)
   const ids = new Map<Node, string>()
