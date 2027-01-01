@@ -97,3 +97,64 @@ describe('C2-T-015, C2-T-053: a report path that names another file of the run',
     expect([loop.status, loop.stderr.slice(0, 25)]).toEqual([2, 'carve[output-unwritable]:'])
   })
 })
+
+describe('C2-T-015: a report path that leads to a file an include read', () => {
+  function including(): string {
+    const dir = temp()
+    for (const [name, text] of [['main.crv', 'a\n\n{{ child.crv }}\n'], ['child.crv', 'b\n'], ['deep.crv', '{{ sub/mid.crv }}\n'],
+      ['sub/mid.crv', '{{ leaf.crv }}\n'], ['sub/leaf.crv', 'c\n'], ['losing.crv', '{{ child.crv }}\n\n`<i>`{=html}\n'],
+    ] as const) writeFileSync(join(dir, name), text)
+    return dir
+  }
+
+  it.each([
+    [['render', '--report-includes', 'child.crv', 'main.crv']],
+    [['render', '--report-losses', 'child.crv', 'main.crv']],
+    [['render', '--report-losses', 'r.json', '--report-includes', 'child.crv', 'main.crv']],
+    [['render', '--report-losses', './sub/../child.crv', 'main.crv', '-o', 'out.html']],
+    [['render', '--to', 'markdown', '--report-losses', 'child.crv', 'main.crv']],
+    [['render', '--strict-losses', '--report-losses', 'child.crv', 'losing.crv']],
+    [['ast', '--report-includes', 'child.crv', 'main.crv']],
+    [['ast', '--view', 'render', '--report-includes', 'child.crv', 'main.crv']],
+    [['diagnostics', '--report-includes', 'child.crv', 'main.crv']],
+    [['render', '--report-losses', 'sub/leaf.crv', 'deep.crv']],
+    [['render', '--report-includes', 'sub/mid.crv', 'deep.crv']],
+    // The run stops at the first input, so it never looks for the second.
+    [['render', '--report-losses', 'child.crv', 'main.crv', 'missing.crv']],
+    [['render', '--include-root', '.', '--report-losses', 'child.crv', 'main.crv']],
+  ])('is refused before the product: %j', (args) => { expectRefused(including(), [args]) })
+
+  it('stops the run at the input with the include, behind the products of earlier ones', () => {
+    const dir = including()
+    const before = snapshot(dir)
+    const late = cli(dir, ['render', '--report-losses', 'sub/../sub/leaf.crv', 'b.crv', 'deep.crv', 'c.crv'])
+    expect([late.status, late.stdout, late.stderr.slice(0, 14)]).toEqual([2, '<p>b</p>\n', 'carve[usage]: '])
+    const first = cli(dir, ['render', '--report-losses', 'sub/leaf.crv', 'deep.crv', 'b.crv'])
+    expect([first.status, first.stdout]).toEqual([2, ''])
+    expect(snapshot(dir)).toEqual(before)
+  })
+
+  it.runIf(posix)('is refused behind symbolic and hard links on either side', () => {
+    const dir = including()
+    symlinkSync('child.crv', join(dir, 'link.crv'))
+    symlinkSync('link.crv', join(dir, 'link2'))
+    linkSync(join(dir, 'child.crv'), join(dir, 'hard'))
+    writeFileSync(join(dir, 'vialink.crv'), '{{ link.crv }}\n')
+    expectRefused(dir, [
+      ['render', '--report-losses', 'link2', 'main.crv'],
+      ['render', '--report-includes', 'hard', 'main.crv'],
+      ['render', '--report-includes', 'child.crv', 'vialink.crv'],
+      ['render', '--report-losses', 'link.crv', 'vialink.crv'],
+    ])
+  })
+
+  it('leaves a file alone that no include read', () => {
+    const dir = including()
+    for (const args of [['render', '--report-losses', 'c.crv', 'main.crv'], ['render', '--report-includes', 'sub/leaf.crv', 'main.crv'],
+      ['render', '--no-includes', '--report-losses', 'child.crv', 'main.crv'],
+      ['render', '--report-losses', 'new.json', '--report-includes', '-', 'main.crv', 'deep.crv']]) {
+      expect([args, cli(dir, args).status]).toEqual([args, 0])
+    }
+    expect(JSON.parse(readFileSync(join(dir, 'c.crv'), 'utf8'))).toMatchObject({ files: [{ file: 'main.crv' }] })
+  })
+})
