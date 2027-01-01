@@ -129,9 +129,9 @@ function quoteDepth(text: string): number {
 }
 
 function delimiter(text: string): boolean {
-  if (!text.includes('---') || !text.includes('|')) return false
+  if (!text.includes('-') || !text.includes('|')) return false
   const line = tableLine(text)
-  return line.includes('|') && /^\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)*\|?$/u.test(line)
+  return line.includes('|') && /^\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?$/u.test(line)
 }
 
 function columns(text: string, consumeSlash = false): number {
