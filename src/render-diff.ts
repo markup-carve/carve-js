@@ -6,6 +6,7 @@ import { includedTreesEqual, treeKey, TreeKeys, treesEqual } from './ast-json.ts
 import { render, renderTreeOutput, resolveDiffView, type ResolvedTree } from './api.ts'
 import { align, type Matcher, type Step } from './diff-align.ts'
 import { tokens } from './diff-tokens.ts'
+import { isIncludeParagraph } from './html-block-core.ts'
 import { captureValues, displayValues } from './html-diff-values.ts'
 import { comparableCode, DiffHighlights } from './html-highlights.ts'
 import { addIncludedBlocks, definitionRuns, notesDirective, relativeNotes, sameNoteHtml, UNWRITTEN } from './render-diff-notes.ts'
@@ -518,6 +519,11 @@ function listItemHtml(list: Node, item: Node, document: ResolvedTree, options: R
 /** The blocks of an item or description stand two levels below their list. */
 const ITEM_LEVELS = 2
 
+/** A block that render can write on the opening line of an item: C2-H-133 writes an unexpanded include as a paragraph. */
+function isLead(node: Node | undefined): node is Node {
+  return node?.type === 'paragraph' || isIncludeParagraph(node)
+}
+
 const LEAD_PARAGRAPH = /^(<p\b[^>]*>)([\s\S]*?)<\/p>(?:\n|$)/
 
 /**
@@ -533,7 +539,7 @@ function liftedLead(a: readonly Node[], b: readonly Node[], element: boolean, ol
     .map((step) => step === skip ? kept : renderBlockStep(step, oldDoc, nextDoc, options)).filter(Boolean).join('\n')
   const lifted = (open: string, text: string): string => element ? `${open}${text}</p>` : text
   if (lead?.next === undefined) return { first: '', rest: blocks() }
-  if (lead.old?.type === 'paragraph') {
+  if (lead.old?.type === lead.next.type) {
     const found = LEAD_PARAGRAPH.exec(renderBlockStep(lead, oldDoc, nextDoc, options))
     return found === null ? { first: '', rest: blocks() } : { first: lifted(found[1]!, found[2]!), rest: blocks(lead) }
   }
@@ -553,7 +559,7 @@ function nestedBlocksDiff(a: readonly Node[], b: readonly Node[], task: boolean,
   if (open === null) return nextHtml
   const control = taskCheckbox(nextHtml, open[0].length, task)
   const lead = nextHtml.slice(open[0].length + (control?.length ?? 0)).replace(/^ /, '')
-  const onLine = b[0]?.type === 'paragraph' && lead !== '' && !lead.startsWith('\n')
+  const onLine = isLead(b[0]) && lead !== '' && !lead.startsWith('\n')
   const oldInner = insideContainer(oldDoc, ITEM_LEVELS)
   const nextInner = insideContainer(nextDoc, ITEM_LEVELS)
   let { first, rest } = onLine ? liftedLead(a, b, /^<p[\s>]/.test(lead), oldInner, nextInner, options)
@@ -575,7 +581,7 @@ function markedBlocks(kind: 'old' | 'new', blocks: readonly Node[], task: boolea
   const inner = insideContainer(document, ITEM_LEVELS)
   const deleted = kind === 'old'
   const children = writtenBlocks(blocks)
-  const found = children[0]?.type === 'paragraph' && lead !== '' && !lead.startsWith('\n')
+  const found = isLead(children[0]) && lead !== '' && !lead.startsWith('\n')
     ? LEAD_PARAGRAPH.exec(fragment(inner, children[0], options, deleted)) : null
   const checkbox = control === undefined ? '' : `${control} `
   let first = ''
