@@ -1,11 +1,13 @@
 // Source bytes and includes shared by the CLI's file commands.
 import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { includeDependencies, type DocumentNode } from '../src/index.ts'
 import { type IncludeAnswer, type IncludeConfig, type IncludeRequest } from '../src/include-settings.ts'
 import { CliError } from './errors.ts'
-import { type ParsedArgs } from './flags.ts'
+import { type ParsedArgs, reportPaths } from './flags.ts'
 import { importText } from '../import/src/kit.ts'
 import { cliIncludes } from './include-fs.ts'
+import { reportReplaces } from './same-file.ts'
 
 /** C2-T-013: a file by its path as given, standard input as `<stdin>`. */
 export function nameOf(path: string): string {
@@ -35,6 +37,19 @@ export function importSource(bytes: Uint8Array, isBbcode: boolean): string {
 /** The texts of the included files the run read, by id, so that an entry of one counts its line there (C2-T-019). */
 export const includedTexts = new Map<string, string>()
 
+/** The paths of the included files the current input read. */
+export const includedPaths = new Set<string>()
+
+/** C2-T-015: once the includes of an input are resolved, and before its product: no report replaces a file they read. */
+export function checkIncludedReports(args: ParsedArgs): void {
+  const paths = [...includedPaths]
+  includedPaths.clear()
+  for (const report of paths.length === 0 ? [] : reportPaths(args.values)) {
+    const included = paths.find((path) => reportReplaces(report, path, 'input'))
+    if (included !== undefined) throw new CliError('usage', `the report ${report} cannot replace the included file ${included}`)
+  }
+}
+
 /** C2-T-018: the includes of an entry, unless `--no-includes` turns expansion off. */
 export function includesOf(path: string, args: ParsedArgs): { includes?: IncludeConfig } {
   if (args.values['includes'] === false) return {}
@@ -43,13 +58,16 @@ export function includesOf(path: string, args: ParsedArgs): { includes?: Include
   try { config = cliIncludes(path, typeof root === 'string' ? root : undefined) }
   catch (error) { throw new CliError('usage', `the include root cannot be read: ${String(error)}`) }
   if (config === null) return {}
-  const resolver = config.resolver
+  const { resolver, directory } = config
   const recorded = (request: IncludeRequest): IncludeAnswer => {
     const answer = resolver(request)
-    if ('text' in answer) includedTexts.set(answer.id, typeof answer.text === 'string' ? answer.text : lenientText(answer.text))
+    if ('text' in answer) {
+      includedTexts.set(answer.id, typeof answer.text === 'string' ? answer.text : lenientText(answer.text))
+      includedPaths.add(join(directory, answer.id))
+    }
     return answer
   }
-  return { includes: { ...config, resolver: recorded } }
+  return { includes: { ...(config.file === undefined ? {} : { file: config.file }), resolver: recorded } }
 }
 
 export function includeEntry(display: string, document: DocumentNode): object {

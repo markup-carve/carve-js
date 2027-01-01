@@ -38,6 +38,20 @@ const correctedExpectations: ReadonlyMap<string, Partial<Fixture['expected']>> =
   readJson<Fixture[]>(join(import.meta.dirname, '../import/test/fixtures/html-code-line-break-9018.json'))
     .filter(({ id }) => id === 'test-html-8484e8b355' || id === 'test-html-a3482dcc8f').map(({ id, expected }) => [id, expected]))
 
+// carve#8832: with GFM the GitHub anchor of a heading wins over an equal generated id and over a match by case alone.
+const respelledFragments: ReadonlyMap<string, readonly [from: string, to: string]> = new Map([
+  ['ticket-carve-8811-own-id', ['#x-2', '#x-3']],
+  ['test-gfm-581639aa77', ['#fn1', '#Fn1']],
+  ['test-gfm-b965d7c558', ['#fn1', '#Fn1']],
+  ['test-gfm-87b18e89ef', ['#foo', '#Foo']],
+])
+
+function withRespelledFragment(fixture: Fixture): Fixture {
+  const respelled = respelledFragments.get(fixture.id)
+  if (respelled === undefined) return fixture
+  return { ...fixture, expected: JSON.parse(JSON.stringify(fixture.expected).replaceAll(...respelled)) as Fixture['expected'] }
+}
+
 // Pinned djot cases whose outer list a later reading makes tight, with the Carve that reading writes.
 const tightOuterList: ReadonlyMap<string, string> = new Map<string, string>()
 
@@ -125,7 +139,8 @@ describe('shared import fixtures at the pinned spec commit', () => {
         expect(fixtureFile.format).toBe(format)
         return fixtureFile.cases.map(fixture => {
           const corrected = correctedExpectations.get(fixture.id)
-          return corrected === undefined ? withTightOuterList(fixture) : { ...fixture, expected: { ...fixture.expected, ...corrected } }
+          return corrected === undefined ? withRespelledFragment(withTightOuterList(fixture))
+            : { ...fixture, expected: { ...fixture.expected, ...corrected } }
         })
       })
       expect(new Set(cases.map(fixture => fixture.id)).size).toBe(cases.length)
@@ -152,7 +167,7 @@ describe('the overrides of the pinned import fixtures are not stale', () => {
   })
 
   it('replaces only pinned expectations that the engine fails', () => {
-    const overridden = new Set([...correctedExpectations.keys(), ...tightOuterList.keys()])
+    const overridden = new Set([...correctedExpectations.keys(), ...respelledFragments.keys(), ...tightOuterList.keys()])
     const results = allFixtures.filter(entry => overridden.has(entry.fixture.id))
       .map(entry => [entry.fixture.id, mismatches(entry.fixture, entry.from).join(', ') || null] as const)
     expect(judgeHolds(results, holdsOf(overridden, 'a ruling past the spec pin')).stale).toEqual([])

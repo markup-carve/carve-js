@@ -1,7 +1,7 @@
 // C2-I-104: the direction of a straight quote from its two neighbors. The parser, the writer's read-back check and
 // `smartTypographyTree` share it.
 import {
-  CHARACTER_CLASSES, CLASS_QUOTE_CLOSES_BEFORE, CLASS_QUOTE_OPENS_AFTER, CLASS_QUOTE_READS_NEXT,
+  CHARACTER_CLASSES, CLASS_QUOTE_CLOSES_BEFORE, CLASS_QUOTE_OPENS_AFTER, CLASS_QUOTE_READS_NEXT, CLASS_QUOTE_READS_PUNCTUATION,
 } from './inline-tables.ts'
 import { isBoundarySpace } from './unicode.ts'
 
@@ -23,6 +23,9 @@ export function readsNext(previous: number): boolean {
  * whitespace character before a break, and BEFORE_NODE before an opening mark, an opening bracket or an atom.
  */
 export function quoteOpens(previous: number, next: number): boolean {
-  if (readsNext(previous)) return !isBoundarySpace(next) && !inClass(next, CLASS_QUOTE_CLOSES_BEFORE)
+  if (readsNext(previous)) {
+    // A value behind an equals sign may start with punctuation, as in `ext=".crv"`.
+    return !isBoundarySpace(next) && !(inClass(previous, CLASS_QUOTE_READS_PUNCTUATION) && inClass(next, CLASS_QUOTE_CLOSES_BEFORE))
+  }
   return isBoundarySpace(previous) || previous === LEFT_SINGLE || previous === LEFT_DOUBLE || inClass(previous, CLASS_QUOTE_OPENS_AFTER)
 }

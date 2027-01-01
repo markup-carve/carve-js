@@ -141,8 +141,12 @@ export function singleHeadingAnchor(children: Inline[], id: string): Map<string,
   return anchorIds(reader.found)
 }
 
-/** The heading ids a fragment can stand for without being one. */
+/** What a fragment of a GFM document can name. */
 export interface FragmentTargets {
+  /** The ids the author wrote, in raw HTML or on a node. */
+  authored: ReadonlySet<string>
+  /** Every id of the rendered document. */
+  ids: ReadonlySet<string>
   /** The one id by its lower case, or null where several ids differ in case only: those stay as written (carve#3323). */
   aliases: ReadonlyMap<string, string | null>
   anchors: ReadonlyMap<string, string>
@@ -150,12 +154,12 @@ export interface FragmentTargets {
 
 export interface FragmentMatch { id: string, reason: string }
 
-/** The heading a decoded fragment names that is no id of the document itself. */
-export function fragmentHeading(fragment: string, { aliases, anchors }: FragmentTargets): FragmentMatch | undefined {
+/** The id a decoded fragment names: its meaning on GitHub wins over an equal generated id (carve#8832). */
+export function fragmentTarget(fragment: string, { authored, ids, aliases, anchors }: FragmentTargets): FragmentMatch | undefined {
+  if (authored.has(fragment)) return { id: fragment, reason: 'an id of the document' }
   const alias = aliases.get(fragment.toLowerCase())
-  if (alias === null) return undefined
-  const id = anchors.get(fragment.normalize('NFC')) ?? alias
-  if (id === undefined) return undefined
+  const id = anchors.get(fragment.normalize('NFC')) ?? (ids.has(fragment) ? fragment : alias)
+  if (id === undefined || id === null) return undefined
   const caseOnly = id === alias
   return { id, reason: caseOnly ? 'the one heading id it matches without regard to case' : 'the id of the heading with that GitHub anchor' }
 }

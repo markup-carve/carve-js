@@ -1,9 +1,9 @@
 import { change, type Context, type Visit } from '../context.ts'
 import { type Node01 } from '../engines.ts'
 
-/** C2-I-104: the characters before a quote that make its next neighbor decide, and those that then close it. */
-const READS_NEXT = new Set([':', '='])
-const CLOSES_BEFORE = new Set([' ', '\t', '\n', '\u00a0', '.', ',', ';', ':', '!', '?', ')', ']'])
+/** C2-I-104: the characters before a quote that make its next neighbor decide, each with the neighbors that then close it. */
+const SPACES = [' ', '\t', '\n', '\u00a0']
+const CLOSES_BEFORE = new Map([[':', new Set([...SPACES, '.', ',', ';', ':', '!', '?', ')', ']'])], ['=', new Set(SPACES)]])
 const TEXTS = new Set(['text', 'escaped_text', 'smart_punctuation'])
 const BREAKS = new Set(['soft_break', 'hard_break', 'non_breaking_space'])
 
@@ -18,12 +18,14 @@ function neighbor(visit: Visit, step: 1 | -1): Node01 | undefined {
 export function closesBehindColon(ctx: Context, visit: Visit): boolean {
   const before = neighbor(visit, -1)
   // The last colon of a symbol is no colon to the quote behind it.
-  if (before?.pos === undefined || !TEXTS.has(before.type) || !READS_NEXT.has(ctx.src[before.pos.endOffset - 1] ?? '')) return false
+  if (before?.pos === undefined || !TEXTS.has(before.type)) return false
+  const closesBefore = CLOSES_BEFORE.get(ctx.src[before.pos.endOffset - 1] ?? '')
+  if (closesBefore === undefined) return false
   const next = neighbor(visit, 1)
   if (next === undefined || BREAKS.has(next.type)) return true
   if (!TEXTS.has(next.type)) return false
   const at = next.pos?.startOffset ?? visit.node.pos!.endOffset
-  return CLOSES_BEFORE.has(ctx.src[ctx.src[at] === '\\' ? at + 1 : at] ?? '')
+  return closesBefore.has(ctx.src[ctx.src[at] === '\\' ? at + 1 : at] ?? '')
 }
 
 /** U-451: 0.1 opened every quote behind `:` or `=`; the opening glyph keeps the ones that 0.2 closes. */

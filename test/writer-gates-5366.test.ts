@@ -61,14 +61,16 @@ it.each([
   ["x{-'\\-}", "x\\{-'-}\n"],
   ['x<\\="{*', 'x\\<="\\{*\n'],
   ["x<\\='{/", "x\\<='\\{/\n"],
+  // C2-I-104: behind the equals sign the quote opens before a colon, and behind the glyph of the bare `<=` it closes.
+  ['x<\\=":n[', 'x\\<=":n\\[\n'],
 ])('C2-W-088: a quote read in another direction in the same round %j', (input, expected) => {
   expect(bothPaths(input)).toEqual([expected, expected])
 })
 
 // C2-W-125, case seven: where the text before the quote changes in the same round, its left neighbor takes no backslash.
 it.each([
-  // C2-I-104: a colon behind the quote closes it on either side of the change, so the bracket needs none either.
-  ['x<\\=":n[', 'x\\<=":n[\n'],
+  // C2-I-104: a space behind the quote closes it on either side of the change, so the bracket needs none either.
+  ['x<\\=" n[', 'x\\<=" n[\n'],
   // carve#8098: `<=` behind `<` is text, so neither `<` takes a backslash.
   ['x<<\\="', 'x<<="\n'],
 ])('C2-W-125: the neighbors of a quote behind a changing text %j', (input, expected) => {

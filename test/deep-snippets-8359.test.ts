@@ -105,14 +105,15 @@ describe('deep snippet copies (carve#8359)', () => {
     const result = renderWithDiagnostics(doc, { renderers: { [name]: { version: '1',
       render: (node, host) => element('span', [], [element('span', [], [host.inlines(node.children)])]),
     } } })
-    expect(result.html).toBe(`<p>${'<span>'.repeat(1024)}X${'</span>'.repeat(1024)}</p>`)
-    expect(result.diagnostics).toEqual([])
+    // C2-X-092: 256 of the 512 calls nest, and the next node writes its fallback.
+    expect(result.html).toBe(`<p>${'<span>'.repeat(512)}F${'</span>'.repeat(512)}</p>`)
+    expect(result.diagnostics.map(({ code }) => code)).toEqual(['extension-renderer-failed'])
     const blocks = renderWithDiagnostics(doc, { renderers: { [name]: { version: '1',
       render: (node, host) => node.type === 'inline_extension'
         ? host.blocks([{ type: 'paragraph', children: node.children }]) : host.blocks(node.children),
     } } })
-    expect(blocks.html).toBe(`${'<p>'.repeat(513)}X${'</p>'.repeat(513)}`)
-    expect(blocks.diagnostics).toEqual([])
+    expect(blocks.html).toBe(`${'<p>'.repeat(257)}F${'</p>'.repeat(257)}`)
+    expect(blocks.diagnostics.map(({ code }) => code)).toEqual(['extension-renderer-failed'])
   })
 
   it('allows a block renderer to finish the same node at a different indentation depth', () => {

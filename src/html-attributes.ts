@@ -42,7 +42,8 @@ export interface Render {
   /** The ids in use, each hyphen-led prefix of them, and the order of additions, so a failed renderer can undo its own. */
   usedIds: { ids: Set<string>, prefixes: Set<string>, generated: Set<string>, log: [Set<string>, string][] }
   renderInlineExtension: (node: InlineExtensionNode) => ExtensionWriter
-  activeExtensions?: { nodes: Map<Node, Set<number>>, count: number }
+  /** C2-X-092: the nodes whose renderer calls run now, outermost first, and those that reached the limit among them. */
+  activeExtensions?: { nodes: Node[], exhausted: Set<Node> }
   failedExtension: BlockExtensionNode | InlineExtensionNode | null
   /** The block extension whose renderer returned core content, which holds its own indentation. */
   coreExtension: Node | null

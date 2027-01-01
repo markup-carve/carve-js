@@ -1,7 +1,7 @@
 // C2-H-219, C2-H-222: raw HTML that a failed renderer wrote and that is put back keeps no empty marker in an HTML diff
 // (carve-js#6724).
 import { describe, expect, it } from 'vitest'
-import { type Block, type DocumentNode, parse, renderDiff, type RenderOptions } from '../src/index.ts'
+import { type Block, type DocumentNode, type Inline, parse, renderDiff, type RenderOptions } from '../src/index.ts'
 
 type Renderers = NonNullable<RenderOptions['renderers']>
 
@@ -20,8 +20,15 @@ function read(source: string, names: readonly string[]): DocumentNode {
   return document
 }
 
+/** A paragraph that throws where it is written, behind the raw HTML. */
+function broken(): Block {
+  const code: Inline = { type: 'code', value: '' }
+  Reflect.deleteProperty(code, 'value')
+  return { type: 'paragraph', children: [code] }
+}
+
 const renderers: Renderers = {
-  'org.example.fails': { version: '1', render: (node, host) => host.blocks([...node.children as Block[], node as Block], host.blockDepth) },
+  'org.example.fails': { version: '1', render: (node, host) => host.blocks([...node.children as Block[], broken()], host.blockDepth) },
   'org.example.empty': { version: '1', render: () => ({ type: 'text', value: '' }) },
 }
 

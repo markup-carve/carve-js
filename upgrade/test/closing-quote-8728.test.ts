@@ -45,7 +45,8 @@ describe('U-451 writes the opening glyph for a quote that 0.2 closes', () => {
     expect(result.check).toBe('pass')
   })
 
-  it.each(['key:"value" and a="b"\n', 'key:"*value*"\n', 'key:"`code`"\n', '\'He said "Note:"\'\n', "key:'90s\n"])(
+  it.each(['key:"value" and a="b"\n', 'key:"*value*"\n', 'key:"`code`"\n', '\'He said "Note:"\'\n', "key:'90s\n",
+    'path="./data", ext=".crv" and sep=",".\n', "a='.b' c='\\\\.d'\n"])(
     'leaves %j, which reads the same in both versions', (source) => {
       const result = upgrade(source)
       expect(result.output).toBe(source)

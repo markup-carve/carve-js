@@ -36,7 +36,7 @@ import { PROFILES } from '../src/render-tables.ts'
 import { CliError, type CliCategory } from './errors.ts'
 import { diffFiles, mergeFiles } from './tree-commands.ts'
 import { importDirectory } from './import-command.ts'
-import { includeEntry, includedTexts, includesOf, importSource, lenientText, nameOf, readBytes, strictText } from './source-input.ts'
+import { checkIncludedReports, includedPaths, includeEntry, includedTexts, includesOf, importSource, lenientText, nameOf, readBytes, strictText } from './source-input.ts'
 export { CliError, classifyCliError, type CliCategory, type CliFailure, INTERNAL_STATUS } from './errors.ts'
 
 /** C2-T-027: the codes of the render-loss channel, which `--allow-loss` takes. */
@@ -330,16 +330,20 @@ function checkExportProfileLength(source: string, args: ParsedArgs): void {
   if (limit >= 0 && utf8Length(source) > limit) throw new CarveInputError(profile, limit)
 }
 
+function headingIdsOf(args: ParsedArgs): Pick<RenderOptions, 'headingIds'> {
+  const headingIds = args.values['heading-ids'] as RenderOptions['headingIds']
+  return headingIds === undefined ? {} : { headingIds }
+}
+
 function exportFile(path: string, display: string, bytes: Uint8Array, args: ParsedArgs, target: ExportTarget): FileResult {
   if (args.values['id-prefix'] !== undefined) throw new UsageError('--id-prefix is only an option of HTML render')
   const fromAst = args.values['from-ast'] === true
   const source = fromAst ? '' : lenientText(bytes)
   if (!fromAst) checkExportProfileLength(source, args)
   // The export resolves with the heading ids of this parse (C2-H-022), as `render` does.
-  const headingIds = args.values['heading-ids'] as RenderOptions['headingIds']
-  const ids = headingIds === undefined ? {} : { headingIds }
-  const parsed = fromAst ? null : parseWithDiagnostics(bytes, { ...includesOf(path, args), ...registered(), ...ids })
+  const parsed = fromAst ? null : parseWithDiagnostics(bytes, { ...includesOf(path, args), ...registered(), ...headingIdsOf(args) })
   const document = parsed === null ? tree(strictText(path, bytes)) : parsed.tree
+  checkIncludedReports(args)
   const settings = exportSettings(args, target)
   const result = exportTo(target, document, settings)
   const entries = [...(parsed?.diagnostics ?? []), ...result.diagnostics]
@@ -385,9 +389,12 @@ function renderFile(path: string, display: string, bytes: Buffer, args: ParsedAr
   const file: FileResult = { status: 0, losses: { file: display,
     diagnostics: located(locationSource, retained), suppressed } }
   if (args.values['report-includes'] !== undefined) {
-    const document = fromAst ? input as DocumentNode : parseWithDiagnostics(bytes, includeOptions).tree
+    // The heading ids decide which section an include takes, and with it the files it reads.
+    const document = fromAst ? input as DocumentNode
+      : parseWithDiagnostics(bytes, { ...includeOptions, ...registered(), ...headingIdsOf(args) }).tree
     file.includes = includeEntry(display, document)
   }
+  checkIncludedReports(args)
   const strictLosses = args.values['strict-losses'] === true && losses.length > 0
   if (strictLosses) process.stderr.write(`carve[render-loss]: ${display}: ${losses.length} render losses under --strict-losses\n`)
   if (retained.length > 0) process.stderr.write(lines(display, locationSource, retained))
@@ -417,11 +424,13 @@ function astFile(path: string, display: string, bytes: Uint8Array, args: ParsedA
   const includes = includesOf(path, args)
   if (args.values['view'] === 'render') {
     const view = renderView(bytes, { ...includes, ...registered() })
+    checkIncludedReports(args)
     if (args.values['positions'] === false) omitViewPositions(view)
     emit(`${encodeRenderView(view)}\n`)
     return { status: 0, includes: includeEntry(display, view) }
   }
   const document = parse(bytes, { positions: args.values['positions'] !== false, ...includes, ...registered() })
+  checkIncludedReports(args)
   emit(`${args.values['envelope'] === true ? encodeEnvelope(document) : encodeTree(document)}\n`)
   return { status: 0, includes: includeEntry(display, document) }
 }
@@ -553,6 +562,7 @@ function flattenFile(path: string, display: string, bytes: Uint8Array, args: Par
 /** C2-T-032: the entries of the parse channel, status 0 whatever they report. */
 function diagnosticsFile(path: string, display: string, bytes: Uint8Array, args: ParsedArgs): FileResult {
   const result = parseWithDiagnostics(bytes, includesOf(path, args))
+  checkIncludedReports(args)
   const entries = result.diagnostics.filter((entry) => entry.channel === 'parse')
   if (args.values['json'] !== true) emit(lines(display, bytes, entries))
   const report = { file: display, diagnostics: located(bytes, entries), suppressed: result.suppressedDiagnostics }
@@ -775,6 +785,7 @@ export function run(args: ParsedArgs): number {
   if (problem !== null) throw new CliError('usage', problem)
   const files = args.files.length === 0 ? ['-'] : args.files
   includedTexts.clear()
+  includedPaths.clear()
   rawHtmlEscaped = false
   standard = standardExtensions(args)
   const collected: Collected = { diagnostics: [], losses: [], includes: [] }
