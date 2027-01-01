@@ -270,10 +270,11 @@ function spellLineEnds(nodes: Node[], atLineEnd: boolean, run: Trimming): void {
   if (lost === null || run.inValue || !nodes.some((node) => node.type === 'non_breaking_space')) return
   const spelled: Node[] = []
   const before = lost.length
+  const firstContent = nodes.findIndex((node) => !isBreak(node))
   for (let at = 0; at < nodes.length; at++) {
     const node = nodes[at]
     if (node === undefined) break
-    const end = node.type === 'non_breaking_space' ? spaceAtLineEnd(nodes, at, atLineEnd, run) : null
+    const end = node.type === 'non_breaking_space' ? spaceAtLineEnd(nodes, at, atLineEnd, at === firstContent, run) : null
     if (end === null) {
       spelled.push(node)
       continue
@@ -288,13 +289,16 @@ function spellLineEnds(nodes: Node[], atLineEnd: boolean, run: Trimming): void {
   for (const [at, node] of spelled.entries()) nodes[at] = node
 }
 
-/** The space `nodes[at]` and the CR behind it, as a line end takes them, or null where the space ends no line. */
-function spaceAtLineEnd(nodes: readonly Node[], at: number, atLineEnd: boolean, run: Trimming): LineEndLosses | null {
+/**
+ * The space `nodes[at]` and the CR behind it, as a line end takes them, or null where the space ends no line. `isAlone`: only
+ * breaks stand in front of it.
+ */
+function spaceAtLineEnd(nodes: readonly Node[], at: number, atLineEnd: boolean, isAlone: boolean,
+  run: Trimming): LineEndLosses | null {
   const space = nodes[at]
   if (space === undefined) return null
   const behind = filledIndex(nodes, at + 1)
   // In a cell a line break is a space, so only the end of the content ends the line. Alone there, the escape keeps the cell.
-  const isAlone = nodes.slice(0, at).every(isBreak)
   if (run.lost === null) return atLineEnd && !isAlone && behind === nodes.length ? [[space, null]] : null
   const cr = nodes[behind]
   const hasCr = cr?.type === 'text' && ONLY_CR.test(cr.value)

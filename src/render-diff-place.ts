@@ -6,9 +6,8 @@ import { RAW_WRITTEN } from './html-extensions.ts'
 import { indentHtml, type NestedBodies } from './render-diff-layout.ts'
 import { inert } from './render-diff-inert.ts'
 import { type RenderOptions } from './options.ts'
-import { carryNodeMarks } from './snippet-marks.ts'
 import { snapshot } from './snapshot.ts'
-import { carrySnippetBudget } from './snippet-marks.ts'
+import { carryNodeMarks, carrySnippetBudget } from './snippet-marks.ts'
 
 /**
  * A resolved tree and the place of its blocks. Their HTML is indented by `depth`, the number of open sections. `base`

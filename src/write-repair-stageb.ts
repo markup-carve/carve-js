@@ -1,5 +1,5 @@
 // Stage B writer group repair and diagnostic accounting.
-import { treesEqual } from './ast-json.ts'
+import { treeKey } from './ast-json.ts'
 import { pushAll } from './arrays.ts'
 import {
   BRACKET_OPEN, CODE_MARK, LINE_COMMENT, NOTE_PREFIX,
@@ -740,7 +740,7 @@ function firstOfRepeatedBreaks(group: readonly Node[]): Set<Node> {
 function reportCollapsedInlines(w: RepairWriter, expected: readonly Node[], actual: readonly Node[],
   survivingBreaks: ReadonlySet<Node>): void {
   const pending: [Node, Node][] = []
-  const splitOff = new Map<Node, readonly Node[]>()
+  const splitOff = new Map<Node, NodesInLines>()
   const blocks = withReadBlocks(expected, actual)
   for (let at = 0; at < Math.min(blocks.length, actual.length); at++) {
     const tree = blocks[at]
@@ -756,35 +756,85 @@ function reportCollapsedInlines(w: RepairWriter, expected: readonly Node[], actu
       const readChildren = slots.get(path) ?? []
       const children = withReadBlocks(nodes, readChildren)
       if (children.length > 1 && readChildren.length === 1 && readChildren[0]?.type === 'text') {
-        reportCollapsedSlot(w, tree, children, survivingBreaks, splitOff.get(read) ?? [])
+        reportCollapsedSlot(w, tree, children, survivingBreaks, splitOff.get(read))
       } else {
         // C2-W-124: a line feed in a value splits a line of a line block, and what stands behind it reads back in the next ones.
         const extra = tree.type === 'line_block' ? readChildren.length - children.length : 0
+        const lines = extra > 0 ? new LineNodes(readChildren, extra) : undefined
         for (let at = 0; at < Math.min(children.length, readChildren.length); at++) {
           const tree = children[at]
           const read = readChildren[at]
           if (tree === undefined || read === undefined) continue
           pending.push([tree, read])
-          if (extra > 0) splitOff.set(read, readChildren.slice(at + 1, at + 1 + extra).flatMap(childNodes))
+          if (lines !== undefined) splitOff.set(read, { lines, at })
         }
       }
     })
   }
 }
 
-/** The `nodes` that `read` does not hold. */
-function missingFrom(nodes: readonly Node[], read: readonly Node[]): readonly Node[] {
-  const left = [...read]
-  return nodes.filter((node) => {
-    const at = left.findIndex((other) => treesEqual(node, other))
-    if (at >= 0) left.splice(at, 1)
-    return at < 0
-  })
+/** The nodes in the lines of a line block, of which the parse gives `extra` more than the tree has. */
+class LineNodes {
+  private readonly lines: readonly Node[]
+  private readonly extra: number
+  /** The index of the line of each node, by the key of the node and in order. */
+  private places: Map<string, number[]> | undefined
+
+  constructor(lines: readonly Node[], extra: number) {
+    this.lines = lines
+    this.extra = extra
+  }
+
+  /** The `nodes` that the `extra` lines behind line `at` do not hold. */
+  missing(nodes: readonly Node[], at: number): readonly Node[] {
+    const places = this.places ??= this.index()
+    const used = new Map<string, number>()
+    return nodes.filter((node) => {
+      const key = treeKey(node)
+      const lines = places.get(key) ?? []
+      const next = used.get(key) ?? firstBehind(lines, at)
+      const line = lines[next]
+      if (line === undefined || line > at + this.extra) return true
+      used.set(key, next + 1)
+      return false
+    })
+  }
+
+  private index(): Map<string, number[]> {
+    const places = new Map<string, number[]>()
+    for (const [at, line] of this.lines.entries()) {
+      for (const node of childNodes(line)) {
+        const key = treeKey(node)
+        const lines = places.get(key)
+        if (lines === undefined) places.set(key, [at])
+        else lines.push(at)
+      }
+    }
+    return places
+  }
+}
+
+interface NodesInLines { readonly lines: LineNodes, readonly at: number }
+
+function notSplitOff(nodes: readonly Node[], splitOff: NodesInLines | undefined): readonly Node[] {
+  return splitOff === undefined ? nodes : splitOff.lines.missing(nodes, splitOff.at)
+}
+
+/** The index of the first entry of the ordered `lines` above `line`. */
+function firstBehind(lines: readonly number[], line: number): number {
+  let low = 0
+  let high = lines.length
+  while (low < high) {
+    const middle = (low + high) >> 1
+    if ((lines[middle] ?? line) > line) high = middle
+    else low = middle + 1
+  }
+  return low
 }
 
 /** A single parsed text can hide nodes or incompatible fields of adjacent text. */
 function reportCollapsedSlot(w: RepairWriter, owner: Node,
-  children: readonly Node[], survivingBreaks: ReadonlySet<Node>, splitOff: readonly Node[]): void {
+  children: readonly Node[], survivingBreaks: ReadonlySet<Node>, splitOff: NodesInLines | undefined): void {
   if (children.every((child) => child.type === 'text') && children.some(hasTextFields)) {
     const leading = children[0]
     if (leading?.type === 'text' && leading.value.length > 0 && leading.value.trim() === '' &&
@@ -798,7 +848,7 @@ function reportCollapsedSlot(w: RepairWriter, owner: Node,
   }
   const collapsed = children.filter((child) => child.type !== 'text' && !survivingBreaks.has(child))
   if (collapsed.length <= 1 && collapsed[0]?.type !== 'comment') return
-  for (const child of missingFrom(collapsed, splitOff)) loseUnread(w, child, null)
+  for (const child of notSplitOff(collapsed, splitOff)) loseUnread(w, child, null)
 }
 
 /** Adjacent text with incompatible fields coalesces to one node on readback. */
