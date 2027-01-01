@@ -57,3 +57,11 @@ it('keeps the report of a list behind one that loses a term without a report', (
   const outer = { type: 'list', marker: { kind: 'bullet', char: '-' }, spacing: 'tight', children: [item] } as Block
   expect(reports(outer)).toContain('structure /children/0/children/0/children/1')
 })
+
+it('compares more blocks than a call takes arguments', () => {
+  const split = (): Block => paragraph(text('x\0y'))
+  const between = Array.from({ length: 130_000 }, () => paragraph(text('x')))
+  const { diagnostics } = writeWithDiagnostics(
+    { type: 'document', astVersion: '3.0', extensions: [], children: [split(), ...between, split()] } as DocumentNode)
+  expect(diagnostics.map(({ path }) => path)).toEqual(['/children/0/children/0/value', '/children/130001/children/0/value'])
+})

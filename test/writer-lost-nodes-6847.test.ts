@@ -179,3 +179,13 @@ it('names a symbol behind a split text although an equal one stands in front of 
   const symbol = (): Inline => ({ type: 'symbol', name: 's' })
   expect(written(paragraph(symbol(), text('a\n\nb'), symbol()))).toEqual([':s:a\n\nb:s:\n', [`${FIELD}0/children/1/value`, `${NODE}0/children/2`]])
 })
+
+it('names no text behind a table whose last cell ends in a line comment', () => {
+  const comment = { type: 'comment', form: 'line', value: ' c' }
+  const cell = { type: 'table_cell', header: false, children: [{ type: 'cell_paragraph', children: [comment, text('abc')] }] }
+  const body = { type: 'table_body', children: [{ type: 'table_row', children: [cell] }] }
+  const table = { type: 'table', columns: [{ type: 'table_column' }], children: [body] } as unknown as Block
+  const [, reports] = written(table, paragraph(text('kept')), paragraph(text('x\n\ny')))
+  expect(reports.filter((report) => report.includes(' /children/1/'))).toEqual([])
+  expect(reports.some((report) => report.includes(' /children/0/'))).toBe(true)
+})

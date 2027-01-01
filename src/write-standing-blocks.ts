@@ -1,5 +1,6 @@
 // C2-W-124: a loss is reported at the node that did not read back. Behind a block that a blank line splits or that reads
 // back as another one, the comparison of the writer is off by a block and names nodes that the source holds.
+import { pushAll } from './arrays.ts'
 import { childNodes, type DocumentNode, isInlineParent, type Node, nodeAt } from './ast.ts'
 import { TreeKeys } from './ast-json.ts'
 import type { Diagnostic } from './diagnostics.ts'
@@ -98,7 +99,7 @@ export function withoutStandingBlocks(document: DocumentNode, diagnostics: Diagn
   if (diagnostics.length < 2) return diagnostics
   const blocks = new StandingBlocks(new Reports(diagnostics))
   const pending: Pair[] = [{ own: document, path: '', back: read() }]
-  for (let pair = pending.pop(); pair !== undefined; pair = pending.pop()) pending.push(...blocks.enter(pair))
+  for (let pair = pending.pop(); pair !== undefined; pair = pending.pop()) pushAll(pending, blocks.enter(pair))
   if (blocks.paths.size + blocks.shells.size === 0) return diagnostics
   // An empty text and the fields that the source cannot show are no part of the comparison.
   return diagnostics.filter(({ code, path }) => path === undefined || !(isIn(blocks.paths, path)

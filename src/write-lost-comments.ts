@@ -49,7 +49,7 @@ function commentsIn(document: DocumentNode, lost: ReadonlySet<string | undefined
       if (!writesSlotOf(node, step)) return
       children.forEach((child, at) => { visit(child, single ? `${path}/${step}` : `${path}/${step}/${at}`, isLost) })
     }, undefined, document.extensions)
-    if (node.type === 'table_cell') inCell = false
+    if (node.type === 'table_cell') [inCell, taking] = [false, undefined]
   }
   visit(document, '', false)
   return found
