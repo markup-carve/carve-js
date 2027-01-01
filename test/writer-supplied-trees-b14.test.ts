@@ -110,4 +110,11 @@ describe('a supplied tree with a loss', () => {
       ] } as unknown as DocumentNode)
       expect(source).toBe(`| ${spelled} |\n\n[${key}]: /u\n`)
     })
+
+  it('C2-W-117: takes the name of a tag for no column mark', () => {
+    const table = (first: Fields): Fields => node('table', [body(cell(first), node('table_cell', [node('cell_paragraph', [text('x')])], { header: false, colspan: 2 }),
+      node('table_cell', [], { header: false, span: 'colspan' }), cell(text('<')))], { columns: Array.from({ length: 4 }, () => node('table_column')) })
+    const at = '/children/0/children/0/children/0/children/0/children/0/children/0'
+    expect(written(table(node('tag', undefined, { name: '<' })))).toEqual(['| #< | x | < | \\< |\n', [`structure ${at}`]])
+  })
 })
