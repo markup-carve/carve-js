@@ -33,3 +33,18 @@ describe('the steps of a scan with many images and percent signs', () => {
     expect(four / one).toBeLessThan(5)
   })
 })
+
+it('finds the text notes around a place without sorting them again for each new one', async () => {
+  const { OffsetSpans } = await import('../src/text-notes.ts')
+  const addFromTheBack = (n: number) => (): void => {
+    const spans = new OffsetSpans()
+    for (let at = n; at > 0; at--) {
+      spans.add(at * 4, at * 4 + 2)
+      expect(spans.covers(at * 4 + 1)).toBe(true)
+      expect(spans.covers(at * 4 + 3)).toBe(false)
+    }
+  }
+  const one = await steps.count(addFromTheBack(500))
+  const four = await steps.count(addFromTheBack(2000))
+  expect(four / one).toBeLessThan(5)
+})

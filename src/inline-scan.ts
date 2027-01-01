@@ -298,7 +298,7 @@ function settleNote(state: InlineState, pos: number): void {
 /** The note at `start` is text. Where it is the first one, each read of the content has a pass that still opens it. */
 function passTextNote(state: InlineState, start: number): void {
   const { images, endedInNotes, noteRecord, textNotes } = state
-  if (!images.partsInNotes || endedInNotes.length > 0 || textNotes?.isFirst(start) !== true) return
+  if (!images.partsInNotes || endedInNotes.length > 0 || textNotes?.first !== start) return
   const told = noteRecord.signsBehind(start)
   if (told !== null) images.passNote(told, Math.max(start, images.settledNow, images.unsureTo) + 1)
 }

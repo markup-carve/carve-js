@@ -5,9 +5,13 @@
 /** Ranges of a content by their start, asked whether one of them holds an offset. */
 export class OffsetSpans {
   protected readonly spans = new Map<number, number>()
-  protected starts: number[] = []
+  /** The first start, or Infinity. */
+  first = Infinity
+  private starts: number[] = []
   /** Per entry of `starts`, the furthest end of the spans up to it. */
   private reach: number[] = []
+  /** Whether `starts` and `reach` hold every span. A span that shrinks can't be taken back from them. */
+  private isSorted = true
 
   get size(): number {
     return this.spans.size
@@ -19,24 +23,26 @@ export class OffsetSpans {
   }
 
   add(start: number, end: number): void {
-    const last = this.starts.at(-1) ?? -1
-    // A pass that settles notes adds them in source order, between two questions.
-    if (this.reach.length === this.spans.size && start > last) {
-      this.starts.push(start)
-      this.reach.push(Math.max(this.reach.at(-1) ?? -1, end))
-    } else this.reach = []
+    const known = this.spans.get(start)
     this.spans.set(start, end)
+    this.first = Math.min(this.first, start)
+    if (!this.isSorted) return
+    if (known !== undefined && end < known) {
+      this.isSorted = false
+      return
+    }
+    // Mostly the spans come in source order. One in front of others reaches over few of them.
+    let at = start > (this.starts.at(-1) ?? -1) ? this.starts.length : this.indexOf(start)
+    if (known === undefined) {
+      this.starts.splice(at, 0, start)
+      this.reach.splice(at, 0, Math.max(this.reach[at - 1] ?? -1, end))
+      at++
+    }
+    for (; at < this.reach.length && this.reach[at]! < end; at++) this.reach[at] = end
   }
 
-  /** Whether `pos` stands inside a span. */
-  covers(pos: number): boolean {
-    if (this.reach.length !== this.spans.size) {
-      this.starts = [...this.spans.keys()].sort((a, b) => a - b)
-      let furthest = -1
-      this.reach = this.starts.map((at) => (furthest = Math.max(furthest, this.spans.get(at)!)))
-    }
-    // Most places stand behind every span.
-    if ((this.reach[this.reach.length - 1] ?? -1) <= pos) return false
+  /** The index of the first start at or behind `pos`. */
+  private indexOf(pos: number): number {
     let low = 0
     let high = this.starts.length
     while (low < high) {
@@ -44,7 +50,21 @@ export class OffsetSpans {
       if (this.starts[middle]! < pos) low = middle + 1
       else high = middle
     }
-    return low > 0 && this.reach[low - 1]! > pos
+    return low
+  }
+
+  /** Whether `pos` stands inside a span. */
+  covers(pos: number): boolean {
+    if (!this.isSorted) {
+      this.starts = [...this.spans.keys()].sort((a, b) => a - b)
+      let furthest = -1
+      this.reach = this.starts.map((at) => (furthest = Math.max(furthest, this.spans.get(at)!)))
+      this.isSorted = true
+    }
+    // Most places stand behind every span.
+    if ((this.reach[this.reach.length - 1] ?? -1) <= pos) return false
+    const behind = this.indexOf(pos)
+    return behind > 0 && this.reach[behind - 1]! > pos
   }
 }
 
@@ -64,11 +84,6 @@ export class TextNotes extends OffsetSpans {
 
   override covers(pos: number): boolean {
     return super.covers(pos) || this.around?.covers(pos) === true
-  }
-
-  /** Whether no note stands in front of the one at `start`. */
-  isFirst(start: number): boolean {
-    return !this.covers(start) && this.starts[0] === start
   }
 
   /** Adds the starts of the notes to `into`. */
