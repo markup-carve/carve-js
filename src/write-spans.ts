@@ -73,7 +73,7 @@ class GroupMarks {
     this.added = false
     const cells = row.children
     for (let at = 0; at < cells.length; at++) this.place(cells, at)
-    this.takePending(undefined)
+    this.takePending(cells, cells.length)
     // A row span that no cell of this row reaches has no place in it.
     for (let at = this.column; at < this.pending.length; at++) {
       const held = this.pending[at]
@@ -97,7 +97,7 @@ class GroupMarks {
 
   private place(cells: readonly TableCellNode[], at: number): void {
     const cell = cells[at]!
-    this.takePending(cell)
+    this.takePending(cells, at)
     this.out.push(cell)
     const held = this.pending[this.column]
     if (cell.span === 'rowspan' && held?.marked === true) held.rows--
@@ -128,18 +128,20 @@ class GroupMarks {
     }
   }
 
-  /** The marks of the row spans from above at the column, before the cell `next` of the row. */
-  private takePending(next: TableCellNode | undefined): void {
+  /** The marks of the row spans from above at the column, before the cell `at` of the row. */
+  private takePending(cells: readonly TableCellNode[], at: number): void {
     for (let held = this.pending[this.column]; held !== undefined && held.rows > 0; held = this.pending[this.column]) {
       // The first row below a count tells whether the tree holds its marks.
-      held.marked ??= next?.span === 'rowspan'
+      held.marked ??= cells[at]?.span === 'rowspan'
       if (held.marked) return
       this.out.push(mark('rowspan', held.cell, this.covering))
       // C2-B-172: a `^` joins a cell of several columns with one `<` for each other column.
-      for (let k = 1; k < held.width; k++) this.out.push(mark('colspan', held.cell, this.covering))
+      // The `<` cells the row starts with are such marks.
+      const missing = held.width - Math.min(columnRun(cells, at - 1), held.width - 1)
+      for (let k = 1; k < missing; k++) this.out.push(mark('colspan', held.cell, this.covering))
       this.added = true
       held.rows--
-      this.column += held.width
+      this.column += missing
     }
   }
 }

@@ -44,6 +44,11 @@ describe('C2-B-172, C2-B-174, C2-A-092, C2-A-093, C2-W-145: a cell that spans ro
       .toEqual({ source: '| a | < | b |\n| ^ | < | c |\n', losses: [] })
   })
 
+  it('adds no second `<` to a row that starts with one', () => {
+    expect(written(table(3, [cell('a', { rowspan: 2 }), mark('colspan'), cell('b')], [mark('colspan'), cell('c')])))
+      .toEqual({ source: '| a | < | b |\n| ^ | < | c |\n', losses: [] })
+  })
+
   it('CC-9491, a colspan of 1,001 and a rowspan write 1,000 columns in both rows and report the colspan', () => {
     const marks = '< | '.repeat(999)
     expect(written(table(1001, [cell('a', { colspan: 1001, rowspan: 2 }), cell('b')], [cell('c')])))
