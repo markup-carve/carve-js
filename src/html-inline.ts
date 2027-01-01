@@ -507,6 +507,7 @@ function rawInline(node: RawInlineNode, r: Render): string {
   }
   // C2-H-051: with `rawHtml` on the payload is verbatim, with no carrier also under `roundtrip`.
   if (r.settings.rawHtml) return node.value
+  r.rawEscaped = true
   // C2-H-172: only raw content written unescaped keeps its bidirectional controls.
   const text = escapeText(node.value)
   return r.settings.roundtrip ? `<span data-carve-raw="html">${text}</span>` : text
