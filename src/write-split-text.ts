@@ -111,19 +111,39 @@ function isBrokenAt(nodes: readonly Node[], at: number): boolean {
 
 const NO_TEXTS: ReadonlySet<number> = new Set()
 
-/** The indexes of the texts of the heading `parent` that make a blank line together, those between the two line feeds too. */
+/** Whether `node` is an extension that writes only blanks, by its fallback. */
+function writesBlanks(node: Node): boolean {
+  return node.type === 'inline_extension' && writesFallback(node) &&
+    (node.fallback ?? []).every((child) => holdsNothing(child) || (child.type === 'text' && BLANKS.test(child.value)))
+}
+
+/**
+ * The indexes of the nodes of the heading `parent` that make a blank line together, those between the two line feeds too. A
+ * soft break can be one of them: the first one stays, as the end of the line of the heading.
+ */
 function brokenTexts(parent: Node, nodes: readonly Node[]): ReadonlySet<number> {
   if (nodes.length < 2 || parent.type !== 'heading') return NO_TEXTS
   const found = new Set<number>()
-  /** The text that ends in a line feed, and the blank texts behind it. */
+  /** The text that ends in a line feed or the break, and the blank texts behind it. */
   let open: number[] = []
+  const isLine = (index: number | undefined): boolean => index !== undefined && nodes[index]?.type === 'soft_break'
+  // The text beside a break stands for the loss of it.
+  const close = (at: number): void => {
+    for (const index of isLine(open[0]) ? open.slice(1) : open) found.add(index)
+    if (!isLine(at) || open.length > 1) found.add(at)
+  }
   nodes.forEach((node, at) => {
-    if (holdsNothing(node)) return
+    if (holdsNothing(node) || writesBlanks(node)) return
+    if (node.type === 'soft_break') {
+      if (open.length > 0) close(at)
+      open = [at]
+      return
+    }
     if (node.type !== 'text') {
       open = []
       return
     }
-    if (open.length > 0 && STARTS_WITH_FEED.test(node.value)) for (const index of [...open, at]) found.add(index)
+    if (open.length > 0 && STARTS_WITH_FEED.test(node.value)) close(at)
     if (ENDS_IN_FEED.test(node.value)) open = [at]
     else if (open.length > 0 && BLANKS.test(node.value)) open.push(at)
     else open = []
@@ -166,9 +186,10 @@ function placedBelow(document: DocumentNode, root: Placed): Placed[] {
       const broken = inLine || inCell ? NO_TEXTS : brokenTexts(node, children)
       children.forEach((child, at) => {
         const isSecond = child.type === 'soft_break' && followsBreak(children, at)
+        const isOpen = !inCell && !inLine
         below.push({ node: child, path: single ? `${path}/${step}` : `${path}/${step}/${at}`, above, inCell, inLine, inMark,
-          isBroken: inLine ? endsLine(child) : !inCell && (isBrokenAt(children, at) || broken.has(at)),
-          isSecond, isSplitter: !inCell && !inLine && isSplitter(child, inMark, isSecond) })
+          isBroken: inLine ? endsLine(child) : !inCell && (isBrokenAt(children, at) || (child.type === 'text' && broken.has(at))),
+          isSecond, isSplitter: isOpen && (isSplitter(child, inMark, isSecond) || (child.type === 'soft_break' && broken.has(at))) })
       })
     }, undefined, document.extensions)
     pushAll(pending, below.reverse())

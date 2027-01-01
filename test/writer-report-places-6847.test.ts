@@ -172,3 +172,23 @@ describe('a row with a backtick in a reference key', () => {
     expect(treesEqual(parse(source), tree)).toBe(true)
   })
 })
+
+describe('a blank line in a heading', () => {
+  const [feed, blank, soft] = [text('a\n'), text(' '), { type: 'soft_break' }]
+  const extension = node('inline_extension', [], { name: 'x.y', version: '1', fallback: [blank] })
+  const at = (index: number): string => `/children/0/children/${index}`
+
+  it.each([
+    ['a text, a blank and a break', [feed, blank, soft, text('z')], [`field ${at(0)}/value`, `field ${at(1)}/value`, `structure ${at(2)}`]],
+    ['a text, an empty text and a break', [feed, text(''), soft, text('z')], [`field ${at(0)}/value`]],
+    ['a break, a blank and a text', [text('a'), soft, blank, text('\nz')], [`field ${at(2)}/value`, `field ${at(3)}/value`]],
+    ['a blank extension between two texts', [feed, extension, text('\nz')],
+      [`field ${at(0)}/value`, `structure ${at(1)}`, `field ${at(2)}/value`]],
+  ])('C2-W-117: is reported at what makes it, not at the heading: %s', (_, children, losses) => {
+    const document = { type: 'document', astVersion: '3.0', extensions: [{ name: 'x.y', version: '1', required: false, slots: [] }],
+      children: [node('heading', children, { level: 2 })] } as unknown as DocumentNode
+    const { source, diagnostics } = writeWithDiagnostics(document)
+    expect(source).toBe('== a\n\n   z\n')
+    expect(diagnostics.filter(({ path }) => path?.startsWith('/children')).map(({ code, path }) => `${code.split('-')[0]} ${path}`)).toEqual(losses)
+  })
+})
