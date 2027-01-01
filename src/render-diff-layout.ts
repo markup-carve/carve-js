@@ -150,12 +150,14 @@ export function indentHtml(html: string, level: number): string {
 
 const DEFERRED = /^( *)<carve-deferred-(\d+)\/>$/
 
+interface Body { lines: readonly string[], blocks?: readonly boolean[] }
+
 /**
  * The bodies of nested blocks. Each is indented once at the end and not again for every block around it: a line of its
  * own stands for it, which the blocks around it move as they would move its lines.
  */
 export class NestedBodies {
-  private readonly bodies: { lines: readonly string[], blocks: readonly boolean[] }[] = []
+  private readonly bodies: Body[] = []
 
   /** `indentHtml(html, level)`, with one line for `html` where its lines move alike in every balanced block around it. */
   indent(html: string, level: number): string {
@@ -176,7 +178,7 @@ export class NestedBodies {
   fill(html: string): string {
     if (this.bodies.length === 0) return html
     const output: string[] = []
-    const open = [{ lines: html.split('\n') as readonly string[], blocks: undefined as readonly boolean[] | undefined, indent: '', at: 0 }]
+    const open: (Body & { indent: string, at: number })[] = [{ lines: html.split('\n'), indent: '', at: 0 }]
     for (let frame = open[0]; frame !== undefined; frame = open[open.length - 1]) {
       const at = frame.at++
       const line = frame.lines[at]
@@ -186,8 +188,9 @@ export class NestedBodies {
       }
       const found = DEFERRED.exec(line)
       const indent = frame.blocks?.[at] === true ? frame.indent : ''
-      if (found === null) output.push(indent + line)
-      else open.push({ ...this.bodies[Number(found[2])]!, indent: indent + found[1]!, at: 0 })
+      const body = this.bodies[Number(found?.[2])]
+      if (body === undefined) output.push(indent + line)
+      else open.push({ ...body, indent: indent + (found?.[1] ?? ''), at: 0 })
     }
     return output.join('\n')
   }

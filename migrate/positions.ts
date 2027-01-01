@@ -1,19 +1,20 @@
 // C2-A-141: 0.1 offsets count code points, 2.0 offsets count UTF-8 bytes.
 import { pushAll, pushReversed } from '../src/arrays.ts'
-import { integer, loss, object, type Fields, type MigrationState } from './shared.ts'
+import { integer, list, loss, object, type Fields, type MigrationState } from './shared.ts'
 
+type Place = [value: unknown, path: string]
 type Visit = (node: Fields, path: string) => void
 
 /** Visits the nodes in document order, without recursion: a chain of includes is deeper than the call stack. */
-function walk(root: unknown, base: string, visit: Visit): void {
-  const pending: [unknown, string][] = [[root, base]]
+function walk(root: Place, visit: Visit): void {
+  const pending = [root]
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
     const [value, path] = next
-    if (Array.isArray(value)) { pushReversed(pending, value.map((entry, index): [unknown, string] => [entry, `${path}/${index}`])); continue }
+    if (Array.isArray(value)) { pushReversed(pending, value.map((entry, index): Place => [entry, `${path}/${index}`])); continue }
     if (!object(value)) continue
     if (typeof value['type'] === 'string') visit(value, path)
     pushReversed(pending, Object.entries(value).filter(([key]) => key !== 'pos' && key !== 'data' && key !== 'payload' && key !== 'props')
-      .map(([key, entry]): [unknown, string] => [entry, `${path}/${key}`]))
+      .map(([key, entry]): Place => [entry, `${path}/${key}`]))
   }
 }
 
@@ -22,7 +23,7 @@ function nonAscii(root: unknown): boolean {
   while (pending.length > 0) {
     const value = pending.pop()
     if (typeof value === 'string' && /[^\x00-\x7f]/u.test(value)) return true
-    if (Array.isArray(value)) pushAll(pending, value as unknown[])
+    if (Array.isArray(value)) pushAll(pending, list(value))
     else if (object(value)) for (const [key, entry] of Object.entries(value)) if (key !== 'pos') pending.push(entry)
   }
   return false
@@ -57,7 +58,7 @@ export function byteOffsetPositions(document: Fields, state: MigrationState, bas
   const offsets = state.source === undefined ? undefined : byteOffsets(state.source)
   if (offsets === undefined && !nonAscii(document)) return
   let reported = false
-  walk(document, base, (node, path) => {
+  walk([document, base], (node, path) => {
     if (!object(node['pos'])) return
     const pos = { ...node['pos'] }
     if (offsets !== undefined && convert(pos, offsets)) { node['pos'] = pos; return }
