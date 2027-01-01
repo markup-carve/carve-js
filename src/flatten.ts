@@ -6,6 +6,7 @@ import { forEachSlot, isRecord, pointerToken, type DocumentNode, type IncludeNod
 import { write } from './write.ts'
 import { type NestedWriter, writeNested } from './nested-writer.ts'
 import { BLOCKS, DOCUMENT_CHILDREN } from './ast-validate-schema.ts'
+import { treeKey } from './ast-json.ts'
 import { leadingIncludedFrontmatter } from './frontmatter-origin.ts'
 
 /**
@@ -79,6 +80,13 @@ function withSlot(node: Node, step: string, single: boolean, expanded: readonly 
   return replacePath(node, step.split('/').map(pointerToken), replacement) as Node
 }
 
+/** The nodes of `added` that no node of `known` equals. */
+function notAmong(known: readonly Node[], added: readonly Node[]): readonly Node[] {
+  if (known.length === 0 || added.length === 0) return added
+  const keys = new Set(known.map(treeKey))
+  return added.filter((node) => !keys.has(treeKey(node)))
+}
+
 function* withSplicedSlots(
   node: Node, moved: Node[], extensions: DocumentNode['extensions'],
 ): Generator<Spliced, Node, readonly Node[]> {
@@ -93,8 +101,8 @@ function* withSplicedSlots(
     const changed = sameNodes(children, expanded) ? null : withSlot(copy, step, single, expanded)
     if (changed === null) continue
     copy = changed
-    // The fallback of an extension repeats the content of its slots.
-    if (own !== moved && (single || moved.length === before)) pushAll(moved, own)
+    // The fallback of an extension repeats the content of its slots, and may hold more.
+    if (own !== moved) pushAll(moved, step === 'fallback' ? notAmong(moved.slice(before), own) : own)
   }
   return copy
 }

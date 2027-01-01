@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { CarveWriteError, type DocumentNode, type IncludeResolver, type Node, parse, render } from '../src/index.ts'
+import { detailsExtension } from '../public/extensions.ts'
 import { tabsExtensions } from '../src/extensions/tabs.ts'
 import { flatten } from '../src/flatten.ts'
 
@@ -99,6 +100,16 @@ describe('a definition that an include brings into a container (C2-T-047, C2-A-0
     const result = flatten(document)
     expect(result.same).toBe(false)
     expect(result.source.split('[^n]: note')).toHaveLength(2)
+  })
+
+  it('keeps a definition that only the fallback of an extension holds, once', () => {
+    const document = parse('::: details "T"\n{{ a.crv }}\n:::\n', { includes, extensions: [detailsExtension] })
+    const [block] = JSON.parse(JSON.stringify(document.children)) as [DocumentNode['children'][number] & { fallback: Node[] }]
+    const included = block.fallback.find((node) => node.type === 'include') as unknown as { children: { key?: string }[] }
+    const own = included.children.find((node) => node.key === 'n')!
+    included.children.push({ ...own, key: 'o' })
+    const { source } = flatten({ ...document, children: [block] })
+    expect(source.split('\n').filter((line) => line.startsWith('[^'))).toEqual(['[^n]: note', '[^o]: note'])
   })
 
   it('keeps the tree it was given', () => {
