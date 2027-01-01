@@ -127,3 +127,13 @@ describe('carve#7781 former semantic name spelling', () => {
     expect(checked).toBe(1008)
   })
 })
+
+describe('a label in front of a former semantic name', () => {
+  it.each([
+    ['a:kbd[b]:kbd[c]\n', 'a:kbd\\[b\\][c]{kbd}\n'],
+    ['[q]:kbd[c]\n', '\\[q\\][c]{kbd}\n'],
+    ['*[a] [q]:kbd[c]*\n', '*[a] \\[q\\][c]{kbd}*\n'],
+    ['q]:kbd[c]\n', 'q][c]{kbd}\n'],
+    ['\\[q]:kbd[c]\n', '\\[q][c]{kbd}\n'],
+  ])('fixes %j', (source, expected) => { expect(fix(source, { upgrade: true }).output).toBe(expected) })
+})

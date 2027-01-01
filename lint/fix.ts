@@ -240,16 +240,32 @@ function adjacentSemanticText(node: Node, index: number, bytes: Uint8Array): Nod
     && text.pos.endOffset === next.pos.startOffset && bytes[text.pos.endOffset - 1] === 0x5d ? text : undefined
 }
 
-function bracketEscapes(bytes: Uint8Array, text: Node): Edit[] {
-  if (text.pos === undefined) return []
-  const edits: Edit[] = []
-  for (let at = text.pos.startOffset; at < text.pos.endOffset; at++) {
+/** The brackets of `text` that open or close a label in the source. */
+function bareBrackets(bytes: Uint8Array, text: Node): number[] {
+  const found: number[] = []
+  for (let at = text.pos?.startOffset ?? 0; at < (text.pos?.endOffset ?? 0); at++) {
     if (bytes[at] !== 0x5b && bytes[at] !== 0x5d) continue
     let before = at - 1
     while (bytes[before] === 0x5c) before--
-    if ((at - 1 - before) % 2 === 0) edits.push({ start: at, end: at, text: '\\' })
+    if ((at - 1 - before) % 2 === 0) found.push(at)
   }
-  return edits
+  return found
+}
+
+const escapes = (places: readonly number[]): Edit[] => places.map((at) => ({ start: at, end: at, text: '\\' }))
+
+/** The escapes of the last pair of brackets in `text`, which the brackets of a span behind it would make a label of. */
+function labelEscapes(bytes: Uint8Array, text: Node | undefined): Edit[] {
+  if (text?.type !== 'text' || bytes[(text.pos?.endOffset ?? 0) - 1] !== 0x5d) return []
+  const brackets = bareBrackets(bytes, text)
+  const close = brackets.pop()
+  if (close === undefined || close + 1 !== text.pos?.endOffset) return []
+  let depth = 1
+  for (let at = brackets.pop(); at !== undefined; at = brackets.pop()) {
+    depth += bytes[at] === 0x5d ? 1 : -1
+    if (depth === 0) return escapes([at, close])
+  }
+  return []
 }
 
 interface SemanticFixContext { brackets: Map<number, Edit[]>, withheld: Set<number> }
@@ -283,11 +299,18 @@ function semanticBracketEdits(bytes: Uint8Array): SemanticFixContext {
       if (withheld) result.withheld.add(node.pos.startOffset)
       const edits = node.children.flatMap((_, index) => {
         const text = adjacentSemanticText(node, index, bytes)
-        return text === undefined ? [] : bracketEscapes(bytes, text)
+        return text === undefined ? [] : escapes(bareBrackets(bytes, text))
       })
-      if (edits.length > 0) result.brackets.set(node.pos.startOffset, edits)
+      if (edits.length > 0) result.brackets.set(node.pos.startOffset, [...result.brackets.get(node.pos.startOffset) ?? [], ...edits])
     }
-    forEachSlot(node, children => pending.push(...children.map(child => ({ node: child, withheld }))))
+    forEachSlot(node, children => {
+      children.forEach((child, index) => {
+        pending.push({ node: child, withheld })
+        if (child.type !== 'inline_extension' || child.pos === undefined || node.type === 'inline_extension') return
+        const edits = labelEscapes(bytes, children[index - 1])
+        if (edits.length > 0) result.brackets.set(child.pos.startOffset, edits)
+      })
+    })
   }
   return result
 }
