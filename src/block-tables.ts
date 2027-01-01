@@ -123,7 +123,7 @@ interface HeadTest {
 function joinsAbove(cells: readonly number[], at: number, width: number): boolean {
   if (width <= 1) return width === 1
   let end = at + 1
-  while (end < cells.length && (cells[end]! & FLAG_SPAN_LEFT) !== 0) end++
+  while (end < cells.length && ((cells[end] ?? 0) & FLAG_SPAN_LEFT) !== 0) end++
   return end - at === width
 }
 
@@ -133,7 +133,7 @@ function joinsAbove(cells: readonly number[], at: number, width: number): boolea
  * Returns the number of cells tested: a `^` is tested with its run.
  */
 function testHeadCell(head: HeadTest, cells: readonly number[], at: number): number {
-  const flags = cells[at]!
+  const flags = cells[at] ?? 0
   const column = head.starts.length
   const header = (flags & FLAG_HEADER) !== 0
   if ((flags & FLAG_SPAN_LEFT) !== 0 && head.owner >= 0) {
@@ -147,9 +147,9 @@ function testHeadCell(head: HeadTest, cells: readonly number[], at: number): num
     // C2-B-172: a cell joined upward leaves no cell of this row to its left.
     head.owner = -1
     head.widths[column] = width
-    for (let mark = at; mark < at + width; mark++) {
+    for (const mark of cells.slice(at, at + width)) {
       head.starts.push(column)
-      if ((cells[mark]! & FLAG_HEADER) !== 0) head.headers++
+      if ((mark & FLAG_HEADER) !== 0) head.headers++
     }
     return width
   }
