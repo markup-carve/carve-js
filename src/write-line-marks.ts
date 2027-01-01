@@ -57,6 +57,12 @@ function nodesBelow(root: Node): Node[] {
   return found
 }
 
+/** The hard breaks below `node` that are written with a backslash. */
+function slashedBreaks(node: Node): Node[] {
+  return inlineLists(node).flatMap((list) =>
+    list.flatMap((child, at) => child.type === 'hard_break' ? staysBare(list, at) ? [] : [child] : slashedBreaks(child)))
+}
+
 function nodeKey(node: Node): string {
   return JSON.stringify(node, (name, value: unknown) => (name === 'pos' ? undefined : value))
 }
@@ -147,6 +153,11 @@ class CrossedLines {
     const nodes = lines.flatMap(nodesBelow).filter((node) => !this.nodes.has(node))
     const written = nodeCounts(nodes)
     for (const node of nodes) if ((read.get(nodeKey(node)) ?? 0) >= (written.get(nodeKey(node)) ?? 0)) this.kept.add(node)
+    // Of several breaks, those with a backslash are the ones that the source holds.
+    const breaks = lines.flatMap(slashedBreaks)
+    if (back.flatMap(nodesBelow).filter(({ type }) => type === 'hard_break').length >= breaks.length) {
+      for (const node of breaks) if (!this.nodes.has(node)) this.kept.add(node)
+    }
     this.findUnread(lines, back)
   }
 

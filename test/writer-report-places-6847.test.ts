@@ -192,3 +192,13 @@ describe('a blank line in a heading', () => {
     expect(diagnostics.filter(({ path }) => path?.startsWith('/children')).map(({ code, path }) => `${code.split('-')[0]} ${path}`)).toEqual(losses)
   })
 })
+
+describe('two hard breaks behind a mark over two lines of a line block', () => {
+  it('C2-W-124: reports the first one, and not the one with a backslash', () => {
+    const hard = { type: 'hard_break' }
+    const mark = node('strong', [text('a'), { type: 'soft_break' }, text('b')])
+    const line = '/children/0/children/0'
+    expect(written(node('line_block', [node('line', [mark, hard, hard])]))).toEqual(['::: |\n*a\nb*\n\\\n:::\n', [
+      `structure ${line}/children/0`, `structure ${line}/children/0/children/1`, `structure ${line}/children/1`]])
+  })
+})
