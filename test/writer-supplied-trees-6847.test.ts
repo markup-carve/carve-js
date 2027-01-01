@@ -53,4 +53,32 @@ describe('a supplied tree', () => {
     expect(written(paragraph(text('b '), strong(node('ruby', undefined, { pairs: [] })), text(' c')))).toEqual(
       ['b  c\n', ['structure /children/0/children/1', 'structure /children/0/children/1/children/0']])
   })
+
+  it('C2-W-117: reports the direction of a paragraph beside the loss of its content', () => {
+    expect(written({ ...paragraph(comment('line', 'k')), dir: 'rtl' })).toEqual(
+      ['%% k\n', ['field /children/0/dir', 'structure /children/0/children/0']])
+    expect(written({ ...paragraph(text('')), dir: 'rtl' })[1]).toEqual(['field /children/0/dir', 'structure /children/0/children/0'])
+  })
+
+  it('C2-W-117: reports a braced comment that a line comment in a mark takes in', () => {
+    const mark = strong(comment('line', 'n'), comment('braced', 'c'), soft, text('x'))
+    expect(written(paragraph(text('a\n\nb '), mark))[1]).toEqual(
+      ['field /children/0/children/0/value', 'field /children/0/children/1/children/0/value', 'structure /children/0/children/1/children/1'])
+    const apart = strong(comment('line', 'n'), soft, comment('braced', 'c'), text('x'))
+    expect(written(paragraph(text('a\n\nb '), apart))[1]).not.toContain('structure /children/0/children/1/children/2')
+  })
+
+  it('C2-I-042, C2-W-117: reports a class with a space beside another loss', () => {
+    const span = node('span', [text(']'), text('^[n]')], classed)
+    const caption = node('caption', [paragraph(span, soft, text(' foo'))])
+    expect(written(node('table', [], { columns: [], caption }))[1]).toEqual(
+      ['field /children/0/caption/children/0/children/0/attrs', 'field /children/0/caption/children/0/children/2/value'])
+  })
+
+  it('C2-W-117: reports each loss once', () => {
+    const cells = table([text(' a\0'), node('code', undefined, { value: 'x' })])
+    const [, losses] = written(cells)
+    expect(losses).toHaveLength(1)
+    expect(new Set(losses).size).toBe(losses.length)
+  })
 })
