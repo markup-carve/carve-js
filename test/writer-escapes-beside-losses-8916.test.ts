@@ -52,16 +52,16 @@ describe('a text beside a loss that no spelling avoids', () => {
       .toEqual([`{#a}\n${ARROW}\n`, [node('/children/0/children/0')]])
   })
 
-  it('keeps the report of the attributes of a soft break', () => {
+  it('reports a lost soft break with attributes at the break (C2-W-124)', () => {
     const named = (): Inline => ({ type: 'soft_break', attrs: { id: 'b' } })
     const attrs = (at: number): string => field(`/children/0/children/${at}/attrs`)
     expect(write(documentOf(paragraph(named(), softBreak, text('<===>')))))
       .toEqual([`${ARROW}\n`, [attrs(0), node('/children/0/children/1')]])
     expect(write(documentOf(paragraph(named(), named(), text('<===>'))))[1]).toEqual([attrs(0), node('/children/0/children/1')])
-    expect(write(documentOf(paragraph(named(), text('<===>'))))).toEqual([`${ARROW}\n`, [attrs(0)]])
-    expect(write(documentOf(paragraph(text('<===>'), named())))).toEqual([`${ARROW}\n`, [attrs(1)]])
+    expect(write(documentOf(paragraph(named(), text('<===>'))))).toEqual([`${ARROW}\n`, [node('/children/0/children/0')]])
+    expect(write(documentOf(paragraph(text('<===>'), named())))).toEqual([`${ARROW}\n`, [node('/children/0/children/1')]])
     expect(write(documentOf(paragraph(text('<===>'), named(), softBreak))))
-      .toEqual([`${ARROW}\n`, [attrs(1), node('/children/0/children/2')]])
+      .toEqual([`${ARROW}\n`, [node('/children/0/children/1'), node('/children/0/children/2')]])
   })
 
   it('keeps the blank line of a leading soft break where the text needs no more escapes', () => {
@@ -318,12 +318,13 @@ describe('the write beside a loss', () => {
     expect(parse(source).children).toMatchObject([{ type: 'definition_list' }])
   })
 
-  it('reports an empty text with attributes beside a lost break by its attributes only', () => {
+  it('reports an empty text with attributes beside a lost break as one without them', () => {
     const empty: Inline = { type: 'text', value: '', attrs: { id: 'a' } }
     expect(write(documentOf(quote(paragraph(softBreak, empty))))[1])
       .toEqual([node('/children/0/children/0/children/0'), field('/children/0/children/0/children/1/attrs')])
     expect(write(documentOf(quote(paragraph(empty, { type: 'soft_break', attrs: { id: 'b' } }))))[1])
-      .toEqual([field('/children/0/children/0/children/0/attrs'), field('/children/0/children/0/children/1/attrs')])
+      .toEqual([node('/children/0/children/0/children/0'), field('/children/0/children/0/children/0/attrs'),
+        node('/children/0/children/0/children/1')])
   })
 
   it('writes a frozen block', () => {

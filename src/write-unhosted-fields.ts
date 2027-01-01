@@ -1,11 +1,11 @@
-// C2-W-117: `text` and `non_breaking_space` host no attribute block (C2-I-036), so their `attrs`, `lang` and `dir`
+// C2-W-117: `text`, `non_breaking_space` and the breaks host no attribute block (C2-I-036), so their `attrs`, `lang` and `dir`
 // are left out before the writer runs and each one is reported at its own path, as are `data` and `metadata`.
 // So are those of an extension with a source that no attribute block holds: a loss beside a node would keep the text
 // behind it from its escapes.
 // Adjacent texts read back as one node, so the comparison would name the paragraph (carve#8565).
 import {
   type BlockExtensionNode, captionedFence, type DocumentNode, type ExtensionDeclaration, forEachSlot, type InlineExtensionNode,
-  isQualifiedExtension, type Node, type NonBreakingSpaceNode, SPEC_ORDER, type TextNode,
+  isQualifiedExtension, type Node, type NonBreakingSpaceNode, type HardBreakNode, isBreak, type SoftBreakNode, SPEC_ORDER, type TextNode,
 } from './ast.ts'
 import { pushAll } from './arrays.ts'
 import { type Diagnostic, type Frame, inDocumentOrder, type Place, placeAt, placeOf, walkPlaces } from './diagnostics.ts'
@@ -19,7 +19,7 @@ import { commentsInFront, holdsFallback, lossOf } from './write-state.ts'
 
 const FIELDS = ['attrs', 'lang', 'dir', 'data', 'metadata'] as const
 
-type Unhosted = TextNode | NonBreakingSpaceNode
+type Unhosted = TextNode | NonBreakingSpaceNode | SoftBreakNode | HardBreakNode
 
 /** The nodes that `isEmptyBody`, `isEmptyNote` and `blankLeads` look at. */
 const BODIES: ReadonlySet<Node['type']> = new Set(['list_item', 'definition_description', 'definition_term', 'footnote', 'heading'])
@@ -45,7 +45,7 @@ export interface Unwritten {
 }
 
 export function isUnhosted(node: Node): node is Unhosted {
-  return node.type === 'text' || node.type === 'non_breaking_space'
+  return node.type === 'text' || node.type === 'non_breaking_space' || isBreak(node)
 }
 
 function isClaimed(node: Node): node is Claimed {

@@ -18,7 +18,7 @@ import { combineStats } from './write-code-line-feed.ts'
 import { hasInlineSource } from './write-source-places.ts'
 import { isUnmarked } from './write-split-lines.ts'
 import { withKeptLinks } from './write-lost-links.ts'
-import { unreportedLineEnds } from './write-lost-breaks.ts'
+import { unreportedLineEnds, withoutFieldsOfLostBreaks } from './write-lost-breaks.ts'
 import { unreportedNames } from './write-lost-names.ts'
 import { lossOf } from './write-state.ts'
 import { ESCAPE_MARK } from './write-tables.ts'
@@ -657,8 +657,8 @@ export function withLossReports(...args: Parameters<typeof withKeptLinks>): Writ
   const authored = new Set(options?.layout?.nodes.flatMap(({ path, rawRef }) => rawRef === undefined ? [] : [path]))
   const names = unreportedNames(document, written, rewrite, authored)
   const added = new Map([...names, ...unreportedLineEnds(document, output.diagnostics)])
-  return added.size === 0 ? { ...written, stats }
-    : { ...written, stats, output: { ...output, diagnostics: withLosses(document, output.diagnostics, added) } }
+  const all = added.size === 0 ? output.diagnostics : withLosses(document, output.diagnostics, added)
+  return { ...written, stats, output: { ...output, diagnostics: withoutFieldsOfLostBreaks(document, all) } }
 }
 
 function withSplitTextReports(document: DocumentNode, written: Written): Written {

@@ -176,3 +176,13 @@ export function unreportedLineEnds(document: DocumentNode, diagnostics: readonly
   }
   return found
 }
+
+/** `diagnostics` without the fields of each break that is lost itself: the report at the break covers them (C2-W-124). */
+export function withoutFieldsOfLostBreaks(document: DocumentNode, diagnostics: Diagnostic[]): Diagnostic[] {
+  const fields = diagnostics.filter(({ path = '' }) => nodePath(path) !== path)
+  if (fields.length === 0) return diagnostics
+  const lost = new Set(diagnostics.flatMap(({ code, path }) => code === 'structure-unspellable' && path !== undefined ? [path] : []))
+  const covered = new Set(fields.filter(({ path = '' }) =>
+    lost.has(nodePath(path)) && isBreak(nodeAt(document, nodePath(path)) ?? undefined)))
+  return covered.size === 0 ? diagnostics : diagnostics.filter((entry) => !covered.has(entry))
+}
