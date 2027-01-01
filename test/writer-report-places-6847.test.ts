@@ -218,6 +218,16 @@ describe('two hard breaks behind a mark and an extension of a line block', () =>
     const line = '/children/0/children/0/children'
     const losses = written(node('line_block', [node('line', [mark, extension, { type: 'hard_break' }, text('c'), { type: 'hard_break' }])]))[1]
     expect(losses).toContain(`structure ${line}/2`)
+    expect(losses).not.toContain(`structure ${line}/4`)
+  })
+
+  it('C2-W-124: reports only the break without a backslash in front of the extension', () => {
+    const hard = { type: 'hard_break' }
+    const mark = node('strong', [text('a'), { type: 'soft_break' }, text('b')])
+    const extension = node('inline_extension', [text('q')], { name: 'foo' })
+    const line = '/children/0/children/0/children'
+    const losses = written(node('line_block', [node('line', [mark, hard, hard, extension, hard])]))[1]
+    expect(losses.filter((entry) => /children\/[124]$/.test(entry))).toEqual([`structure ${line}/0/children/1`, `structure ${line}/1`])
   })
 })
 

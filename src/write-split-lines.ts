@@ -161,7 +161,7 @@ function breaksCleanly(nodes: readonly Node[], follows: boolean, top: boolean): 
 }
 
 /** The place of the hard break that ends the line `nodes`, or -1. The comments at the end of a line are written below it. */
-function lineEndBreak(nodes: readonly Node[]): number {
+export function lineEndBreak(nodes: readonly Node[]): number {
   let last = contentLength(nodes) - 1
   while (nodes[last]?.type === 'comment') last--
   return nodes[last]?.type === 'hard_break' ? last : -1
