@@ -376,6 +376,20 @@ Commands: ast, diagnostics, fix, flatten, fmt, import, lint, merge, migrate-ast,
     expect(result.stderr).toBe('<stdin>: warning migration-loss 0.2 has no vocabulary other than the core one in this form\n')
   })
 
+  it('C2-A-171, C2-A-012: migrate-ast writes the envelope of a tree that is deeper than the call stack', () => {
+    const files = 17
+    const open = Array.from({ length: files }, (_, at) => (at === 0 ? '' : `{"type":"include","path":"f","file":"f${at}","children":[`) +
+      '{"type":"block_quote","children":['.repeat(199)).join('')
+    const document = (version: string): string => `{"type":"document","astVersion":"${version}","children":[${open}` +
+      `{"type":"paragraph","children":[{"type":"text","value":"x"}]}${']}'.repeat(200 * files - 1)}]}`
+    for (const version of ['1.2', '2.0', '3.0']) {
+      const result = cli(['migrate-ast'], `{"astVersion":"${version}","document":${document(version)}}`)
+      expect([result.status, result.stderr], version).toEqual([0, ''])
+      expect(result.stdout, version).toMatch(/^\{"astVersion":"3\.0","document":\{/)
+      expect(result.stdout.split('"block_quote"'), version).toHaveLength(199 * files + 1)
+    }
+  }, 30_000)
+
   it('C2-W-101: import accepts all four formats and rejects a missing or bad format', () => {
     for (const format of ['markdown', 'gfm', 'djot', 'html']) {
       const input = format === 'html' ? '<p>Hi</p>' : 'Hi\n'

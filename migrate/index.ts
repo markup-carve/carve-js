@@ -2,8 +2,10 @@
 import { AST_VERSION, type DocumentNode, type Envelope, type ExtensionDeclaration } from '../src/ast.ts'
 import { parseWithLayout } from '../src/api.ts'
 import { CarveTreeError, validateTree } from '../src/ast-validate.ts'
+import { cloneShared } from '../src/clone.ts'
 import { type Diagnostic } from '../src/diagnostics.ts'
 import { type SourceLayout } from '../src/layout.ts'
+import { type NestedWriter, writeNested } from '../src/nested-writer.ts'
 import { fieldRules, renamedType, ruleExists } from './rules.ts'
 import { coalesceText, fact, list, loss, makeLayout, nodeList, object, record, string, type Fields,
   type MigrationState } from './shared.ts'
@@ -47,35 +49,37 @@ function outputEnvelope(input: Fields, document: DocumentNode): Envelope {
 const SLOTS = ['children', 'items', 'rows', 'cells', 'old', 'new', 'prefix', 'suffix', 'inline', 'title', 'shortCaption',
   'base', 'annotation', 'pairs', 'content', 'locatorValue']
 
-function migrateList(values: unknown, path: string, state: MigrationState): Fields[] {
+/** Yields each old node to be migrated, since a chain of includes is deeper than the call stack (C2-A-171). */
+type Migration<Result = Fields[]> = Generator<{ old: Fields, path: string }, Result, Fields[]>
+
+function* migrateList(values: unknown, path: string): Migration {
   const result: Fields[] = []
-  list(values).forEach((value, index) => {
-    if (!object(value)) return
-    result.push(...migrateNode(value, `${path}/${index}`, state))
-  })
+  for (const [index, old] of list(values).entries()) {
+    if (object(old)) result.push(...yield { old, path: `${path}/${index}` })
+  }
   return result
 }
 
-function migrateSlots(node: Fields, old: Fields, path: string, state: MigrationState): void {
+function* migrateSlots(node: Fields, old: Fields, path: string): Migration<void> {
   for (const name of SLOTS) {
     if (!Array.isArray(old[name])) continue
     // T-019: a 0.1 ruby pair is a record without a type.
     const entries: unknown[] = old[name]
     const values = name === 'pairs' ? entries.map((pair) => object(pair) && pair['type'] === undefined ?
       { ...pair, type: 'ruby_pair' } : pair) : entries
-    node[name] = migrateList(values, `${path}/${name}`, state)
+    node[name] = yield* migrateList(values, `${path}/${name}`)
   }
-  if (Array.isArray(old['blocks'])) node['blocks'] = migrateList(old['blocks'], `${path}/blocks`, state)
+  if (Array.isArray(old['blocks'])) node['blocks'] = yield* migrateList(old['blocks'], `${path}/blocks`)
   if (object(old['caption'])) {
-    const migrated = migrateNode(old['caption'], `${path}/caption`, state)[0]
+    const [migrated] = yield { old: old['caption'], path: `${path}/caption` }
     if (migrated !== undefined) node['caption'] = migrated
-  } else if (Array.isArray(old['caption'])) node['caption'] = migrateList(old['caption'], `${path}/caption`, state)
+  } else if (Array.isArray(old['caption'])) node['caption'] = yield* migrateList(old['caption'], `${path}/caption`)
   if (object(old['target']) && old['type'] === 'figure') {
-    node['target'] = migrateNode(old['target'], `${path}/target`, state)[0]
+    node['target'] = (yield { old: old['target'], path: `${path}/target` })[0]
   }
   if (object(old['locator'])) {
     const locator = { ...old['locator'] }
-    if (Array.isArray(locator['children'])) locator['children'] = migrateList(locator['children'], `${path}/locator/children`, state)
+    if (Array.isArray(locator['children'])) locator['children'] = yield* migrateList(locator['children'], `${path}/locator/children`)
     node['locator'] = locator
   }
 }
@@ -89,10 +93,10 @@ function mechanical(node: Fields, type: string): void {
   }
 }
 
-function substitution(old: Fields, path: string, state: MigrationState): Fields[] {
-  const previous = Array.isArray(old['old']) ? migrateList(old['old'], `${path}/old`, state) :
+function* substitution(old: Fields, path: string, state: MigrationState): Migration {
+  const previous = Array.isArray(old['old']) ? yield* migrateList(old['old'], `${path}/old`) :
     [{ type: 'text', value: string(old['old']) ?? '' }]
-  const next = Array.isArray(old['new']) ? migrateList(old['new'], `${path}/new`, state) :
+  const next = Array.isArray(old['new']) ? yield* migrateList(old['new'], `${path}/new`) :
     [{ type: 'text', value: string(old['new']) ?? '' }]
   // T-001: the split leaves no single node for the attributes, so their loss is reported.
   if (object(old['attrs']) && Object.keys(old['attrs']).length > 0) loss(state, `${path}/attrs`, 'a substitution splits into delete and insert; its attributes are dropped')
@@ -130,13 +134,13 @@ function promoteImages(node: Fields): void {
       ...(child['pos'] === undefined ? {} : { pos: child['pos'] }) } : child)
 }
 
-function migrateNode(old: Fields, path: string, state: MigrationState): Fields[] {
+function* migrateNode(old: Fields, path: string, state: MigrationState): NestedWriter<{ old: Fields, path: string }, Fields[]> {
   const oldType = string(old['type'])
   if (oldType === undefined) { loss(state, path, 'a node has no type'); return [] }
-  if (oldType === 'critic_substitution' || oldType === 'substitution') return substitution(old, path, state)
+  if (oldType === 'critic_substitution' || oldType === 'substitution') return yield* substitution(old, path, state)
   if (oldType === 'cell_wrap') return [{ type: 'text', value: ' ', ...(old['pos'] === undefined ? {} : { pos: old['pos'] }) }]
   const node: Fields = { ...old, type: renamedType(oldType) }
-  migrateSlots(node, old, path, state)
+  yield* migrateSlots(node, old, path)
   if (oldType === 'escaped_text') node['type'] = 'text'
   mechanical(node, oldType)
   before(node, old, state)
@@ -145,16 +149,16 @@ function migrateNode(old: Fields, path: string, state: MigrationState): Fields[]
   promoteImages(node)
   arrangeDefinitions(node)
   if (node['type'] === 'block_extension' || node['type'] === 'inline_extension') {
-    return extension(node, extensionFallback(node, old, path, state), path, state)
+    return extension(node, yield* extensionFallback(node, old, path), path, state)
   }
   return node['type'] === 'figure' ? unwrapFigure(node) : [node]
 }
 
-function extensionFallback(node: Fields, old: Fields, path: string, state: MigrationState): Fields[] {
+function* extensionFallback(node: Fields, old: Fields, path: string): Migration {
   const fallback = old['fallback']
-  if (node['type'] === 'inline_extension' && !Array.isArray(fallback)) return structuredClone(nodeList(node['children']))
-  return Array.isArray(fallback) ? migrateList(fallback, `${path}/fallback`, state) :
-    object(fallback) ? migrateNode(fallback, `${path}/fallback`, state) : []
+  if (node['type'] === 'inline_extension' && !Array.isArray(fallback)) return cloneShared(nodeList(node['children']))
+  return Array.isArray(fallback) ? yield* migrateList(fallback, `${path}/fallback`) :
+    object(fallback) ? yield { old: fallback, path: `${path}/fallback` } : []
 }
 
 /** Whether `node` can carry a caption in its own slot (C2-A-082). */
@@ -249,9 +253,9 @@ export function migrateTree(json: unknown, options: MigrateOptions = {}): Migrat
 
 /** C2-A-229 on a copy: the identity values move before the draft shapes, so a loss names its input path. */
 function contract2(document: Fields, envelope: Fields | undefined, state: MigrationState): [Fields, Fields | undefined] {
-  const copy = structuredClone(document)
+  const copy = cloneShared(document)
   const outer = envelope === undefined ? undefined : { ...envelope, document: copy,
-    ...(Array.isArray(envelope['extensions']) ? { extensions: structuredClone(envelope['extensions']) } : {}) }
+    ...(Array.isArray(envelope['extensions']) ? { extensions: cloneShared(envelope['extensions']) } : {}) }
   moveIdentity(copy, outer, state)
   return [copy, outer]
 }
@@ -265,7 +269,7 @@ function migratedEnvelope(input: Fields, document: DocumentNode, state: Migratio
 
 function migrateDocument(old: Fields, envelope: Fields | undefined, state: MigrationState): DocumentNode {
   oldDeclarations(envelope, state)
-  const document = migrateNode(old, envelope === undefined ? '' : '/document', state)[0]
+  const [document] = writeNested({ old, path: envelope === undefined ? '' : '/document' }, (place) => migrateNode(place.old, place.path, state))
   if (document === undefined) throw new Error('migration input is not a document')
   const declarations = rootDeclarations(state)
   if (declarations !== undefined && document['extensions'] === undefined) document['extensions'] = declarations

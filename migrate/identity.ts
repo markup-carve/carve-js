@@ -1,4 +1,5 @@
 // C2-A-229: contract 2 node identity in the `carve.identity` data namespace becomes the core `id` field.
+import { pushReversed } from '../src/arrays.ts'
 import { list, loss, object, string, type Fields, type MigrationState } from './shared.ts'
 
 const NAME = 'carve.identity'
@@ -29,14 +30,21 @@ class IdentityMove {
     this.state = state
   }
 
-  node(node: Fields, path: string): void {
-    const isNode = typeof node['type'] === 'string'
-    const data = node['data']
-    if (isNode && object(data) && data[NAME] !== undefined) this.move(node, data, path)
-    for (const [key, value] of Object.entries(node)) {
-      if (isNode && OPAQUE.has(key)) continue
-      if (Array.isArray(value)) value.forEach((item, index) => { if (object(item)) this.node(item, `${path}/${key}/${index}`) })
-      else if (object(value)) this.node(value, `${path}/${key}`)
+  /** The nodes of `root` in document order, without recursion: a chain of includes is deeper than the call stack. */
+  nodes(root: Fields, base: string): void {
+    const pending: [Fields, string][] = [[root, base]]
+    for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+      const [node, path] = next
+      const isNode = typeof node['type'] === 'string'
+      const data = node['data']
+      if (isNode && object(data) && data[NAME] !== undefined) this.move(node, data, path)
+      const below: [Fields, string][] = []
+      for (const [key, value] of Object.entries(node)) {
+        if (isNode && OPAQUE.has(key)) continue
+        if (Array.isArray(value)) value.forEach((item, index) => { if (object(item)) below.push([item, `${path}/${key}/${index}`]) })
+        else if (object(value)) below.push([value, `${path}/${key}`])
+      }
+      pushReversed(pending, below)
     }
   }
 
@@ -58,7 +66,7 @@ class IdentityMove {
  */
 export function moveIdentity(document: Fields, envelope: Fields | undefined, state: MigrationState): void {
   const version = declaredVersion(document, envelope)
-  new IdentityMove(version, state).node(document, envelope === undefined ? '' : '/document')
+  new IdentityMove(version, state).nodes(document, envelope === undefined ? '' : '/document')
   withoutDeclaration(document)
   if (envelope !== undefined) withoutDeclaration(envelope)
 }
