@@ -171,6 +171,14 @@ describe('a row with a backtick in a reference key', () => {
     expect(diagnostics).toEqual([])
     expect(treesEqual(parse(source), tree)).toBe(true)
   })
+
+  it('C2-W-124: keeps the place of a loss in the texts beside it', () => {
+    const tree = parse('| \\`\\` | \\`\\` | ![a`][] \\`` <-\\- |\n\n[a`]: u\n')
+    const rest = paragraph(text('x'), text(' '), { type: 'comment', form: 'line', value: 'c' })
+    const alone = written(rest)[1].map((entry) => entry.replace('/children/0/', '/children/2/'))
+    const { diagnostics } = writeWithDiagnostics({ ...tree, children: [...tree.children, rest] } as unknown as DocumentNode)
+    expect(diagnostics.map(({ code, path }) => `${code.split('-')[0]} ${path}`)).toEqual(alone)
+  })
 })
 
 describe('a blank line in a heading', () => {
@@ -200,6 +208,16 @@ describe('two hard breaks behind a mark over two lines of a line block', () => {
     const line = '/children/0/children/0'
     expect(written(node('line_block', [node('line', [mark, hard, hard])]))).toEqual(['::: |\n*a\nb*\n\\\n:::\n', [
       `structure ${line}/children/0`, `structure ${line}/children/0/children/1`, `structure ${line}/children/1`]])
+  })
+})
+
+describe('two hard breaks behind a mark and an extension of a line block', () => {
+  it('C2-W-124: reports the break that loses its backslash', () => {
+    const mark = node('strong', [text('a'), { type: 'soft_break' }, text('b')])
+    const extension = node('inline_extension', [text('q')], { name: 'foo' })
+    const line = '/children/0/children/0/children'
+    const losses = written(node('line_block', [node('line', [mark, extension, { type: 'hard_break' }, text('c'), { type: 'hard_break' }])]))[1]
+    expect(losses).toContain(`structure ${line}/2`)
   })
 })
 

@@ -233,7 +233,9 @@ export function runsBehindKeys(row: TableRowNode): [TextNode, number][] {
     }
     pushReversed(pending, childNodes(node))
   }
-  return runs.filter(({ size }) => runs.filter((other) => other.size === size).length === 1)
+  const counts = new Map<number, number>()
+  for (const { size } of runs) counts.set(size, (counts.get(size) ?? 0) + 1)
+  return runs.filter(({ size }) => counts.get(size) === 1)
     .flatMap(({ node, start, size }) => Array.from({ length: size }, (_, at): [TextNode, number] => [node, start + at]))
 }
 

@@ -674,11 +674,16 @@ function lostPlaces(diagnostics: readonly Diagnostic[]): string[] {
 }
 
 /** `first`, or what `write` gives with fewer losses. Most rows have a shorter form than that one, so it comes last. */
-function withFreedKeys(document: DocumentNode, first: Written, repairTables: boolean, write: () => Written): Written {
+function withFreedKeys(document: DocumentNode, first: Written, repairTables: boolean, write: () => Written):
+  { joined: Written, freesKeys: boolean } {
   const losses = first.output.diagnostics.length
-  if (losses === 0 || !repairTables || !holdsRunsBehindKeys(document)) return first
+  if (losses === 0 || !repairTables || !holdsRunsBehindKeys(document)) return { joined: first, freesKeys: false }
   const freed = write()
-  return freed.output.diagnostics.length < losses ? freed : first
+  const freesKeys = freed.output.diagnostics.length < losses
+  const [other, joined] = freesKeys ? [first, freed] : [freed, first]
+  // The texts and the lint of the attempt that is not taken say nothing about the source.
+  const { joinedTexts = [], unsettledLint = false } = joined.stats
+  return { joined: { ...joined, stats: { ...combineStats([other.stats, joined.stats]), joinedTexts, unsettledLint } }, freesKeys }
 }
 
 /**
@@ -688,11 +693,11 @@ function withFreedKeys(document: DocumentNode, first: Written, repairTables: boo
 function writeSpellableTree(...[document, options, path = 'plan', check = options?.check !== false, linkKeys,
   original = layoutSource(options?.layout), bytes, budget, abbreviations, authored, repairCode = true,
   repairTables = true]: WriteArguments): Written {
-  const write = (apart: readonly string[], freesKeys = false) => writeOnce(document, options, path, check, linkKeys, original,
-    bytes, budget, abbreviations, authored, repairCode, repairTables, apart, freesKeys)
-  const joined = withFreedKeys(document, write([]), repairTables, () => write([], true))
+  const write = (apart: readonly string[], frees: boolean) => writeOnce(document, options, path, check, linkKeys, original,
+    bytes, budget, abbreviations, authored, repairCode, repairTables, apart, frees)
+  const { joined, freesKeys } = withFreedKeys(document, write([], false), repairTables, () => write([], true))
   if (!joined.stats.joinedTexts?.length) return joined
-  const apart = write(joined.stats.joinedTexts)
+  const apart = write(joined.stats.joinedTexts, freesKeys)
   return apart.output.source === joined.output.source ? { ...apart, stats: combineStats([joined.stats, apart.stats]) } : joined
 }
 

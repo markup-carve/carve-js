@@ -6,7 +6,7 @@ import { treeKey } from './ast-json.ts'
 import { standIn } from './diagnostics.ts'
 import { joinBlankLines } from './write-code-span.ts'
 import { parseWritten } from './write-readback.ts'
-import { holdsBreak, inlineLists, isUnmarked, staysBare, writtenLines } from './write-split-lines.ts'
+import { breakForm, holdsBreak, inlineLists, isUnmarked, staysBare, writtenLines } from './write-split-lines.ts'
 import { lose, type ReadbackWriter, type RepairWriter } from './write-state.ts'
 
 type LossWriter = ReadbackWriter & RepairWriter
@@ -57,10 +57,14 @@ function nodesBelow(root: Node): Node[] {
   return found
 }
 
-/** The hard breaks below `node` that are written with a backslash. */
-function slashedBreaks(node: Node): Node[] {
-  return inlineLists(node).flatMap((list) =>
-    list.flatMap((child, at) => child.type === 'hard_break' ? staysBare(list, at) ? [] : [child] : slashedBreaks(child)))
+/** Adds the hard breaks below `node` that are written with a backslash, or returns false where the form of one is unknown. */
+function addSlashedBreaks(node: Node, breaks: Node[]): boolean {
+  return inlineLists(node).every((list) => list.every((child, at) => {
+    if (child.type !== 'hard_break') return addSlashedBreaks(child, breaks)
+    const form = breakForm(list, at)
+    if (form === 'kept') breaks.push(child)
+    return form !== null
+  }))
 }
 
 function nodeKey(node: Node): string {
@@ -154,8 +158,9 @@ class CrossedLines {
     const written = nodeCounts(nodes)
     for (const node of nodes) if ((read.get(nodeKey(node)) ?? 0) >= (written.get(nodeKey(node)) ?? 0)) this.kept.add(node)
     // Of several breaks, those with a backslash are the ones that the source holds.
-    const breaks = lines.flatMap(slashedBreaks)
-    if (back.flatMap(nodesBelow).filter(({ type }) => type === 'hard_break').length >= breaks.length) {
+    const breaks: Node[] = []
+    if (lines.every((line) => addSlashedBreaks(line, breaks)) &&
+      back.flatMap(nodesBelow).filter(({ type }) => type === 'hard_break').length >= breaks.length) {
       for (const node of breaks) if (!this.nodes.has(node)) this.kept.add(node)
     }
     this.findUnread(lines, back)
