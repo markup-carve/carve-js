@@ -41,3 +41,19 @@ it('names the lost comment of a table body that stands, and not the body', () =>
 it('keeps the report of a break in front of a paragraph that stands', () => {
   expect(reports(paragraph(text('a'), soft, soft, text('b')), paragraph(text('b')))).toEqual(['structure /children/0/children/2'])
 })
+
+it('keeps the report of a block whose title is lost in a way that no other report names', () => {
+  const image: Inline = { type: 'image', src: 'a\n\nb', alt: '[x' }
+  expect(reports({ type: 'div', title: [text('<===>')], children: [paragraph(image)] } as Block))
+    .toEqual(['structure /children/0', 'structure /children/0/children/0/children/0'])
+})
+
+it('keeps the report of a list behind one that loses a term without a report', () => {
+  const list = (...terms: Inline[][]): Block =>
+    ({ type: 'definition_list', children: terms.map((children) => ({ type: 'definition_term', children })) }) as Block
+  const first = { ...list([text('a\n\nb')], [text('-')]) } as Extract<Block, { type: 'definition_list' }>
+  first.children.splice(1, 0, { type: 'definition_description', children: [] })
+  const item = { type: 'list_item', children: [first, list([{ type: 'image', src: 'u', alt: '[x' }])] }
+  const outer = { type: 'list', marker: { kind: 'bullet', char: '-' }, spacing: 'tight', children: [item] } as Block
+  expect(reports(outer)).toContain('structure /children/0/children/0/children/1')
+})

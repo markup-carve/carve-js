@@ -162,3 +162,15 @@ describe('behind a note that a blank line splits, in a block whose report goes',
       .toEqual([`${FIELD}0/children/1/children/0/value`, `${NODE}0/children/1/children/1`])
   })
 })
+
+it('names a sign that the mark of a split image joins', () => {
+  const image: Inline = { type: 'image', src: 'a\n\nb', alt: 'i' }
+  const signs = [sign('+-', '±', 'plus_minus'), sign('>=', '≥', 'greater_than_or_equal')]
+  expect(written(paragraph(...signs, image))).toEqual(['+->=![i](a\n\nb)\n', [`${NODE}0/children/1`, `${NODE}0/children/2`]])
+})
+
+it('names a note that closes early behind a split text', () => {
+  const note: Inline = { type: 'inline_footnote', children: [text('[k][]')] }
+  const line = { type: 'line', children: [text('a\n'), note] }
+  expect(written({ type: 'line_block', children: [line] } as Block)[1]).toContain(`${NODE}0/children/0/children/1`)
+})

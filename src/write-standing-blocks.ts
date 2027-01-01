@@ -1,6 +1,6 @@
 // C2-W-124: a loss is reported at the node that did not read back. Behind a block that a blank line splits or that reads
 // back as another one, the comparison of the writer is off by a block and names nodes that the source holds.
-import { childNodes, type DocumentNode, type Node, nodeAt } from './ast.ts'
+import { childNodes, type DocumentNode, isInlineParent, type Node, nodeAt } from './ast.ts'
 import { TreeKeys } from './ast-json.ts'
 import type { Diagnostic } from './diagnostics.ts'
 import { INLINE_TYPES } from './write-live-constructs.ts'
@@ -70,8 +70,11 @@ class StandingBlocks {
     const last = nodes.length - end
     const pathOf = (at: number): string => `${path}/children/${at}`
     const between = nodes.slice(front, last).map((_, at) => pathOf(front + at))
-    // Where all of them read back, the loss is one that this comparison does not see.
-    if (!between.some((place) => this.reports.has(place))) return []
+    // Where all of them read back, the loss is one that this comparison does not see. In a container that is not lost itself
+    // some nodes can have no report but one of those behind it.
+    const isOpen = (node: Node, place: string): boolean => !isInlineParent(node) && !this.reports.isLost(place)
+    const isShift = nodes.length !== read.length && between.some((place, at) => isOpen(nodes[front + at] ?? own, place))
+    if (isShift || !between.some((place) => this.reports.has(place))) return []
     nodes.forEach((_, at) => { if ((at < front || at >= last) && this.reports.has(pathOf(at))) this.paths.add(pathOf(at)) })
     if (nodes.length !== read.length) return []
     return nodes.slice(front, last).flatMap((node, at): Pair[] => {

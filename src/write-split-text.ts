@@ -7,6 +7,7 @@ import {
   childNodes, type CitationGroupNode, type CodeNode, type CommentNode, type DocumentNode, forEachSlot, isBlockParent, isBreak,
   isInlineParent, type Node, nodeAt, type TextNode,
 } from './ast.ts'
+import { treeListKey } from './ast-json.ts'
 import { type Diagnostic, inDocumentOrder, placeAt, placeOf, walkPlaces } from './diagnostics.ts'
 import { ByteCursor } from './positions.ts'
 import { writesSlotOf } from './write-code-runs.ts'
@@ -296,10 +297,12 @@ class ReadNodes {
     return undefined
   }
 
-  /** Whether a node near `range` is free and the same, although the letters do not tell that it stands there. */
-  hasNear({ start }: NodeRange, isSame: (read: ReadNode) => boolean): boolean {
+  /** Whether a node of `leaf` near `range` is free and the same, although the letters do not tell that it stands there. */
+  hasNear({ start }: NodeRange, leaf: NodeRange | undefined, isSame: (read: ReadNode) => boolean): boolean {
     const at = this.lastUpTo(start)
-    return this.nodes.slice(Math.max(0, at - CANDIDATES), at + CANDIDATES).some((read) => !read.isTaken && isSame(read))
+    const end = leaf?.behind ?? Infinity
+    return this.nodes.slice(Math.max(0, at - CANDIDATES), at + CANDIDATES)
+      .some((read) => !read.isTaken && read.start < end && read.end > (leaf?.before ?? 0) && isSame(read))
   }
 
   /** Whether a node of the type of `leaf` starts in front of its content at `range`. */
@@ -459,6 +462,8 @@ function contentStart({ node: leaf, nodes }: SplitLeaf): number {
 
 /** The reports that the leaves get, by the path of the node, and the paths of those that they lose. */
 class SplitReports {
+  /** Where the leaf that is settled stands, if all of it is found. */
+  private leafRange: NodeRange | undefined
   readonly dropped = new Set<string>()
   readonly added = new Map<string, string | null>()
   private readonly reported: ReadonlySet<string>
@@ -495,6 +500,7 @@ class SplitReports {
     const hasLineComment = leaf.nodes.some(({ node }) => node.type === 'comment' && node.form === 'line')
     const start = contentStart(leaf)
     const splitters = this.unnamedSplitters(leaf)
+    this.leafRange = this.wholeRange(leaf.node)
     let next: Node | undefined
     for (let at = leaf.nodes.length - 1; at >= 0; at--) {
       const placed = leaf.nodes[at]
@@ -549,6 +555,7 @@ class SplitReports {
    */
   private settleCovered(leaf: SplitLeaf): void {
     if (!this.isCovered(leaf.path)) return
+    this.leafRange = this.wholeRange(leaf.node)
     for (const placed of leaf.nodes) {
       if (placed.isSplitter === true || leaf.texts.has(placed)) continue
       if (placed.node.type === 'math' || placed.node.type === 'raw_inline') this.settleNode(placed)
@@ -560,8 +567,10 @@ class SplitReports {
     if (node.type === 'code' || childNodes(node).length > 0 || holdsNothing(node)) return
     if (this.reported.has(path) || this.hasField(node, path)) return
     const range = this.ranges.of(node)
-    const [start, end] = range === undefined ? [0, 0] : isBreak(node) ? [range.before + 1, range.behind] : [range.start, range.end]
-    if (end > 0 && this.reads.isInCode(start, end)) this.add(path, node.type === 'text' ? 'value' : null)
+    if (range === undefined) return
+    // A node without letters takes the place between its neighbors.
+    const [start, end] = range.start < range.end ? [range.start, range.end] : [range.before + 1, range.behind]
+    if (this.reads.isInCode(start, end)) this.add(path, node.type === 'text' ? 'value' : null)
   }
 
   /** Takes back the reports of the texts in `leaf`, which no text splits, that the source holds as they are. */
@@ -638,9 +647,20 @@ class SplitReports {
       (isCopy ? read.start === range.start : !holdsEmptyText(node) || childNodes(read.node).length > 0)
     if (this.reads.take(range, isSame) !== undefined) this.dropped.add(path)
     else if (range.isWhole || (range.hasContent && this.hasField(node, path))) {
-      const isNear = (read: ReadNode): boolean => isSame(read) && altOf(read.node) === altOf(node)
-      if (this.reported.has(path) || !this.reads.hasNear(range, isNear)) this.addLost(node, path, range)
+      const isNear = (read: ReadNode): boolean => isSame(read) && altOf(read.node) === altOf(node) &&
+        (treeListKey(childNodes(read.node)) === treeListKey(childNodes(node)) || this.isNamedIn(path))
+      if (this.reported.has(path) || !this.reads.hasNear(range, this.leafRange, isNear)) this.addLost(node, path, range)
     }
+  }
+
+  private wholeRange(node: Node): NodeRange | undefined {
+    const range = this.ranges.of(node)
+    return range?.isWhole === true ? range : undefined
+  }
+
+  /** Whether a node in the one at `path` has a report. */
+  private isNamedIn(path: string): boolean {
+    return [...this.reported, ...this.added.keys()].some((place) => place.startsWith(`${path}/`))
   }
 
   private addLost(node: Node, path: string, range: NodeRange): void {
@@ -681,13 +701,19 @@ class SplitReports {
       read.type === 'code' && (next?.type === 'raw_inline' ? read.value === node.value : read.value.startsWith(node.value))
     if (range === undefined) return
     if (this.reads.take({ ...range, behind: Infinity }, isFirst) !== undefined) this.dropped.add(path)
-    else if (range.isWhole && !this.hasField(node, path) && !this.reads.hasNear(range, isFirst)) this.add(path)
+    else if (range.isWhole && !this.hasField(node, path) && !this.reads.hasNear(range, this.leafRange, isFirst)) this.add(path)
   }
 }
 
 /** The blocks in `node`, which a comment is none of. */
 function blocksIn(node: Node): Node[] {
   return childNodes(node).filter(({ type }) => type !== 'comment')
+}
+
+/** The title of `node` to compare it. The source of an extension reads back as another node. */
+function titleKey(node: Node): string {
+  const title = 'title' in node && Array.isArray(node.title) ? node.title as readonly Node[] : []
+  return treeListKey(title.filter(({ type }) => type !== 'inline_extension'))
 }
 
 /** Tells the containers that the source holds, but for the leaves in them that a text splits. */
@@ -706,12 +732,16 @@ class SplitContainers {
     this.cursor = new ByteCursor(source)
   }
 
-  /** Whether each block of `container` stands in the source, a split one as several, and no other block beside them. */
-  isKept(container: Node): boolean {
+  private readOf(container: Node): Node | undefined {
+    if (container.type === 'document') return this.read
     const range = this.ranges.of(container)
-    const read = container.type === 'document' ? this.read
-      : range && this.reads.take(range, ({ node }) => node.type === container.type)?.node
-    if (read === undefined) return false
+    return range && this.reads.take(range, ({ node }) => node.type === container.type)?.node
+  }
+
+  /** Whether each block of `container` stands in the source, a split one as several, and no other block beside them. */
+  isKept(container: Node, isTitleNamed: boolean): boolean {
+    const read = this.readOf(container)
+    if (read === undefined || (!isTitleNamed && titleKey(read) !== titleKey(container))) return false
     const found = blocksIn(read)
     let next = 0
     for (const block of blocksIn(container)) {
@@ -805,7 +835,7 @@ function withSplitTextReports(document: DocumentNode, written: Written): Written
   const containers = around.size === 0 ? undefined : new SplitContainers(ranges, output.source, back, readBelow, leaves)
   for (const path of around) {
     const container = path === '' ? document : nodeAt(document, path)
-    if (container !== null && containers?.isKept(container) === true) reports.dropped.add(path)
+    if (container !== null && containers?.isKept(container, reported.has(`${path}/title`)) === true) reports.dropped.add(path)
   }
   const kept = output.diagnostics.filter(({ code, path }) => path === undefined || !reports.dropped.has(path) ||
     (code !== STRUCTURE && !path.endsWith('/value')))

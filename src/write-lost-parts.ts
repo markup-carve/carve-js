@@ -53,7 +53,11 @@ function signsIn(source: string): ReadonlySet<string> {
   return found
 }
 
-/** C2-I-115: the indexes of the signs of `nodes` that read as another one, as nothing stands between them and the next sign. */
+/** Whether `node` is an image with a blank line in its source, which reads as text. */
+const isSplitImage = (node: Node | undefined): boolean =>
+  node?.type === 'image' && /\n[ \t\r]*\n/u.test(`${node.key === undefined ? node.src : ''}|${node.alt}`)
+
+/** C2-I-115: the indexes of the signs of `nodes` that read as another one, as nothing stands between them and the next sign or image. */
 function joinedSigns(nodes: readonly Node[], known: Map<string, ReadonlySet<string>>): number[] {
   const found: number[] = []
   for (let first = 0; first < nodes.length; first++) {
@@ -64,6 +68,8 @@ function joinedSigns(nodes: readonly Node[], known: Map<string, ReadonlySet<stri
       end++
     }
     if (end < first + 2) continue
+    // The mark of an image that a blank line splits reads as text.
+    if (isSplitImage(nodes[end])) source += '!'
     const signs = known.get(source) ?? signsIn(source)
     known.set(source, signs)
     for (let place = 0; first < end; first++) {
