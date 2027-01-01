@@ -37,9 +37,9 @@ describe('the extension list of a supplied document', () => {
     expect(written(tree)[1]).toHaveLength(2)
   })
 
-  it('leaves the report to the data that uses the name', () => {
+  it('C2-W-167: is reported beside the root data that uses the name', () => {
     expect(written(hi([NOTES], { data: { 'org.example.notes': { a: 1 } } })))
-      .toEqual(['hi\n', ['field-unspellable /data/org.example.notes']])
+      .toEqual(['hi\n', [LOSS, 'field-unspellable /data/org.example.notes']])
   })
 
   it('is no loss in a parsed tree whose source declares it again', () => {

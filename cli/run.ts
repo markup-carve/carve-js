@@ -36,7 +36,7 @@ import { PROFILES } from '../src/render-tables.ts'
 import { CliError, type CliCategory } from './errors.ts'
 import { diffFiles, mergeFiles } from './tree-commands.ts'
 import { importDirectory } from './import-command.ts'
-import { holdsRawHtml, includeEntry, includedTexts, includesOf, importSource, lenientText, nameOf, readBytes, strictText } from './source-input.ts'
+import { includeEntry, includedTexts, includesOf, importSource, lenientText, nameOf, readBytes, strictText } from './source-input.ts'
 export { CliError, classifyCliError, type CliCategory, type CliFailure, INTERNAL_STATUS } from './errors.ts'
 
 /** C2-T-027: the codes of the render-loss channel, which `--allow-loss` takes. */
@@ -377,7 +377,8 @@ function renderFile(path: string, display: string, bytes: Buffer, args: ParsedAr
   const includeOptions = !fromAst && bytes.includes('{{')
     ? includesOf(path, args) : {}
   const settings = renderSettings(args, includeOptions)
-  const result = renderWithSettings(input, settings)
+  let escaped = false
+  const result = renderWithSettings(input, { ...settings, onRawEscaped: () => { escaped = true } })
   const { losses, retained, suppressed } = lossesOf(args, result.diagnostics)
   const strict = strictEntries(result.diagnostics, retained)
   const locationSource = fromAst ? '' : bytes
@@ -392,7 +393,7 @@ function renderFile(path: string, display: string, bytes: Buffer, args: ParsedAr
   if (retained.length > 0) process.stderr.write(lines(display, locationSource, retained))
   if (strictLosses) return { ...file, status: 1 }
   file.status = strictStatus(args, strict)
-  rawHtmlEscaped ||= settings.rawHtml !== true && holdsRawHtml(fromAst ? input as DocumentNode : bytes)
+  rawHtmlEscaped ||= escaped
   emit(`${result.html}\n`)
   return file
 }
@@ -753,7 +754,6 @@ function emitLintSummary(collected: Collected, fileCount: number): void {
 function finishRun(args: ParsedArgs, collected: Collected, fileCount: number): void {
   report(args.values['report-includes'], { files: collected.includes })
   report(args.values['report-losses'], { files: collected.losses })
-  if (rawHtmlEscaped) process.stderr.write('carve: raw HTML escaped; pass --raw-html to allow it\n')
   if (args.command === 'upgrade' && args.values['json'] !== true) {
     process.stderr.write(`${HOST_OPTIONS_NOTICE.entry} report: ${HOST_OPTIONS_NOTICE.message}\nread with the 0.1 engine ${ENGINE_01_VERSION}\n`)
   }
@@ -786,6 +786,8 @@ export function run(args: ParsedArgs): number {
     status = runFiles(files, args, collected, hadProduct)
     return status
   } finally {
+    // C2-H-052: a failure behind a file does not take back what that file wrote.
+    if (rawHtmlEscaped) process.stderr.write('carve: raw HTML escaped; pass --raw-html to allow it\n')
     // C2-T-017: what the files before a failure produced stays written; a failed run that produced nothing keeps the file.
     const held = product
     product = null

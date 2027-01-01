@@ -95,7 +95,7 @@ export function liveNotes(r: Render): readonly Note[] {
   return r.noteRefs.anyDiscarded ? writtenNotes(r.resolution.notes, r.noteRefs) : r.resolution.notes
 }
 
-interface NotePart { note: Note, html: string, backlinks: string, body: Body | null, losses?: SegmentLosses }
+interface NotePart { note: Note, html: string, backlinks: string, body: Body | null, rawEscaped: boolean, losses?: SegmentLosses }
 
 function withBacklinks({ html, backlinks }: NotePart, live: string): string {
   const at = html.lastIndexOf(backlinks)
@@ -142,13 +142,16 @@ export class NoteWriter {
     const { r } = this
     const previous = r.out
     const start = r.losses.entries.length
+    const escaped = r.rawEscaped
     r.out = ''
+    r.rawEscaped = false
     const body = this.bodies.body(r, note)
     writeNote(r, note, this.level, noteBlocks(body))
-    const part: NotePart = { note, html: r.out, backlinks: r.backlinks, body }
+    const part: NotePart = { note, html: r.out, backlinks: r.backlinks, body, rawEscaped: r.rawEscaped }
     if (this.later) part.losses = new SegmentLosses(r.losses, start)
     this.parts.set(note.number, part)
     r.out = previous
+    r.rawEscaped = escaped
   }
 
   /** Content after the section can return an edited note body or restore a reference. */
@@ -184,6 +187,7 @@ export class NoteWriter {
       const part = this.parts.get(note.number)
       if (!part) continue
       const html = note === part.note ? part.html : withBacklinks(part, backlinksHtml(r, note))
+      r.rawEscaped ||= part.rawEscaped
       r.out += this.later?.fill(html, part.losses) ?? html
     }
     delete r.noteOutput

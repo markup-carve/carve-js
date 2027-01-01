@@ -81,6 +81,8 @@ export interface Render {
   backlinks: string
   /** C2-H-172: false where the text nodes are known to hold no bidirectional control. */
   bidi: boolean
+  /** C2-H-052: whether the output holds escaped raw HTML. */
+  rawEscaped: boolean
   /** C2-H-080: descriptions awaiting the end of the containing block. */
   longDescriptions: Block[][]
   /** C2-H-201: the tree, its budget for derived text (-1 until a node draws), what remains, and whether one did not fit. */

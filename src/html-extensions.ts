@@ -177,6 +177,7 @@ interface RenderCheckpoint {
   out: string
   count: number
   bidi: boolean
+  rawEscaped: boolean
   extensionIds: number
   derived: Render['derived']
   idCount: number
@@ -197,7 +198,7 @@ interface RenderCheckpoint {
 
 function checkpoint(r: Render): RenderCheckpoint {
   return { raw: RAW_WRITTEN.has(r.document),
-    out: r.out, count: r.count, bidi: r.bidi, extensionIds: r.extensionIds, derived: { ...r.derived },
+    out: r.out, count: r.count, bidi: r.bidi, rawEscaped: r.rawEscaped, extensionIds: r.extensionIds, derived: { ...r.derived },
     groups: r.groupIds,
     noteRefs: r.noteRefs.position,
     bodyIds: r.directiveBody?.ids.length ?? 0, bodyOutcomes: r.directiveBody?.outcomes.length ?? 0,
@@ -212,6 +213,7 @@ function restore(r: Render, before: RenderCheckpoint): void {
   r.out = before.out
   r.count = before.count
   r.bidi = before.bidi
+  r.rawEscaped = before.rawEscaped
   if (before.groups) r.groupIds = before.groups
   else delete r.groupIds
   r.extensionIds = before.extensionIds

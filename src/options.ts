@@ -141,6 +141,8 @@ export interface Settings {
   softBreak: SoftBreak
   headingShift: number
   idPrefix: string
+  /** C2-H-052: called by a render whose output holds escaped raw HTML. No option of the catalog. */
+  onRawEscaped?: () => void
 }
 
 export const CORE_SEMANTIC_KEYS: readonly (readonly [string, string | null])[] = [['abbr', 'title'], ['time', 'datetime'], ['kbd', null]]
