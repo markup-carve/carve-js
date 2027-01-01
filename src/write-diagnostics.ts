@@ -803,7 +803,7 @@ function markerFieldLosses(document: DocumentNode, w: DiagnosticWriter, diagnost
   w.losses.entries.forEach((entry, at) => {
     const node = w.losses.nodes[at]
     if (node?.type !== 'definition_list' || entry.code !== 'field-unspellable') return
-    for (const field of ['attrs', 'lang'] as const) {
+    for (const field of ['attrs', 'lang'] satisfies (keyof typeof node)[]) {
       if (node[field] === undefined && entry.message.includes(`field ${field} of a definition_list`) &&
         node.children.some(child => child.type === 'definition_term' && child[field] !== undefined)) moved.add(entry)
     }
