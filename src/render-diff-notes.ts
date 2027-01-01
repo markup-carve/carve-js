@@ -26,19 +26,20 @@ export function isIncludedDefinition(node: Node, included: ReadonlySet<Node> | u
   return UNWRITTEN.includes(node.type) && included?.has(node) === true
 }
 
-/** C2-H-216, C2-N-079: each run of included definitions as one step, held by an include, so render writes its template. */
+/** C2-H-216: each run of snippet definitions that holds an included one as one step under an include, so render writes one template. */
 export function definitionRuns(steps: readonly Step<Node>[], included: ReadonlySet<Node> | undefined): readonly Step<Node>[] {
   if (included === undefined || included.size === 0) return steps
   const out: Step<Node>[] = []
   let run: Step<Node>[] = []
   const held = (nodes: Node[]): Node => ({ type: 'include', path: '', children: nodes as DocumentNode['children'] })
   const closeRun = (): void => {
-    if (run.length > 0) out.push({ kind: run.every(({ kind }) => kind === 'same') ? 'same' : 'new',
+    if (!run.some(({ next }) => next !== undefined && included.has(next))) out.push(...run)
+    else out.push({ kind: run.every(({ kind }) => kind === 'same') ? 'same' : 'new',
       old: held(run.flatMap(({ old }) => old ?? [])), next: held(run.flatMap(({ next }) => next ?? [])) })
     run = []
   }
   for (const step of steps) {
-    if (step.next !== undefined && isIncludedDefinition(step.next, included)) { run.push(step); continue }
+    if (step.next?.type === 'snippet_definition') { run.push(step); continue }
     // A deleted definition writes nothing, so it parts no run.
     if (step.kind !== 'old' || !UNWRITTEN.includes(step.old!.type)) closeRun()
     out.push(step)

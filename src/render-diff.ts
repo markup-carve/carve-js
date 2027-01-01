@@ -259,8 +259,8 @@ function markedBlock(kind: 'old' | 'new', node: Node, document: PlacedTree, dept
 
 function cellInlines(node: Node | undefined): Inline[] | null {
   if (node?.type !== 'table_cell') return null
-  const [first, more] = expandedBlocks(node.children)
-  if (more !== undefined) return null
+  if (node.children.length !== 1) return null
+  const first = node.children[0]
   return first?.type === 'cell_paragraph' || first?.type === 'paragraph' ? first.children : null
 }
 
@@ -684,10 +684,15 @@ function sameBlock(old: Node, next: Node, oldDoc: PlacedTree, nextDoc: PlacedTre
   return sameRendered(before, after) ? indentHtml(after, depth - shared) : changedBlock(old, next, oldDoc, nextDoc, options)
 }
 
+/** Includes nest deeper than the stack is sure to hold: a pair this many levels down is replaced whole. */
+const DEEPEST_PAIR = 400
+
 /** A block marked inside is put together from its parts, which stand at its margin. */
 function changedBlock(old: Node, next: Node, oldDoc: PlacedTree, nextDoc: PlacedTree, options: RenderOptions | undefined): string {
   const depth = nextDoc.depth ?? 0
-  if (recursiveBlock(next.type)) return indentHtml(pairedBlock(old, next, atMargin(oldDoc), atMargin(nextDoc), options), depth)
+  if (recursiveBlock(next.type) && levelOf(nextDoc) < DEEPEST_PAIR) {
+    return indentHtml(pairedBlock(old, next, atMargin(oldDoc), atMargin(nextDoc), options), depth)
+  }
   return [markedBlock('old', old, oldDoc, depth), markedBlock('new', next, nextDoc, depth)].filter(Boolean).join('\n')
 }
 

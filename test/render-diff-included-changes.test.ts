@@ -123,4 +123,42 @@ describe('renderDiff of a change in an included file', () => {
     const deep = `${'> '.repeat(70)}{{ f }}\n`
     expect(diff(`${'> '.repeat(70)}{{ g }}\n`, {}, { ...OLD, g: deep }, { ...NEW, g: deep })).toContain(CHANGED)
   })
+
+  it('marks an include at the depth where the comparison goes on by keys', () => {
+    for (const depth of [198, 199, 200]) expect(diff(`${'> '.repeat(depth)}{{ f }}\n`)).toContain(CHANGED)
+  })
+
+  it('writes deeply nested includes', () => {
+    const files = (word: string): Files => Object.fromEntries(Array.from({ length: 16 }, (_, at) =>
+      [`f${at}`, `${'> '.repeat(100)}${at === 15 ? word : `{{ f${at + 1} }}`}\n`]))
+    const html = diff('{{ f0 }}\n', {}, files('old'), files('new'))
+    expect(html).toContain('new')
+    expect(html).toContain('old')
+  })
+
+  it('keeps the paragraph of an include in a table cell', () => {
+    const table = (word: string): DocumentNode => {
+      const tree = read('| a |\n\n{{ f }}\n', { f: `{#par}\n${word}\n` })
+      const [grid, include] = tree.children as unknown as [{ children: { children: { children: { children: unknown[] }[] }[] }[] }, unknown]
+      grid.children[0]!.children[0]!.children[0]!.children = [include]
+      return { ...tree, children: [grid] } as unknown as DocumentNode
+    }
+    const html = renderDiff(table('old'), table('new'))
+    expect(html).toContain('<p id="par">new</p>')
+    expect(html).toContain(`${DEL}<p>old</p></del>`)
+  })
+
+  it('marks no snippet template when another definition of the file changes', () => {
+    const file = (url: string): Files => ({ f: `{$a}: apple\n\n[k]: ${url}\n` })
+    const options = { roundtrip: true }
+    expect(diff('x\n\n{{ f }}\n', options, file('/old'), file('/new'))).toBe(render(read('x\n\n{{ f }}\n', file('/new')), options))
+  })
+
+  it('writes one snippet template for a run that an include goes on with', () => {
+    const file = (word: string): Files => ({ f: `{$b}: berry\n\n${word}\n` })
+    const source = '{$a}: apple\n\n{{ f }}\n'
+    const options = { roundtrip: true }
+    expect(diff(source, options, file('old'), file('new')))
+      .toBe(render(read(source, file('new')), options).replace('new', `${DEL}old</del>${INS}new</ins>`))
+  })
 })

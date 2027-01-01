@@ -473,7 +473,7 @@ function equalLists(a: unknown[], b: unknown[], context: ComparisonContext): boo
 
 function equalObjects(a: Fields, b: Fields, context: ComparisonContext): boolean {
   if (context >= DEEP_COMPARISON) {
-    const same = (keys: TreeKeys): boolean => keys.key(a) === keys.key(b)
+    const same = (keys: TreeKeys): boolean => keys.key([a]) === keys.key([b])
     return same(new TreeKeys()) && ((context & INCLUDED_BLOCKS) === 0 || same(new TreeKeys(undefined, true)))
   }
   if (a['type'] !== 'table' || b['type'] !== 'table' || sameSpans(a, b)) return equalRecords(a, b, context)
