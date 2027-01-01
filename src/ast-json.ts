@@ -132,6 +132,11 @@ export function encodeEnvelope(document: ReadonlyDocumentNode): string {
   if (document.extensions !== undefined) envelope.extensions = document.extensions.map((entry) => ({
     ...entry, slots: [...entry.slots],
   }))
+  return encodeJson(envelope)
+}
+
+/** `JSON.stringify` of an envelope of any depth. */
+export function encodeJson(envelope: Envelope): string {
   try {
     return JSON.stringify(envelope)
   } catch (error) {
