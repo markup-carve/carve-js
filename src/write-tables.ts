@@ -161,7 +161,7 @@ export const NONBARE_KEY_STARTS = "_"
 export const BLOCK_BRACED_MARKS = "*+,-/=^~"
 export const AFTER_CODE_MARKS = "*+,-/^~"
 export const ATTRIBUTE_START = /^[\.#][^\s\{\}]|^[A-Z_a-z][\x2d0-9A-Z_a-z\.:]*=/u
-export const ATTRIBUTE_QUOTE_TEXT = /\{[^\{\}\n]*="\{$/u
+export const ATTRIBUTE_QUOTE_TEXT = /\{[^\{\}\n]*=["']\{$/u
 export function isAttributeQuote(code: number): boolean {
   return code === 34 || code === 39
 }

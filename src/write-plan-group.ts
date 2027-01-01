@@ -6,7 +6,7 @@ import {
 } from './write-tables.ts'
 import {
   captionOf, childNodes, type DocumentNode, forEachSlot, inlineTitleOf, isInlineParent, type Node,
-  type TextNode, writtenCaption, writtenInlines,
+  type SmartPunctuationNode, type TextNode, writtenCaption, writtenInlines,
 } from './ast.ts'
 import { authoredContent, authoredGroupSource, authoredSlot, isAuthoredBlock, MISSING_POSITION } from './write-authored-content.ts'
 import { escapeAuthoredLines } from './write-authored-lint.ts'
@@ -368,14 +368,18 @@ function lintVerified(w: Writer, group: readonly Node[], first: boolean, end: nu
   }
 }
 
+/** Whether a sign is the opening quote that is spelled as `mark`. */
+const isOpeningQuote = ({ kind, source }: SmartPunctuationNode, mark: string | undefined): boolean =>
+  source === mark && kind === (mark === DOUBLE_QUOTE ? 'left_double_quote' : 'left_single_quote')
+
 /** The texts before a smart quote that a quoted attribute shape can swallow, in every slot of the group. */
 function attributeQuoteTexts(group: readonly Node[]): TextNode[] {
   const found: TextNode[] = []
   const add = (children: readonly Node[]): void => {
     for (const [at, text] of children.entries()) {
       const quote = children[at + 1]
-      if (text.type === 'text' && quote?.type === 'smart_punctuation' && quote.kind === 'left_double_quote' &&
-        quote.source === DOUBLE_QUOTE && ATTRIBUTE_QUOTE_TEXT.test(text.value)) found.push(text)
+      if (text.type === 'text' && quote?.type === 'smart_punctuation' && isOpeningQuote(quote, text.value.at(-2)) &&
+        ATTRIBUTE_QUOTE_TEXT.test(text.value)) found.push(text)
     }
   }
   for (const node of groupNodes(group)) forEachSlot(node, add)
