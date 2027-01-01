@@ -55,7 +55,7 @@ class StandingBlocks {
   private isShell({ own, path, back }: Pair): boolean {
     const nodes = childNodes(own)
     const left = nodes.filter((_, at) => !this.reports.isLost(`${path}/children/${at}`))
-    return left.length < nodes.length && this.reports.isLost(path) && this.isSame({ ...own, children: left } as Node, back)
+    return left.length < nodes.length && this.reports.isLost(path) && this.isSame(Object.assign({ ...own }, { children: left }), back)
   }
 
   /** The pairs of blocks below `pair` to look at next. */

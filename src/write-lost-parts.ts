@@ -92,6 +92,7 @@ const holdsSplitClass = (node: Node): boolean => node.attrs?.classes?.some((name
 type Parts = readonly string[] | null
 
 const NO_PARTS: Parts = []
+const BODY_FIELDS: readonly ('attrs' | 'lang' | 'dir')[] = ['attrs', 'lang', 'dir']
 
 /** C2-B-211: a table without a row has no cell that tells how many columns it has. */
 function hasLostColumns(node: Node): boolean {
@@ -103,7 +104,7 @@ function hasLostColumns(node: Node): boolean {
 function lostParts(node: Node): Parts {
   if (node.type === 'ruby' && node.pairs.length === 0) return null
   if (node.type === 'symbol' && !SYMBOL_NAME.test(node.name)) return null
-  if (node.type === 'table_body') return (['attrs', 'lang', 'dir'] as const).filter((name) => node[name] !== undefined)
+  if (node.type === 'table_body') return BODY_FIELDS.filter((name) => node[name] !== undefined)
   if (hasLostColumns(node)) return holdsSplitClass(node) ? ['columns', 'attrs'] : ['columns']
   if (node.type === 'paragraph' && node.dir !== undefined) return ['dir']
   return holdsSplitClass(node) ? ['attrs'] : NO_PARTS

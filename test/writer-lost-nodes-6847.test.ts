@@ -174,3 +174,8 @@ it('names a note that closes early behind a split text', () => {
   const line = { type: 'line', children: [text('a\n'), note] }
   expect(written({ type: 'line_block', children: [line] } as Block)[1]).toContain(`${NODE}0/children/0/children/1`)
 })
+
+it('names a symbol behind a split text although an equal one stands in front of it', () => {
+  const symbol = (): Inline => ({ type: 'symbol', name: 's' })
+  expect(written(paragraph(symbol(), text('a\n\nb'), symbol()))).toEqual([':s:a\n\nb:s:\n', [`${FIELD}0/children/1/value`, `${NODE}0/children/2`]])
+})

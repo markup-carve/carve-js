@@ -298,11 +298,11 @@ class ReadNodes {
   }
 
   /** Whether a node of `leaf` near `range` is free and the same, although the letters do not tell that it stands there. */
-  hasNear({ start }: NodeRange, leaf: NodeRange | undefined, isSame: (read: ReadNode) => boolean): boolean {
+  hasNear({ start, before, behind }: NodeRange, leaf: NodeRange | undefined, isSame: (read: ReadNode) => boolean): boolean {
     const at = this.lastUpTo(start)
     const end = leaf?.behind ?? Infinity
     return this.nodes.slice(Math.max(0, at - CANDIDATES), at + CANDIDATES)
-      .some((read) => !read.isTaken && read.start < end && read.end > (leaf?.before ?? 0) && isSame(read))
+      .some((read) => !read.isTaken && read.start < Math.min(end, behind) && read.end > Math.max(leaf?.before ?? 0, before) && isSame(read))
   }
 
   /** Whether a node of the type of `leaf` starts in front of its content at `range`. */
@@ -712,7 +712,7 @@ function blocksIn(node: Node): Node[] {
 
 /** The title of `node` to compare it. The source of an extension reads back as another node. */
 function titleKey(node: Node): string {
-  const title = 'title' in node && Array.isArray(node.title) ? node.title as readonly Node[] : []
+  const title: readonly Node[] = 'title' in node && Array.isArray(node.title) ? node.title : []
   return treeListKey(title.filter(({ type }) => type !== 'inline_extension'))
 }
 
