@@ -150,3 +150,16 @@ describe('an inline source in front of a text that reads as its attributes', () 
     expect(diagnostics.map(({ path }) => path)).toEqual(['/children/0/children/1', '/children/0/children/2/attrs'])
   })
 })
+
+describe('a block that loses only blanks of its texts', () => {
+  const snippet = (...children: unknown[]): Fields => node('snippet_definition', children, { name: 's' })
+
+  it('C2-W-124: is not reported beside the values of two texts', () => {
+    expect(written(snippet(text('a '), text(' \r')))).toEqual(
+      ['{$s}: a  \r\n', ['field /children/0/children/0/value', 'field /children/0/children/1/value']])
+  })
+
+  it('C2-W-117: is reported where one of the changed texts has no report', () => {
+    expect(written(paragraph(text('z \n'), text('\r')))[1]).toEqual(['structure /children/0', 'field /children/0/children/0/value'])
+  })
+})

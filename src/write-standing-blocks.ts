@@ -8,6 +8,40 @@ import { INLINE_TYPES } from './write-live-constructs.ts'
 
 const isEmptyText = (node: Node | null): boolean => node?.type === 'text' && node.value === ''
 
+const isText = (node: Node): boolean => node.type === 'text'
+
+const textOf = (node: Node): string => node.type === 'text' ? node.value : ''
+
+/** The text of `nodes` without its blanks. */
+const inkOf = (nodes: readonly Node[]): string => nodes.map(textOf).join('').replaceAll(/[ \t\r\n]+/gu, '')
+
+/** Whether `text` is made of `parts`, in which null stands for a text with another value. */
+function holdsParts(parts: readonly (string | null)[], text: string): boolean {
+  let at = 0
+  let isFree = false
+  for (const part of parts) {
+    if (part === null) isFree = true
+    else {
+      const found = isFree ? text.indexOf(part, at) : at
+      if (found < 0 || !text.startsWith(part, found)) return false
+      at = found + part.length
+      isFree = false
+    }
+  }
+  return isFree || text.endsWith(parts.at(-1) ?? '')
+}
+
+/** `nodes` in runs of texts and of single other nodes. */
+function contentRuns(nodes: readonly Node[]): Node[][] {
+  const runs: Node[][] = []
+  nodes.forEach((node, at) => {
+    const before = nodes[at - 1]
+    if (isText(node) && before !== undefined && isText(before)) runs.at(-1)?.push(node)
+    else runs.push([node])
+  })
+  return runs
+}
+
 /** A node of the tree, its path, and the node of the source in its place. */
 interface Pair { readonly own: Node, readonly path: string, readonly back: Node }
 
@@ -65,8 +99,24 @@ class StandingBlocks {
     }
     const [nodes, title] = [childNodes(own), inlineTitleOf(own) ?? []]
     const [left, leftTitle] = [leftIn(nodes, 'children'), leftIn(title, 'title')]
-    if (left.length + leftTitle.length === nodes.length + title.length) return false
-    return this.isSame(Object.assign({ ...own }, { children: left }, title.length > 0 ? { title: leftTitle } : {}), back)
+    const isWhole = left.length + leftTitle.length === nodes.length + title.length
+    const shell = { ...own, children: left, ...title.length > 0 ? { title: leftTitle } : {} } as Node
+    return (!isWhole && this.isSame(shell, back)) || this.losesBlanks({ own: shell, path, back }, nodes)
+  }
+
+  /** Whether `back` holds `own` but for blanks of texts whose value is reported. `nodes` are the nodes of `own` in the tree. */
+  private losesBlanks({ own, path, back }: Pair, nodes: readonly Node[]): boolean {
+    const changed = new Set(nodes.filter((node, at) => node.type === 'text' && this.reports.has(`${path}/children/${at}/value`)))
+    if (changed.size === 0 || own.type !== back.type) return false
+    const runs = contentRuns(childNodes(own)).filter((run) => inkOf(run) !== '' || !run.some((node) => changed.has(node)))
+    const others = contentRuns(childNodes(back))
+    return runs.length === others.length && this.isSame({ ...own, children: [] } as Node, { ...back, children: [] } as Node) &&
+      runs.every((run, at) => {
+        const other = others[at] ?? []
+        return run.some((node) => changed.has(node)) ? other.every(isText) && inkOf(run) === inkOf(other) &&
+          holdsParts(run.map((node) => changed.has(node) ? null : textOf(node)), other.map(textOf).join(''))
+          : this.isSame({ ...own, children: run } as Node, { ...own, children: other } as Node)
+      })
   }
 
   /** Notes the shells among `nodes` in front of the first one that `read`, which has another length, does not hold. */
