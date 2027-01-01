@@ -16,7 +16,7 @@ import { reportCoreOutput } from '../render-report.ts'
 import { restyled } from '../restyled.ts'
 import type { ExtensionDefinition, ExtensionRenderer, ExtensionRenderHost } from '../types.ts'
 import { bundleOf, type ExtensionBundle } from './bundle.ts'
-import { type DiagramBuilder, jsonScript, namedAttrs } from './fenced-render.ts'
+import { type DiagramBuilder, jsonScript, namedAttributes } from './fenced-render.ts'
 
 const NAME = 'carve.tableChart'
 const CHART_TYPES: readonly string[] = ['bar', 'line', 'pie']
@@ -238,7 +238,7 @@ function renderChart(node: BlockExtensionNode | InlineExtensionNode, host: Exten
   const { figure, bare } = splitTable(table)
   const caption = table.caption
   const name = caption === undefined ? '' : blockText(caption.children).trim()
-  const marker = element('div', host.attributes(restyled(node, namedAttrs(undefined, 'chart', name === '' ? 'chart' : name))),
+  const marker = element('div', namedAttributes(host, node, undefined, 'chart', name === '' ? 'chart' : name, false),
     [draw(chartJson(table, type))])
   return element('figure', host.attributes(figure, { block: true }), [
     ...(caption === undefined ? [] : captionLines(caption, host, indent)),

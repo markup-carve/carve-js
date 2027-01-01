@@ -1,9 +1,9 @@
-import type { Attrs, BlockExtensionNode, CodeBlockNode, InlineExtensionNode } from '../../ast.ts'
+import type { Attrs, BlockExtensionNode, CodeBlockNode, InlineExtensionNode, Node } from '../../ast.ts'
 import type { ExtensionClaim, ExtensionDefinition, ExtensionRenderer, ExtensionRenderHost } from '../types.ts'
 import { type ExtensionBundle, withExtensions } from './bundle.ts'
 import { element, type OutputAttribute, type OutputNode, raw } from '../output.ts'
 import { CarveOptionError } from '../../options.ts'
-import { restyled } from '../restyled.ts'
+import { withGenerated } from '../restyled.ts'
 
 /** How a {@link fencedRender} instance places the fence body. */
 export type FencedRenderContentMode = 'text' | 'json'
@@ -82,15 +82,13 @@ function authored(attrs: Attrs | undefined, name: string): boolean {
 }
 
 /** The css class ahead of the author's classes; `role="img"` never without a name, the author's own winning. */
-export function namedAttrs(attrs: Attrs | undefined, cssClass: string, label: string): Attrs {
+export function namedAttributes(host: ExtensionRenderHost, node: Node, attrs: Attrs | undefined, cssClass: string, label: string,
+  block: boolean): OutputAttribute[] {
   const authoredName = authored(attrs, 'aria-label') || authored(attrs, 'aria-labelledby')
-  const writeName = label !== '' && !authoredName
-  const writeRole = !authored(attrs, 'role') && (authoredName || label !== '')
-  const keyValues: [string, string][] = [...(attrs?.keyValues ?? [])]
-  if (writeRole) keyValues.push(['role', 'img'])
-  if (writeName) keyValues.push(['aria-label', label])
-  return { ...(attrs?.id === undefined ? {} : { id: attrs.id }), classes: [cssClass, ...(attrs?.classes ?? [])],
-    ...(keyValues.length === 0 ? {} : { keyValues }) }
+  const generated: [string, string][] = []
+  if (!authored(attrs, 'role') && (authoredName || label !== '')) generated.push(['role', 'img'])
+  if (label !== '' && !authoredName) generated.push(['aria-label', label])
+  return withGenerated(host, node, { ...attrs, classes: [cssClass, ...(attrs?.classes ?? [])] }, generated, block)
 }
 
 function languageWords(value: string | readonly string[]): string[] {
@@ -148,14 +146,13 @@ export function fencedRender(options: FencedRenderOptions): ExtensionBundle {
   const figure = (output: OutputNode, host: ExtensionRenderHost): OutputNode => options.wrapInFigure === true && !host.captioned
     ? element('figure', [['class', figureClass]], [output]) : output
   const attributes = (node: BlockExtensionNode | InlineExtensionNode, host: ExtensionRenderHost): OutputAttribute[] => {
-    const attrs = namedAttrs(node.attrs, cssClass, label)
     const title = node.source?.title
     if (title === undefined || authored(node.attrs, 'title')) {
-      return host.attributes(restyled(node, attrs), { block: true })
+      return namedAttributes(host, node, node.attrs, cssClass, label, true)
     }
     // The title is plain text, not an authored key for URL filtering. Let the host place it, then give its value.
-    attrs.keyValues = [['title', ''], ...(attrs.keyValues ?? [])]
-    return host.attributes(restyled(node, attrs), { block: true })
+    const attrs: Attrs = { ...node.attrs, keyValues: [['title', ''], ...(node.attrs?.keyValues ?? [])] }
+    return namedAttributes(host, node, attrs, cssClass, label, true)
       .map((pair) => pair[0] === 'title' && pair[1] === '' ? ['title', title] : pair)
   }
 

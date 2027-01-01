@@ -2,7 +2,7 @@
 import { expect, it } from 'vitest'
 import type { DocumentNode } from '../src/ast.ts'
 import { parse, render, renderWithDiagnostics } from '../public/index.ts'
-import { imgFence, tocPlacement } from '../public/extensions.ts'
+import { codeGroup, fencedRender, imgFence, tableChart, tabs, tocPlacement } from '../public/extensions.ts'
 import { toMarkdown } from '../public/export.ts'
 
 const paths = (source: string): (string | undefined)[] => renderWithDiagnostics(parse(source)).diagnostics.map(({ path }) => path)
@@ -72,4 +72,26 @@ it.each([
   ['\\_[b\\_](javascript:1)', '\\_b\\_'],
 ])('C2-H-163: escapes the text of the refused link in %j with the line around it', (source, markdown) => {
   expect(toMarkdown(parse(`${source}\n`), { profile: 'comment' }).output).toBe(`${markdown}\n`)
+})
+
+it('C2-H-161: a generated name passes no filter of authored values', () => {
+  const name = (source: string, { extensions, renderers }: ReturnType<typeof tabs>, sourceLines = true): string | undefined => {
+    const labels = { tocNav: 'Data: C', tabsGroup: 'Data: C', codeGroup: 'Data: C' }
+    const html = render(parse(source, { extensions, positions: true }), { extensions, renderers, labels, sourceLines })
+    return /^ *<(?:nav|div|pre) [^>]*?(aria-label="[^"]*"(?: data-source-line="1")?)>/mu.exec(html)?.[1]
+  }
+  const fence = '```'
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg"/>'
+  const label = 'aria-label="Data: C" data-source-line="1"'
+  expect(name('::: toc\n:::\n\n= A\n', tocPlacement())).toBe(label)
+  expect(name('::: toc\n:::\n\n= A\n', tocPlacement(), false)).toBe('aria-label="Data: C"')
+  expect(name('::: tabs\n::: tab "T"\nx\n:::\n:::\n', tabs())).toBe(label)
+  expect(name(`::: code-group\n${fence}js\nx\n${fence}\n:::\n`, codeGroup())).toBe(label)
+  expect(name(`${fence}foo\nx\n${fence}\n`, fencedRender({ language: 'foo', label: 'Data: C' }))).toBe(label)
+  expect(name('{chart=bar}\n|= a |= b |\n| x | 1 |\n^ Data: C\n', tableChart())).toBe('aria-label="Data: C"')
+  // The author's own name is filtered still.
+  expect(name('{aria-label="data:x"}\n::: toc\n:::\n\n= A\n', tocPlacement())).toBe('aria-label="" data-source-line="1"')
+  const image = imgFence({ allowInline: true })
+  expect(render(parse(`{inline alt="Data: C"}\n${fence}img\n${svg}\n${fence}\n`, { extensions: image.extensions }), image)).toContain(
+    'aria-label="Data: C"')
 })

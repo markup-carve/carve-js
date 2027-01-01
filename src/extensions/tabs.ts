@@ -7,7 +7,7 @@ import { type ExtensionClaim, type ExtensionDefinition, type ExtensionRenderer, 
 import { append } from '../append.ts'
 import { CarveOptionError } from '../options.ts'
 import { type ExtensionBundle } from './standard/bundle.ts'
-import { restyled } from './restyled.ts'
+import { restyled, withGenerated } from './restyled.ts'
 import { tabSchema, tabsSchema } from './tabs-schema.ts'
 
 function tabNode(node: DivNode): BlockExtensionNode {
@@ -92,10 +92,8 @@ function unauthored(keyValues: Pairs, role: string, name: readonly [string, stri
 }
 
 function wrapper(node: BlockExtensionNode, host: ExtensionRenderHost, role: string): OutputAttribute[] {
-  const own: [string, string][] = [...(node.attrs?.keyValues ?? [])]
-  const keyValues = [...own, ...unauthored(own, role, ['aria-label', host.labels['tabsGroup'] ?? 'Tabs'])]
-  return host.attributes(restyled(node, { ...(node.attrs ?? {}), classes: ['tabs', ...(node.attrs?.classes ?? [])], keyValues }),
-    { block: true })
+  return withGenerated(host, node, { ...(node.attrs ?? {}), classes: ['tabs', ...(node.attrs?.classes ?? [])] },
+    unauthored(node.attrs?.keyValues ?? [], role, ['aria-label', host.labels['tabsGroup'] ?? 'Tabs']))
 }
 
 /** The authored keys of a tab without `selected`, which only chooses the tab (C2-X-056). */
