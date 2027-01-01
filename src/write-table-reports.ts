@@ -395,6 +395,7 @@ export class TableReports {
   }
 
   private addCells(at: number, form: FormRow, read: FormRow): void {
+    this.addColumnMarks(at, form.row, read.row)
     const cells = contentCells(read.row)
     contentCells(form.row).forEach((cell, index) => {
       const other = cells[index]
@@ -405,6 +406,15 @@ export class TableReports {
       if (back === undefined) return
       if (sameCell(items, back)) this.addNodes(at, [cell])
       else this.addItems(at, items, back)
+    })
+  }
+
+  /** Notes the `<` marks with a report that stand at their place in the source. */
+  private addColumnMarks(at: number, row: TableRowNode, read: TableRowNode): void {
+    if (row.children.length !== read.children.length) return
+    row.children.forEach((cell, index) => {
+      const back = read.children[index]
+      if (cell.span === 'colspan' && back?.span === 'colspan' && this.w.lost.has(cell)) this.cells.set(cell, { at, back })
     })
   }
 

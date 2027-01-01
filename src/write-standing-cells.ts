@@ -200,7 +200,9 @@ function correctionOf(placed: PlacedRow, read: TableRowNode, { whole, inside, fi
     // A `^` that a join moved to another column joins another cell than its own.
     if (own.span === 'rowspan' && !rows.isBelowOwn(row, at, places[at] ?? -1)) return false
     // C2-W-145: the source holds a count past the limit as the columns that are written for it.
-    return isSame(isWideCell(own) ? { ...own, colspan: columns.get(at) ?? 1 } : own, back)
+    // A cell without a count spans the `<` marks behind it, and the source gives the count.
+    const isCounted = isWideCell(own) || (own.colspan === undefined && (columns.get(at) ?? 1) > 1)
+    return isSame(isCounted ? { ...own, colspan: columns.get(at) ?? 1 } : own, back)
   }
   const moved = [...whole].flatMap(([at, reports]) => isStanding(at, isSameCell) ? reports : [])
   // A lost span has a report of its own. One that the cell gained from a `^` in another column has none.

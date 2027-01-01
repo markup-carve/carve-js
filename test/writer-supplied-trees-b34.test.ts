@@ -86,3 +86,23 @@ describe('a row with a backtick in the key of a reference', () => {
     expect(writeWithDiagnostics(parse(source))).toEqual({ source, diagnostics: [] })
   })
 })
+
+describe('the reports of a row with a column span', () => {
+  const mark = node('table_cell', [], { header: false, span: 'colspan' })
+  const wide = (child: Fields, more: Fields = {}): Fields => ({ ...cell(child), ...more })
+  const table = (...rows: Fields[]): Fields =>
+    node('table', [node('table_body', rows)], { columns: (rows[0]?.children as unknown[]).map(() => node('table_column')) })
+  const first = '/children/0/children/0/children/0/children'
+
+  it.each([[{ colspan: 2 }], [{}]])('C2-W-117: names the tag that is cut short and not the mark behind it: %j', (count) => {
+    expect(written(table(row(wide(node('tag', undefined, { name: 'a|b' }), count), mark, cell(text('w')))))).toEqual(
+      ['| #a | < | w |\n', [`field ${first}/0/children/0/children/0/name`]])
+  })
+
+  it.each([[{ colspan: 2 }], [{}]])('C2-W-124: leaves out a cell that reads back behind two joined ones: %j', (count) => {
+    const link = (): Fields => cell(node('link', [text('q')], { href: 'a`b' }))
+    const below = row(...['1', '2', '3', '4', '5'].map((value) => cell(text(value))))
+    expect(written(table(row(link(), link(), wide(text('w'), count), mark, cell(text('x'))), below))[1]).toEqual(
+      [`structure ${first}/0/children/0`, `structure ${first}/1`, `structure ${first}/1/children/0/children/0`])
+  })
+})
