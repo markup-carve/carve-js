@@ -2,7 +2,7 @@
 import { expect, it } from 'vitest'
 import type { DocumentNode } from '../src/ast.ts'
 import { parse, render, renderWithDiagnostics } from '../public/index.ts'
-import { imgFence } from '../public/extensions.ts'
+import { imgFence, tocPlacement } from '../public/extensions.ts'
 import { toMarkdown } from '../public/export.ts'
 
 const paths = (source: string): (string | undefined)[] => renderWithDiagnostics(parse(source)).diagnostics.map(({ path }) => path)
@@ -35,13 +35,15 @@ it('C2-A-089, C2-B-213: a column the table does not declare takes no vertical ma
 })
 
 it('C2-H-016: the image of an image fence carries its source line last', () => {
-  const svg = '<svg xmlns="http://www.w3.org/2000/svg"/>'
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="9" data-source-line="7"/>'
   const { extensions, renderers } = imgFence({ allowInline: true })
   const options = { extensions, renderers, sourceLines: true }
   const html = (source: string): string => render(parse(source, { extensions, positions: true }), options)
   expect(html(`x\n\n\`\`\`img\n${svg}\n\`\`\`\n`)).toMatch(/<img src="[^"]*" alt="" data-source-line="3">/)
   expect(html(`{title=t}\n\`\`\`img\n${svg}\n\`\`\`\n`)).toMatch(/<img [^>]*title="t" data-source-line="1">/)
-  expect(html(`{inline}\n\`\`\`img\n${svg}\n\`\`\`\n`)).toMatch(/<svg [^>]*data-source-line="1"/)
+  expect(html(`{inline}\n\`\`\`img\n${svg}\n\`\`\`\n`)).toBe('<svg xmlns="http://www.w3.org/2000/svg" width="9" data-source-line="1"/>')
+  expect(html(`{inline alt=x}\n\`\`\`img\n${svg}\n\`\`\`\n`)).toBe(
+    '<svg role="img" aria-label="x" xmlns="http://www.w3.org/2000/svg" width="9" data-source-line="1"/>')
 })
 
 it('C2-H-163: the Markdown export writes a link the comment profile refuses as its text', () => {
@@ -50,4 +52,12 @@ it('C2-H-163: the Markdown export writes a link the comment profile refuses as i
   expect(markdown('<javascript:2>\n')).toBe('javascript:2\n')
   expect(markdown('*a.*<javascript:_b_>\n')).toBe('<strong>a.</strong>javascript:\\_b\\_\n')
   expect(markdown('*a.*[b](/u)\n')).toBe('**a.**[b](/u)\n')
+})
+
+it('C2-H-016: the nav of a placed table of contents carries its source line last', () => {
+  const { extensions, renderers } = tocPlacement()
+  const options = { extensions, renderers, sourceLines: true }
+  const html = (source: string): string => render(parse(source, { extensions, positions: true }), options)
+  expect(html('::: toc\n:::\n\n= A\n')).toContain('<nav class="toc" aria-label="Table of contents" data-source-line="1">')
+  expect(html('::: toc "T"\n:::\n\n= A\n')).toContain('<nav class="toc" aria-labelledby="toc-title-1" data-source-line="1">')
 })

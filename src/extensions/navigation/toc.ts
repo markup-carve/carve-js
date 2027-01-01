@@ -4,6 +4,7 @@ import { type Attrs, type Block, type BlockExtensionNode, type DirectiveNode, ty
   type Inline, type InlineExtensionNode, type ListItemNode, type ListNode, type Node } from '../../ast.ts'
 import { coreFallback } from '../core-fallback.ts'
 import { element, fragment, type OutputAttribute, type OutputNode, text } from '../output.ts'
+import { restyled } from '../restyled.ts'
 import { bundleOf, type ExtensionBundle } from '../standard/bundle.ts'
 import { type ExtensionRenderer, type ExtensionRenderHost } from '../types.ts'
 import { utf8Length } from '../../positions.ts'
@@ -289,6 +290,12 @@ function navName(host: ExtensionRenderHost, node: Node): OutputAttribute[] {
   return authored === true || label === '' ? [] : [['aria-label', label]]
 }
 
+/** C2-H-016: the name of the nav goes in front of its source line, as the last authored keys. */
+function namedAttributes(host: ExtensionRenderHost, node: Node, name: readonly OutputAttribute[]): OutputAttribute[] {
+  const keyValues = [...node.attrs?.keyValues ?? [], ...name.map(([key, value]): [string, string] => [key, String(value)])]
+  return host.attributes(name.length === 0 ? node : restyled(node, { ...node.attrs, keyValues }), { block: true })
+}
+
 function renderToc(node: BlockExtensionNode | InlineExtensionNode, host: ExtensionRenderHost): OutputNode {
   if (node.type !== 'block_extension') throw new TypeError('carve.toc is a block extension')
   const list = host.blocks(node.slots?.['list'] ?? [], host.blockDepth + 1)
@@ -329,7 +336,7 @@ function renderPlacement(node: BlockExtensionNode | InlineExtensionNode, host: E
   const children: OutputNode[] = head.flatMap((line) => [text(`\n${inner}`), line])
   if (list.length > 0) children.push(text('\n'), host.blocks(list, host.blockDepth + 1))
   if (children.length > 0) children.push(text(`\n${close}`))
-  const nav = element('nav', [...host.attributes(node, { block: true }), ...name], children)
+  const nav = element('nav', namedAttributes(host, node, name), children)
   // The host indents the first line (C2-H-042); the body is written at the depth of the table.
   return body.length === 0 ? nav : fragment([host.blocks(body, host.blockDepth), text(`\n${close}`), nav])
 }

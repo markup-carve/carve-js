@@ -34,13 +34,17 @@ export const imgFenceExtensions: readonly ExtensionDefinition[] = [definition('i
 // Each match takes a whole attribute, so the text of a quoted value is never read as a name.
 const ROOT_ATTRIBUTE = /\s+([^\s=>/"']+)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/g
 
-/** The authored attributes merged into the root of an inline SVG, in place of its own of the same names and of `dropped`. */
-function mergeRoot(svg: string, attrs: readonly OutputAttribute[], dropped: readonly string[] = []): string {
-  if (attrs.length === 0 && dropped.length === 0) return svg
-  const names = new Set([...dropped, ...attrs.map(([name]) => name.toLowerCase())])
+/**
+ * The authored attributes merged into the root of an inline SVG, in place of its own of the same names and of `dropped`.
+ * `last` goes behind its own attributes.
+ */
+function mergeRoot(svg: string, attrs: readonly OutputAttribute[], dropped: readonly string[] = [],
+  last: readonly OutputAttribute[] = []): string {
+  if (attrs.length === 0 && dropped.length === 0 && last.length === 0) return svg
+  const names = new Set([...dropped, ...[...attrs, ...last].map(([name]) => name.toLowerCase())])
   return svg.replace(/^<svg((?:"[^"]*"|'[^']*'|[^>])*?)(\/?)>/i, (_whole, root: string, slash: string) => {
     const kept = root.replace(ROOT_ATTRIBUTE, (attribute, name: string) => names.has(name.toLowerCase()) ? '' : attribute)
-    return `<svg${attributeText(attrs)}${kept}${slash}>`
+    return `<svg${attributeText(attrs)}${kept}${attributeText(last)}${slash}>`
   })
 }
 
@@ -89,7 +93,7 @@ export function createImgFence(options: ImgFenceOptions = {}, reportFailure = fa
       // The sanitizer removes `lang` and `dir` and reads a label such as `Data: sales` as a URL, so they go on its result.
       const direction = authored.filter(([name]) => name === 'lang' || name === 'dir')
       const line = host.attributes(node, { block: !host.captioned, bare: true })
-      return raw(mergeRoot(merged.svg, [...direction, ...altAttrs(alt, authored), ...line]))
+      return raw(mergeRoot(merged.svg, [...direction, ...altAttrs(alt, authored)], [], line))
     }
     const src = `data:image/svg+xml,${encodeURIComponent(sanitized.svg)}`
     if (src.length > 8 * 1024 * 1024) return failure(node, host, reportFailure, 'the sanitized SVG URL is above 8 MiB')
