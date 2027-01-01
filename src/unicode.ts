@@ -164,15 +164,16 @@ export function holdsBidiControl(text: string, start: number, end: number): bool
   return false
 }
 
-// ES2024 methods, in Node since 20 (the `engines` floor); the ES2022 lib of the build does not declare them.
-declare global {
-  interface String {
-    isWellFormed(): boolean
-    toWellFormed(): string
-  }
+// `isWellFormed` and `toWellFormed` are ES2024, which the browsers and editors the library also runs in can lack.
+const UNPAIRED = /\p{Surrogate}/u
+const ALL_UNPAIRED = /\p{Surrogate}/gu
+
+/** Whether `text` holds a surrogate that is no half of a pair. */
+export function hasUnpairedSurrogate(text: string): boolean {
+  return UNPAIRED.test(text)
 }
 
 /** C2-B-218: `text` with each unpaired surrogate read as U+FFFD. Both are one code unit, so every offset stays. */
 export function withoutUnpairedSurrogates(text: string): string {
-  return text.isWellFormed() ? text : text.toWellFormed()
+  return hasUnpairedSurrogate(text) ? text.replace(ALL_UNPAIRED, '\uFFFD') : text
 }
