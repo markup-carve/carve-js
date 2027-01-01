@@ -6,6 +6,8 @@ import { readLiterally } from './support/literal-percent.ts'
 import { readInNotes } from './support/second-reading.ts'
 
 const TAIL = '[![^[[^[][[``]] %%[[\n``] %%]()[[\n]]'
+// Behind it the scan takes its second reading, in parts that may end in notes.
+const LONG = `${'x '.repeat(1050)}^[x ^[a]\n![q %% ]\n${'x %% ]\n'.repeat(30)}]]\n`
 
 function literally(source: string): string {
   return readLiterally(() => render(source))
@@ -28,6 +30,19 @@ describe('a percent sign that only a pass shows which is not run again', () => {
     ['a percent sign in front that a part has settled', '![^[\n[][]] %%][[^``] %%]()'],
   ])('reads %s like the rule word for word', (_, source) => {
     expect(readInNotes(() => render(source))).toBe(literally(source))
+  })
+
+  it.each([
+    ['a note in front whose atoms read in another way', '![^[[^[][`^[[``]] %%[[\n``] %%]()'],
+    ['an image opener in the note', '![^[[^[][![^[[``]] %%[[\n``] %%]()'],
+    ['a comment in front of a note', `![^[ %% ]\n %%^[[^]\n]${TAIL.slice(1)}`],
+    ['a first note that moves to the front', `![^[ %% ]\n^[![]\n]${TAIL}`],
+    ['a closed note that a code span hides in front', '^[^[](`)]![^[[^[][[``]] %%[``] %%]([^]\n^[![^[[^`] %%]]]`\n![[[ %%]]()]]'],
+    ['more percent signs on the line of a comment', '^[[^`]]`![^[[^[][\n``]] %%[[[``] %%] %%]](()\n^[![^[[^`] %%]]]`\n![[[ %%]]()]]'],
+  ])('reads %s like the rule word for word, also behind a long text', (_, source) => {
+    const long = `${LONG}${source}`
+    expect(readInNotes(() => render(source))).toBe(literally(source))
+    expect(render(long)).toBe(literally(long))
   })
 
   it('reads a family of such notes like the rule word for word', () => {

@@ -5,7 +5,7 @@
 /** Ranges of a content by their start, asked whether one of them holds an offset. */
 export class OffsetSpans {
   protected readonly spans = new Map<number, number>()
-  private starts: number[] = []
+  protected starts: number[] = []
   /** Per entry of `starts`, the furthest end of the spans up to it. */
   private reach: number[] = []
 
@@ -64,6 +64,11 @@ export class TextNotes extends OffsetSpans {
 
   override covers(pos: number): boolean {
     return super.covers(pos) || this.around?.covers(pos) === true
+  }
+
+  /** Whether no note stands in front of the one at `start`. */
+  isFirst(start: number): boolean {
+    return !this.covers(start) && this.starts[0] === start
   }
 
   /** Adds the starts of the notes to `into`. */

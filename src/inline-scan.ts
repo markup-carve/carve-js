@@ -262,6 +262,7 @@ function narrowsNotes(state: InlineState): boolean {
       closedNotes.delete(start)
       addTextNote(state, start, before)
       noteRecord.finish(state.text)
+      passTextNote(state, start)
       changed = true
     } else if (before === undefined || before === NONE) {
       // A note that first closes in this pass closes too: a caret pair inside it opens nothing in the next.
@@ -289,7 +290,17 @@ function settleNote(state: InlineState, pos: number): void {
   if (state.notesOpen === 0) findHiddenNote(state, pos)
   const end = state.closedNotes?.get(pos)
   if (end === undefined || noteRecord.empty) return
-  if (settledClosing(state, pos, room) === false) addTextNote(state, pos, end)
+  if (settledClosing(state, pos, room) !== false) return
+  addTextNote(state, pos, end)
+  passTextNote(state, pos)
+}
+
+/** The note at `start` is text. Where it is the first one, each read of the content has a pass that still opens it. */
+function passTextNote(state: InlineState, start: number): void {
+  const { images, endedInNotes, noteRecord, textNotes } = state
+  if (!images.partsInNotes || endedInNotes.length > 0 || textNotes?.isFirst(start) !== true) return
+  const told = noteRecord.signsBehind(start)
+  if (told !== null) images.passNote(told, Math.max(start, images.settledNow, images.unsureTo) + 1)
 }
 
 /** Whether the note at `pos` closes, or null where the reads of notes on their own are used up. */
@@ -405,7 +416,8 @@ function readNotes(state: InlineState, mark: ScanMark, goal: number, again = fal
   const readTo = Math.max(images.settledNow, images.unsureTo)
   if (images.partsInNotes) noteRecord.holdBehind(readTo)
   else noteRecord.forget()
-  images.startRead(again ? mark.pos : Math.max(mark.pos, readTo + 1))
+  images.startRead(again)
+  images.startBehindNotes(Math.max(mark.pos, readTo + 1), state.endedInNotes.length > 0)
   state.closedNotes = null
   state.textNotes = null
   state.hiddenTo = 0
@@ -567,7 +579,7 @@ const PASSES: Passes = { reset: resetScan, step }
 
 /** Where the last read of the part from `mark` on settled a `%%` inside a note that closes, settles more of them in there. */
 function walkNote(state: InlineState, mark: ScanMark): void {
-  if (!state.images.partsInNotes || state.closedNotes === null) return
+  if (!state.images.partsInNotes || !state.images.settledShown || state.closedNotes === null) return
   const at = state.images.settledNow
   for (const [start, end] of state.passNotes) {
     if (start < at && at < end) {

@@ -1,6 +1,7 @@
 // C2-I-089 with C2-I-118: the brackets that were read behind a note, those past the depth cap included. Inside a note
 // that closes each caret pair is an ordinary bracket, as it is inside every later note read on its own. So once a note
 // stays open, its brackets tell of each later note whether it closes, and one more pass settles all of them.
+import type { NoteSigns } from './alt-images.ts'
 import { DEPTH_CAP } from './inline-tables.ts'
 import { BACKSLASH, BACKTICK, BRACKET_CLOSE, BRACKET_OPEN, LF } from './chars.ts'
 
@@ -94,8 +95,12 @@ class WorstFall {
   }
 }
 
+let finished = 0
+
 /** The brackets of one reading, from the note at `from` up to `to`. */
 class BracketReading {
+  /** Tells it from every other one that finished, since the memory is used again. */
+  number = 0
   from = Infinity
   to = 0
   /** The most delimiters that were open at once behind the note, which take room from the brackets. */
@@ -173,6 +178,7 @@ class BracketReading {
 
   /** The reading ends at `end`: with the content `text`, or where `rest` reads the same from there on. */
   finish(text: string, end: number, rest: BracketReading | null, tellsWorst: boolean): void {
+    this.number = ++finished
     this.to = end
     this.rest = rest
     this.steps.fill(0, this.next, end)
@@ -294,6 +300,12 @@ class BracketReading {
   /** Whether the text reads on alike from `at`: a bracket stands there or a line starts there. */
   meetsAt(at: number): boolean {
     return this.holds(at) || this.startsLine(at)
+  }
+
+  /** The `%%` that were read as text from the one or the other on. */
+  * signs(): Generator<number> {
+    yield* this.percents
+    if (this.rest !== null) for (const at of this.rest.signs()) if (at >= this.to) yield at
   }
 
   /** Whether the reading holds a bracket at `at`. */
@@ -542,6 +554,12 @@ export class NoteRecord {
    */
   closes(start: number, room: number, likely = false): boolean | null {
     return this.reading(start)?.closes(start, room, likely) ?? null
+  }
+
+  /** The `%%` that were read as text behind the note at `start` while it was open, or null where no reading tells. */
+  signsBehind(start: number): NoteSigns | null {
+    const reading = this.reading(start)
+    return reading === undefined ? null : { number: reading.number, signs: () => reading.signs() }
   }
 
   /** The reading that holds the note at `start`. */

@@ -1,5 +1,5 @@
-// The `%%` that the passes of a read kept (C2-I-074), in source order. Each pass shows most of them again, and each part of a
-// content needs only those in it, so both take the front of the list and leave the rest alone.
+// The `%%` that passes kept (C2-I-074), in source order. Each pass shows most of them again, and each part of a content needs
+// only those in it, so both take the front of the list and leave the rest alone.
 
 /** The ascending `values` without repeats. A label that closes may show a `%%` that the pass then comes to again. */
 function ascending(values: readonly number[]): readonly number[] {
@@ -45,7 +45,7 @@ export class SeenSigns {
     for (let at = merged.length - 1; at >= 0; at--) this.signs.push(merged[at] ?? 0)
   }
 
-  /** Those in front of `to` and those that a pass `kept` there, in source order. */
+  /** Those in front of `to` and those of `kept` there, in source order. */
   with(kept: readonly number[], to: number): number[] {
     const { signs } = this
     const other = ascending(kept)

@@ -176,17 +176,21 @@ export class NoteWalk {
     const close = this.readNote()
     if (close === NONE) return NONE
     const formed = state.images.takeFormed()
+    const kept = state.images.takeKept()
     this.behind = NONE
     if (this.around > 0 && !this.outerStayOpen(close)) return NONE
     if (!this.readFirst(close) || this.inHidden.some((at) => this.hasOpened(at))) return NONE
-    return state.images.firstOutside(formed, close)
+    const first = state.images.firstOutside(formed, close)
+    // One that only a pass of another note shows changes how that note reads, which the records here do not tell.
+    return kept[firstAbove(kept, first) - 1] === first ? first : NONE
   }
 
   /** Reads the note from the mark on, and returns the offset of its closer, or NONE where it stays open or that lies far behind. */
   private readNote(): number {
     const { state, note, mark, passes } = this
     const { images, noteRecord } = state
-    images.startRead(Math.max(mark.pos, images.settledNow + 1))
+    images.startRead()
+    images.startBehindNotes(Math.max(mark.pos, images.settledNow + 1), images.behindNotes)
     images.caretInNote(note)
     this.readAs(this.closedNotes, this.textNotes)
     passes.reset(state, mark, null)

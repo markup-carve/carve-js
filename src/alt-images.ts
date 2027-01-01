@@ -46,6 +46,12 @@ interface Attempt {
   settledTo: number
 }
 
+/** The `%%` in the reading of a note, and the number of that reading. */
+export interface NoteSigns {
+  number: number
+  signs: () => Iterable<number>
+}
+
 /** An image that formed: the start of its `![` and the offset of its `]`. */
 interface FormedImage {
   start: number
@@ -147,15 +153,28 @@ export class AltImages {
   readonly lines = new ClosedLines()
   /**
    * The `%%` that the earlier passes of the read kept, and those that some pass kept in a label. In parts, what an earlier
-   * read tells of the notes saves the pass that would show them again, so they stay for the later reads.
+   * read tells of the notes saves the pass that would show the label again.
    */
   private readonly earlier = new SeenSigns()
+  /**
+   * In parts that may end in notes: the `%%` that a pass shows in which the first note that stays open is still read as one,
+   * the number of the reading that tells them, and whether there is such a note. Each read of the content has that pass,
+   * but a part is read without it once it is known that the note stays open.
+   */
+  private readonly behindNote = new SeenSigns()
+  private toldBy = 0
+  private hasNote = false
+  get behindNotes(): boolean {
+    return this.hasNote
+  }
+
   private readonly inLabels = new Set<number>()
   /**
-   * In parts that may end in notes: how many of `earlier` the pass has not come to, and those of them that it read in an
-   * atom and that no image covers so far.
+   * In parts that may end in notes: how many of `earlier` and `behindNote` the pass has not come to, and those of them that
+   * it read in an atom and that no image covers so far.
    */
   private before = 0
+  private beforeNote = 0
   private readonly hiddenLoose: number[] = []
   /** Whether the bracket that closes now is an image opener with a kept `%%` behind it: the image rests on its label. */
   private closing = false
@@ -184,6 +203,8 @@ export class AltImages {
   private line: LineStart | null = null
   /** The last `%%` settled since the brackets of the notes were last read, or -1. */
   settledNow = -1
+  /** Whether the last pass kept each `%%` that the last read settled. */
+  settledShown = true
   /** The last `%%` the pass cut a label at, or -1. */
   private cutTo = -1
   /** The last `%%` that the read took as a comment though it is not settled, or -1: another front may keep it. */
@@ -206,6 +227,7 @@ export class AltImages {
     this.keptInFront = -1
     this.aside = 0
     this.inParts = false
+    this.forgetNote()
     this.stopped = false
     this.inLabels.clear()
     this.forgetLines()
@@ -228,6 +250,13 @@ export class AltImages {
   forgetSigns(): void {
     this.earlier.clear()
     this.kept.length = 0
+    this.forgetNote()
+  }
+
+  private forgetNote(): void {
+    this.behindNote.clear()
+    this.toldBy = 0
+    this.hasNote = false
   }
 
   /** A line starts outside every note. */
@@ -369,22 +398,44 @@ export class AltImages {
     this.pass = null
   }
 
-  /**
-   * Starts a read. In parts that may end in notes, what the passes so far kept from the offset `from` on counts too, since
-   * what they recorded of the notes may save the pass that would show it again.
-   */
-  startRead(from = 0): void {
+  /** Starts a read, or reads the same part `again`: what the passes of the first read kept counts too. */
+  startRead(again = false): void {
     if (!this.touched) return
     this.caretFrom = Infinity
     this.unsureTo = -1
-    if (this.inParts && this.partsInNotes) {
-      this.earlier.add(this.kept)
-      this.earlier.dropBefore(from)
-    } else {
-      this.earlier.clear()
-      this.inLabels.clear()
-    }
+    if (again) this.earlier.add(this.kept)
+    else this.earlier.clear()
     this.kept.length = 0
+    if (!this.inParts || !this.partsInNotes) this.inLabels.clear()
+  }
+
+  /** The read takes a part from `from` on, and a part in front ended in a note that stays open or not. */
+  startBehindNotes(from: number, hasNote: boolean): void {
+    this.dropInNote(from)
+    this.hasNote = hasNote
+    this.beforeNote = 0
+  }
+
+  /** Leaves out the `%%` in front of `from`, and those on the line of a comment among them, which takes that line. */
+  private dropInNote(from: number): void {
+    let to = from
+    for (let { first } = this.behindNote; first < to; { first } = this.behindNote) {
+      if (this.comments.has(first)) to = Math.max(to, this.lineEndBehind(first))
+      this.behindNote.dropBefore(first + 1)
+    }
+  }
+
+  /** The pass is at the first note that stays open, or settled it, and `signs` are the `%%` that a pass shows in it. */
+  passNote({ number, signs }: NoteSigns, from: number): void {
+    this.touched = true
+    this.hasNote = true
+    if (number !== this.toldBy) {
+      this.toldBy = number
+      this.behindNote.clear()
+      this.behindNote.add([...signs()])
+      this.dropInNote(from)
+    }
+    this.beforeNote = this.behindNote.size
   }
 
   /** Starts a pass where `openers` images are open. */
@@ -399,6 +450,7 @@ export class AltImages {
     this.earlier.add(this.kept)
     this.kept.length = 0
     this.before = this.partsInNotes ? this.earlier.size : 0
+    this.beforeNote = this.hasNote ? this.behindNote.size : 0
     this.hiddenLoose.length = 0
     this.lines.start()
     if (this.cut.size > 0) this.cut.clear()
@@ -515,16 +567,20 @@ export class AltImages {
   /** Whether an open image may still cover a `%%` in front of `pos` that no image covers so far. */
   undecidedAt(pos: number): boolean {
     if (!this.partsInNotes) return this.keeping > 0 && this.loose >= 0
-    if (this.before > 0) this.passBefore(pos)
+    if (this.before + this.beforeNote > 0) this.passBefore(pos)
     return (this.loose >= 0 && this.covering > 0) || (this.hiddenLoose.length > 0 && this.keeping > 0)
   }
 
   /** The pass went on to `pos`. A `%%` that an earlier one kept in front of it may stand in an atom now. */
   private passBefore(pos: number): void {
-    const { earlier, hiddenLoose, kept } = this
-    for (; this.before > 0; this.before--) {
-      const at = earlier.at(this.before - 1)
+    const { earlier, behindNote, hiddenLoose, kept } = this
+    for (;;) {
+      const seen = earlier.at(this.before - 1)
+      const told = behindNote.at(this.beforeNote - 1)
+      const at = Math.min(seen, told)
       if (at >= pos) return
+      if (seen === at) this.before--
+      if (told === at) this.beforeNote--
       if (kept[firstAbove(kept, at) - 1] !== at && !isCovered(this.formed, at)) hiddenLoose.push(at)
     }
   }
@@ -578,6 +634,7 @@ export class AltImages {
 
   private settle(at: number): void {
     if (!this.comments.has(at)) this.settledHere.push(at)
+    this.settledShown &&= this.shows(at)
     this.addComment(at)
     this.settledTo = Math.max(this.settledTo, at)
   }
@@ -585,6 +642,11 @@ export class AltImages {
   /** Whether the read that ended at `end` left no `%%` to settle. */
   settledIn(end: number): boolean {
     return this.misread(end).length === 0
+  }
+
+  /** Whether the last pass kept the `%%` at `at`, and not only one in front of it. */
+  shows(at: number): boolean {
+    return this.kept[firstAbove(this.kept, at) - 1] === at
   }
 
   /** Settles the `%%` at `at`, which a walk inside a note found outside every image. */
@@ -595,6 +657,11 @@ export class AltImages {
   /** Whether the pass kept a `%%` that no image covers so far. */
   get hasLoose(): boolean {
     return this.loose >= 0
+  }
+
+  /** The `%%` that the pass kept. */
+  takeKept(): readonly number[] {
+    return [...this.kept]
   }
 
   /** The images that the pass formed and that no other one holds, in source order. */
@@ -621,7 +688,7 @@ export class AltImages {
 
   /** Whether the read kept a `%%` in front of `pos`, or the last pass any. */
   unsettledBefore(pos: number): boolean {
-    return this.kept.length > 0 || this.earlier.first < pos
+    return this.kept.length > 0 || this.earlier.first < pos || (this.hasNote && this.behindNote.first < pos)
   }
 
   /**
@@ -629,6 +696,7 @@ export class AltImages {
    * another read. The next one is settled along with it where what follows does not depend on the comment.
    */
   settles(end: ReadEnd): boolean {
+    this.settledShown = true
     const misread = this.misread(end.to)
     if (misread.length === 0) return false
     if (this.texts !== null) {
@@ -775,7 +843,8 @@ export class AltImages {
   private outside(formed: readonly FormedImage[], to: number, most = Infinity): number[] {
     const outside: number[] = []
     let next = 0
-    for (const at of this.earlier.with(this.kept, to)) {
+    const shown = this.earlier.with(this.kept, to)
+    for (const at of this.hasNote ? this.behindNote.with(shown, to) : shown) {
       while ((formed[next]?.end ?? Infinity) < at) next++
       if ((formed[next]?.start ?? Infinity) < at) continue
       outside.push(at)
