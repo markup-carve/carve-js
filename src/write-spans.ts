@@ -24,6 +24,8 @@ interface Pending {
   rows: number
   width: number
   marked: boolean | undefined
+  /** Whether a row ended before its columns. A `^` with no cell right above it is text, so an empty cell holds each column. */
+  cut?: true
 }
 
 type Groups = Pick<TableNode, 'children'>
@@ -38,8 +40,8 @@ function hasCounts(table: Groups): boolean {
   return false
 }
 
-function mark(span: 'colspan' | 'rowspan', cell: TableCellNode, covering: Map<Node, TableCellNode>): TableCellNode {
-  const added: TableCellNode = { type: 'table_cell', header: false, span, children: [] }
+function mark(span: 'colspan' | 'rowspan' | undefined, cell: TableCellNode, covering: Map<Node, TableCellNode>): TableCellNode {
+  const added: TableCellNode = { type: 'table_cell', header: false, ...(span !== undefined && { span }), children: [] }
   covering.set(added, cell)
   return added
 }
@@ -79,6 +81,7 @@ class GroupMarks {
       const held = this.pending[at]
       if (held === undefined || held.rows <= 0) continue
       held.rows--
+      held.cut = true
       this.lose(held.cell)
     }
     return this.added ? this.out : null
@@ -109,11 +112,9 @@ class GroupMarks {
       for (let k = 1; k < colspan; k++) this.out.push(mark('colspan', cell, this.covering))
       this.added = true
     }
-    if (!marked) this.cutCovered(colspan)
-    if ((cell.rowspan ?? 1) > 1) {
-      const width = Math.max(colspan, 1 + columnRun(cells, at))
-      this.pending[this.column] = { cell, rows: cell.rowspan! - 1, width, marked: undefined }
-    }
+    const width = Math.max(colspan, cell.span === undefined ? 1 + columnRun(cells, at) : 1)
+    this.cutCovered(width)
+    if ((cell.rowspan ?? 1) > 1) this.pending[this.column] = { cell, rows: cell.rowspan! - 1, width, marked: undefined }
     this.column += marked ? 1 : colspan
   }
 
@@ -134,11 +135,12 @@ class GroupMarks {
       // The first row below a count tells whether the tree holds its marks.
       held.marked ??= cells[at]?.span === 'rowspan'
       if (held.marked) return
-      this.out.push(mark('rowspan', held.cell, this.covering))
+      const { cut } = held
+      this.out.push(mark(cut ? undefined : 'rowspan', held.cell, this.covering))
       // C2-B-172: a `^` joins a cell of several columns with one `<` for each other column.
       // The `<` cells the row starts with are such marks.
-      const missing = held.width - Math.min(columnRun(cells, at - 1), held.width - 1)
-      for (let k = 1; k < missing; k++) this.out.push(mark('colspan', held.cell, this.covering))
+      const missing = held.width - (cut ? 0 : Math.min(columnRun(cells, at - 1), held.width - 1))
+      for (let k = 1; k < missing; k++) this.out.push(mark(cut ? undefined : 'colspan', held.cell, this.covering))
       this.added = true
       held.rows--
       this.column += missing

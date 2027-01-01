@@ -49,6 +49,16 @@ describe('C2-B-172, C2-B-174, C2-A-092, C2-A-093, C2-W-145: a cell that spans ro
       .toEqual({ source: '| a | < | b |\n| ^ | < | c |\n', losses: [] })
   })
 
+  it('ends a row span above a wider cell that the tree gives with its mark', () => {
+    expect(written(table(4, [cell('a'), cell('b', { colspan: 2, rowspan: 2 }), cell('c')], [cell('d', { colspan: 2 }), mark('colspan'), cell('e')])))
+      .toEqual({ source: '| a | b | < | c |\n| d | < | e |\n', losses: [`${CELL}/0/children/1/rowspan`] })
+  })
+
+  it('holds the columns of a row span with empty cells below a row that ends before them', () => {
+    expect(written(table(4, [cell('a'), cell('b'), cell('c', { colspan: 2, rowspan: 3 })], [cell('d')], [cell('e'), cell('f')])))
+      .toEqual({ source: '| a | b | c | < |\n| d |\n| e | f | | |\n', losses: [`${CELL}/0/children/2/rowspan`] })
+  })
+
   it('CC-9491, a colspan of 1,001 and a rowspan write 1,000 columns in both rows and report the colspan', () => {
     const marks = '< | '.repeat(999)
     expect(written(table(1001, [cell('a', { colspan: 1001, rowspan: 2 }), cell('b')], [cell('c')])))
