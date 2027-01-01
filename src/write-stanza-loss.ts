@@ -12,7 +12,8 @@ export function crossesLineBoundary(frame: Frame): boolean {
   const node = frame.node
   if (node.type !== 'code' && node.type !== 'math') return false
   const value = node.type === 'code' ? joinBlankLines(node.value) : node.value
-  return value.includes('\n') && !STANZA_FENCE.test(value) && standsInLine(frame)
+  // C2-W-124: no fence in it gives back the math. A code span is compared with its lines.
+  return value.includes('\n') && (node.type === 'math' || !STANZA_FENCE.test(value)) && standsInLine(frame)
 }
 
 /** Whether the node of `frame` is written in a line of a line block. */

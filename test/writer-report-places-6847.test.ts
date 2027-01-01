@@ -125,3 +125,14 @@ describe('a link that only a source without another link holds', () => {
     expect(losses).toEqual([])
   })
 })
+
+describe('math over a fence line in a line block', () => {
+  it.each(['c\n:::\nd', 'c\n%%%\nd'])('C2-W-124: is lost as a whole: %j', (value) => {
+    const line = (...children: unknown[]): Fields => node('line_block', [node('line', children)])
+    expect(written(line({ type: 'math', display: false, value }))[1]).toEqual(['structure /children/0/children/0/children/0'])
+  })
+
+  it('C2-W-124: loses its value only in a paragraph, where the source holds it', () => {
+    expect(written(paragraph({ type: 'math', display: false, value: 'c\n:::\nd' }))[1]).toEqual(['field /children/0/children/0/value'])
+  })
+})
