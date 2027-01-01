@@ -95,9 +95,9 @@ describe('a sign that reads back as a text', () => {
   it('has the report, not the text that reads back beside it', () => {
     const quote = (...children: Block[]): DocumentNode => documentOf({ type: 'block_quote', children })
     expect(write(quote(paragraph(long()), paragraph(notEqual, arrow))))
-      .toEqual([`> ${ARROW}\n>\n> !===>\n`, [node('1/children/0')]])
+      .toEqual([`> ${ARROW}\n>\n> !===>\n`, [node('1/children/0'), node('1/children/1')]])
     expect(write(documentOf(paragraph(wrapped('strong', notEqual, arrow), long()))))
-      .toEqual([`*!===>*${ARROW}\n`, [node('0/children/0')]])
+      .toEqual([`*!===>*${ARROW}\n`, [node('0/children/0'), node('0/children/1')]])
   })
 
   it('is kept by escapes of the text in front of it', () => {

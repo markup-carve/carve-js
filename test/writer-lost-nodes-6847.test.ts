@@ -9,6 +9,7 @@ const raw: Inline = { type: 'raw_inline', format: 'html', value: 'a\n\nb' }
 const mark = (type: 'strong' | 'emphasis', ...children: Inline[]): Inline => ({ type, children })
 const paragraph = (...children: Inline[]): Block => ({ type: 'paragraph', children })
 const quote = (...children: Block[]): Block => ({ type: 'block_quote', children })
+const sign = (source: string, glyph: string, kind: string): Inline => ({ type: 'smart_punctuation', kind, source, glyph }) as Inline
 
 const NODE = 'structure-unspellable /children/'
 const FIELD = 'field-unspellable /children/'
@@ -52,4 +53,30 @@ it('names a text behind a blank line that reads back as a mark', () => {
   const [source, reports] = written(paragraph(text('a\n\nb'), text(' <===> ')), paragraph(text('c')))
   expect(reports).toEqual(source.includes('\\<') ? [`${FIELD}0/children/0/value`]
     : [`${FIELD}0/children/0/value`, `${FIELD}0/children/1/value`])
+})
+
+describe('signs without a text between them', () => {
+  const unequal = sign('!=', '≠', 'not_equal')
+  const arrow = sign('==>', '⇒', 'rightwards_double_arrow')
+
+  it.each<[string, Inline[], string, string[]]>([
+    ['two', [unequal, arrow], '!===>\n', [`${NODE}0/children/0`, `${NODE}0/children/1`]],
+    ['two around an empty text', [unequal, text(''), arrow], '!===>\n', [`${NODE}0/children/0`, `${NODE}0/children/2`]],
+    ['the same beside another loss', [unequal, arrow, text('a\n\nb')], '!===>a\n\nb\n',
+      [`${NODE}0/children/0`, `${NODE}0/children/1`, `${FIELD}0/children/2/value`]],
+    ['two with a text between them', [unequal, text('a'), arrow], '!=a==>\n', []],
+    ['two that read back', [arrow, sign('!=', '≠', 'not_equal')], '==>!=\n', []],
+  ])('are all named where they read as another one: %s', (_, nodes, source, reports) => {
+    expect(written(paragraph(...nodes))).toEqual([source, reports])
+  })
+
+  it('names only the fields of a sign that grows', () => {
+    const fields = ['kind', 'source', 'glyph'].map((name) => `${FIELD}0/children/0/${name}`)
+    expect(written(paragraph(sign('<=', '≤', 'less_than_or_equal'), arrow))).toEqual(['<===>\n', [...fields, `${NODE}0/children/1`]])
+  })
+})
+
+it('names a symbol without a valid name beside another loss (C2-I-093)', () => {
+  expect(written(quote(paragraph(text('a\n\nb'), { type: 'symbol', name: 'x y' }, { type: 'symbol', name: 'z' })))[1])
+    .toEqual([`${FIELD}0/children/0/children/0/value`, `${NODE}0/children/0/children/1`])
 })
