@@ -2,7 +2,7 @@
 import { defaultTreeAdapter, html, type DefaultTreeAdapterTypes as Html } from 'parse5'
 import { asciiLower, attr, classList, content, has, isBlank, isComment, isElement } from './html-dom.ts'
 import { treatment } from './html-elements.ts'
-import { stylePieces, type StylePiece } from './html-css.ts'
+import { stylePieces, trimCss, type StylePiece } from './html-css.ts'
 import { isFootnoteSection } from './html-notes.ts'
 import { replaceChildren } from './html-paste.ts'
 import { sectionHeading } from './html-sections.ts'
@@ -24,29 +24,18 @@ const LISTS: ReadonlySet<string> = new Set(['ul', 'ol', 'menu', 'dl'])
 const LAYOUT: ReadonlySet<string> = new Set(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'div', 'section', 'aside', 'span', 'b',
   'strong', 'i', 'em', 'u'])
 
-const isSpace = (code: number): boolean => code === 32 || code === 9 || code === 10 || code === 12 || code === 13
-
-/** Scans from both ends, since an anchored pattern is quadratic in a run of spaces inside the value. */
-function trim(value: string): string {
-  let start = 0
-  let end = value.length
-  while (start < end && isSpace(value.charCodeAt(start))) start++
-  while (end > start && isSpace(value.charCodeAt(end - 1))) end--
-  return value.slice(start, end)
-}
-
 function withoutImportant(value: string): string {
   if (!value.endsWith('important')) return value
-  const mark = trim(value.slice(0, -'important'.length))
-  return mark.endsWith('!') ? trim(mark.slice(0, -1)) : value
+  const mark = trimCss(value.slice(0, -'important'.length))
+  return mark.endsWith('!') ? trimCss(mark.slice(0, -1)) : value
 }
 
 function declaration({ text: written, bare }: StylePiece): Declaration | string {
-  const text = trim(written)
+  const text = trimCss(written)
   const colon = bare.indexOf(':')
-  const property = colon < 0 ? undefined : PROPERTIES.get(asciiLower(trim(bare.slice(0, colon))))
+  const property = colon < 0 ? undefined : PROPERTIES.get(asciiLower(trimCss(bare.slice(0, colon))))
   if (property === undefined) return text
-  const raw = asciiLower(trim(bare.slice(colon + 1)))
+  const raw = asciiLower(trimCss(bare.slice(colon + 1)))
   const value = withoutImportant(raw)
   return { text, side: property[0], breaks: value === property[1], important: value !== raw }
 }
