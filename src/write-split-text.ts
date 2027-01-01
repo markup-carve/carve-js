@@ -264,6 +264,8 @@ interface ReadNode {
 /** How many nodes of the source are compared with one of the tree, so that the cost stays linear. */
 const CANDIDATES = 64
 
+const altOf = (node: Node): string | undefined => node.type === 'image' ? node.alt : undefined
+
 /** Nodes of the parse of a source, in its order. */
 class ReadNodes {
   private readonly nodes: ReadNode[] = []
@@ -309,6 +311,12 @@ class ReadNodes {
   hasConstruct({ start, end }: NodeRange): boolean {
     for (let at = this.lastUpTo(end - 1); (this.nodes[at]?.start ?? -1) >= start; at--) if (!isBreak(this.nodes[at]?.node)) return true
     return false
+  }
+
+  /** Whether a code span starts in front of `start` and ends behind `end`. */
+  isInCode(start: number, end: number): boolean {
+    const around = this.nodes[this.lastUpTo(start - 1)]
+    return around?.node.type === 'code' && around.end >= end
   }
 
   /** The index of the last node that starts at or before `start`. */
@@ -501,6 +509,13 @@ class SplitReports {
     if (this.isStanding(leaf.node)) this.dropped.add(leaf.path)
   }
 
+  /** Whether a block around the one at `path` is reported. */
+  private isCovered(path: string): boolean {
+    let end = path.lastIndexOf('/')
+    while (end > 0 && !this.reported.has(path.slice(0, end))) end = path.lastIndexOf('/', end - 1)
+    return end > 0 || this.reported.has('')
+  }
+
   /** The nodes of `leaf` over a blank line whose loss no report names: one of their fields can have it, or a node around them. */
   private unnamedSplitters({ node: leaf, nodes }: SplitLeaf): ReadonlySet<Placed> {
     const inLost = new Set<Placed>()
@@ -520,6 +535,32 @@ class SplitReports {
     else if (node.type === 'citation_group') this.settleCitations(node, path)
     else if (node.type === 'comment') this.settleComment(node, path, hasLineComment)
     else if (!NAMED_ELSEWHERE.has(node.type)) this.settleNode(placed)
+  }
+
+  settleAll(leaves: readonly SplitLeaf[]): void {
+    for (const leaf of leaves) this.settle(leaf)
+    for (const leaf of leaves) this.settleCovered(leaf)
+  }
+
+  /**
+   * Names the math, the raw inlines and what a code span takes in behind a split node of `leaf`, where the report of a block
+   * around the leaf stood for them. That report goes.
+   */
+  private settleCovered(leaf: SplitLeaf): void {
+    if (!this.isCovered(leaf.path)) return
+    for (const placed of leaf.nodes) {
+      if (placed.isSplitter === true || leaf.texts.has(placed)) continue
+      if (placed.node.type === 'math' || placed.node.type === 'raw_inline') this.settleNode(placed)
+      else this.settleInCode(placed)
+    }
+  }
+
+  private settleInCode({ node, path }: Placed): void {
+    if (node.type === 'code' || childNodes(node).length > 0 || holdsNothing(node)) return
+    if (this.reported.has(path) || this.hasField(node, path)) return
+    const range = this.ranges.of(node)
+    const [start, end] = range === undefined ? [0, 0] : isBreak(node) ? [range.before + 1, range.behind] : [range.start, range.end]
+    if (end > 0 && this.reads.isInCode(start, end)) this.add(path, node.type === 'text' ? 'value' : null)
   }
 
   /** Takes back the reports of the texts in `leaf`, which no text splits, that the source holds as they are. */
@@ -596,7 +637,8 @@ class SplitReports {
       (isCopy ? read.start === range.start : !holdsEmptyText(node) || childNodes(read.node).length > 0)
     if (this.reads.take(range, isSame) !== undefined) this.dropped.add(path)
     else if (range.isWhole || (range.hasContent && this.hasField(node, path))) {
-      if (this.reported.has(path) || !this.reads.hasNear(range, isSame)) this.addLost(node, path, range)
+      const isNear = (read: ReadNode): boolean => isSame(read) && altOf(read.node) === altOf(node)
+      if (this.reported.has(path) || !this.reads.hasNear(range, isNear)) this.addLost(node, path, range)
     }
   }
 
@@ -754,7 +796,7 @@ function withSplitTextReports(document: DocumentNode, written: Written): Written
   const [reads, blockReads, texts] = [readsOf(inline), readsOf(blocks), new ReadTexts(output.source, inline)]
   const newReports = (): SplitReports => new SplitReports(reported, leftOut, ranges, reads, blockReads, texts, destinations)
   const reports = newReports()
-  for (const leaf of leaves) reports.settle(leaf)
+  reports.settleAll(leaves)
   for (const leaf of heldLeaves(others, newReports)) reports.settleTexts(leaf)
   const around = reportedAround(leaves, reported)
   const containers = around.size === 0 ? undefined : new SplitContainers(ranges, output.source, back, readBelow, leaves)

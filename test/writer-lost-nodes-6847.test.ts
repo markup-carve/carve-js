@@ -139,3 +139,26 @@ it('names a code span behind a raw inline that a blank line splits', () => {
     [`${NODE}0/children/0`, `${NODE}0/children/1`]])
   expect(written(paragraph({ type: 'code', value: 'c' }, text('x'), raw))[1]).toEqual([`${NODE}0/children/2`])
 })
+
+describe('behind a note that a blank line splits, in a block whose report goes', () => {
+  const note: Inline = { type: 'inline_footnote', children: [raw] }
+  const math: Inline = { type: 'math', display: false, value: 'x|y' }
+  const paths = (...children: Inline[]): string[] =>
+    written({ type: 'div', children: [{ ...paragraph({ type: 'hard_break' }, ...children), attrs: { classes: ['c'] } }] } as Block)[1]
+
+  it('names math that reads back as text', () => {
+    expect(paths(note, math)).toEqual([`${NODE}0/children/0/children/1/children/0`, `${NODE}0/children/0/children/2`])
+  })
+
+  it('names a break and a text that a code span takes in', () => {
+    expect(paths(note, soft, text('q'), math)).toEqual([`${NODE}0/children/0/children/1/children/0`,
+      `${NODE}0/children/0/children/2`, `${FIELD}0/children/0/children/3/value`, `${NODE}0/children/0/children/4`])
+  })
+
+  it('names an image beside a like one in the line in front', () => {
+    const image = (alt: string): Inline => ({ type: 'image', src: 'u', alt })
+    const line = (...children: Inline[]): object => ({ type: 'line', children })
+    expect(written({ type: 'line_block', children: [line(image('[x')), line(text('a\n\nb'), image('a\n\nb'))] } as Block)[1])
+      .toEqual([`${FIELD}0/children/1/children/0/value`, `${NODE}0/children/1/children/1`])
+  })
+})
