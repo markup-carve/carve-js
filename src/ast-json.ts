@@ -1,6 +1,6 @@
 // The JSON form of a tree (C2-A-012, C2-A-165) and tree equality (C2-A-161, C2-A-162).
 import { type NestedWriter, writeNested } from './nested-writer.ts'
-import { type DocumentNode, type Envelope, expandedNode, type ExtensionDeclaration, forEachSlot, type IncludeNode, isRecord, type Node,
+import { type DocumentNode, type Envelope, expandedBlocks, type ExtensionDeclaration, forEachSlot, isRecord, type Node,
   pointerKey, type ReadonlyDocumentNode, type ReadonlyNode } from './ast.ts'
 import { AST_RESULTS } from './ast-tables.ts'
 import { type AnnotationRangeSidecar, CarveTreeError, validateEnvelope, validateTree, validateTreeWithAnnotations } from './ast-validate.ts'
@@ -454,16 +454,6 @@ function equalItems(a: unknown[], b: unknown[], context: ComparisonContext): boo
   return true
 }
 
-function isExpandedInclude(value: unknown): value is IncludeNode {
-  return isRecord(value) && value['type'] === 'include' && value['children'] !== undefined
-}
-
-/** C2-N-075: the items of a list with the blocks of each expanded include in its place. */
-function withIncluded(items: unknown[]): unknown[] {
-  return items.some(isExpandedInclude)
-    ? items.flatMap((item): readonly unknown[] => isExpandedInclude(item) ? expandedNode(item) : [item]) : items
-}
-
 function equalLists(a: unknown[], b: unknown[], context: ComparisonContext): boolean {
   // Parsed trees normally contain no adjacent text. Avoid two arrays per comparison in that case.
   if (a.length === b.length) {
@@ -625,7 +615,7 @@ export class TreeKeys {
     if (before !== undefined) return before
     this.known.set(value, '')
     let content = ''
-    if (Array.isArray(value)) content = yield* this.list(this.included ? withIncluded(value) : value)
+    if (Array.isArray(value)) content = yield* this.list(this.included && value.every(isObject) ? [...expandedBlocks(value)] : value)
     else if (isRecord(value)) content = yield* this.record(withoutSpelledCounts(value))
     let number = this.numbers.get(content)
     if (number === undefined) this.numbers.set(content, number = `#${this.numbers.size}`)
