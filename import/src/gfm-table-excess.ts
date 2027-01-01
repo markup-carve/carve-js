@@ -38,7 +38,7 @@ export function excessCellLosses(events: readonly Event[], input: string, origin
     const dropped = cells.map(cell => cell === undefined ? '' : source(cell)).join(' | ')
     return { code: 'import-structure-repaired', severity: 'warning', channel: 'render-loss',
       message: `Table row ${number} has more cells than its header; dropped: ${dropped}`, foreignType: 'tableRow',
-      sourceLine: row.start.line, fidelity: 'dropped', confidence: 'exact',
+      sourceLine: row.start.line, fidelity: 'degraded', confidence: 'exact',
       range: { startOffset: bytes[start] ?? start, endOffset: bytes[end] ?? end } }
   })
 }
