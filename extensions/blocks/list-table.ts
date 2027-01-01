@@ -3,6 +3,7 @@ import type { ExtensionBundle } from '../../src/extensions/standard/bundle.ts'
 import type { Attrs, Block, ExtensionClaim, ExtensionDefinition, ExtensionRenderer, ExtensionRenderHost, ListItemNode, ListNode, Node } from '../../src/index.ts'
 import { type ColumnLists, readColumnLists } from '../../src/ast-table.ts'
 import { percentageText } from '../../src/decimal.ts'
+import { countValue } from '../../src/lines.ts'
 import { attrValue, authorAttrs, withStyle } from '../common/attrs.ts'
 import { nodeFallback } from '../../src/extensions/node-fallback.ts'
 import { element, fragment, type OutputAttribute, type OutputNode, text } from '../../src/extensions/output.ts'
@@ -66,7 +67,8 @@ function headerCount(attrs: Attrs | undefined, key: string): number {
   // C2-X-078: a decimal integer above 0; any other value, the empty one included, has no effect.
   const value = attrValue(attrs, key)
   if (value === undefined || !/^[0-9]+$/.test(value)) return 0
-  return Math.min(Number(value), 10_000)
+  // C2-B-210: the size cap of the counts of a pipe table, past the 100,000 cells of a list table.
+  return countValue(value)
 }
 
 function marker(item: ListItemNode): '<' | '^' | null {
