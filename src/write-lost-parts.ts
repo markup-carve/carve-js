@@ -4,16 +4,16 @@ import { type DocumentNode, forEachSlot, isBreak, isInlineParent, type Node } fr
 import type { Diagnostic } from './diagnostics.ts'
 import { writesSlotOf } from './write-code-runs.ts'
 
-/** Whether `nodes[at]` is a braced comment on the line of a line comment, which takes it in. */
-function isTakenIn(nodes: readonly Node[], at: number): boolean {
-  const node = nodes[at]
-  if (node?.type !== 'comment' || node.form !== 'braced') return false
-  for (let front = at - 1; front >= 0; front--) {
-    const before = nodes[front]
-    if (before === undefined || isBreak(before)) return false
-    if (before.type === 'comment' && before.form === 'line') return true
-  }
-  return false
+/** The indexes of the braced comments of `nodes` that stand on the line of a line comment, which takes them in. */
+function takenIn(nodes: readonly Node[]): Set<number> {
+  const found = new Set<number>()
+  let inComment = false
+  nodes.forEach((node, at) => {
+    if (isBreak(node)) inComment = false
+    else if (node.type === 'comment' && node.form === 'line') inComment = true
+    else if (inComment && node.type === 'comment' && node.form === 'braced') found.add(at)
+  })
+  return found
 }
 
 /** C2-I-042: the source gives a class with white space back as two. */
@@ -40,9 +40,10 @@ export function unreportedParts(document: DocumentNode, diagnostics: readonly Di
     if (part !== undefined && !own.has(path) && (part === null || !own.has(`${path}/${part}`))) found.set(path, part)
     forEachSlot(node, (children, step, single) => {
       if (!writesSlotOf(node, step)) return
+      const taken = own.has(path) ? undefined : takenIn(children)
       children.forEach((child, at) => {
         const place = single ? `${path}/${step}` : `${path}/${step}/${at}`
-        if (!own.has(path) && !own.has(place) && isTakenIn(children, at)) found.set(place, null)
+        if (taken?.has(at) === true && !own.has(place)) found.set(place, null)
         visit(child, place)
       })
     }, undefined, document.extensions)
