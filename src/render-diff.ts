@@ -1,14 +1,14 @@
 // C2-H-219 to C2-H-222: a readable HTML change view over two resolved trees.
-import { type CaptionNode, type DefinitionListNode, type DocumentNode, type Inline, type LinkNode,
+import { type CaptionNode, type DefinitionListNode, type DocumentNode, expandedBlocks, type Inline, type LinkNode,
   type ListItemNode, type ListNode, type Node } from './ast.ts'
 import { withFallbacks } from './resolve-extension.ts'
-import { treeKey, TreeKeys, treesEqual } from './ast-json.ts'
+import { includedTreesEqual, treeKey, TreeKeys, treesEqual } from './ast-json.ts'
 import { render, renderTreeOutput, resolveDiffView, type ResolvedTree } from './api.ts'
 import { align, type Matcher, type Step } from './diff-align.ts'
 import { tokens } from './diff-tokens.ts'
 import { captureValues, displayValues } from './html-diff-values.ts'
 import { comparableCode, DiffHighlights } from './html-highlights.ts'
-import { notesDirective, relativeNotes, sameNoteHtml, topBlocks } from './render-diff-notes.ts'
+import { addIncludedBlocks, definitionRuns, notesDirective, relativeNotes, sameNoteHtml, UNWRITTEN } from './render-diff-notes.ts'
 import { onlyComments } from './comment-lines.ts'
 import { readOptions, type RenderOptions } from './options.ts'
 import { closeSections, containsNestedType, headingSection, indentBody, indentHtml, inside, NestedBodies, quoteLevel,
@@ -18,6 +18,8 @@ import { atMargin, fragment, hasRenderers, insideContainer, isOwnHtml, keepNode,
   type PlacedTree, shell } from './render-diff-place.ts'
 import { carried, carriedHtml, type InlineHtml, type InlineTree, LinkNoteMarks } from './render-diff-link.ts'
 import { blockMarker, hasMarks, markedCell, markInline, markRowCells, replacedBlock } from './render-diff-marks.ts'
+import { admitsType } from './profile.ts'
+import { PROFILES } from './render-tables.ts'
 import { type NestedWriter, writeNested } from './nested-writer.ts'
 import { reconcileLiveAttributes } from './render-diff-live.ts'
 import { carryNodeMarks } from './snippet-marks.ts'
@@ -52,12 +54,17 @@ function compatible(a: Node, b: Node): boolean {
   return a.type === b.type && treesEqual(pairShape(a), pairShape(b))
 }
 
+/** C2-H-220: the blocks of an expanded include are compared in its place. */
+function blockKeys(): TreeKeys {
+  return new TreeKeys(undefined, true)
+}
+
 /** The keys of the diff under way, whose trees stay as they are while it compares them. */
-let treeKeys = new TreeKeys()
+let treeKeys = blockKeys()
 
 function withTreeKeys<T>(run: () => T): T {
   const outer = treeKeys
-  treeKeys = new TreeKeys()
+  treeKeys = blockKeys()
   try { return run() } finally { treeKeys = outer }
 }
 
@@ -251,8 +258,8 @@ function markedBlock(kind: 'old' | 'new', node: Node, document: PlacedTree, dept
 
 function cellInlines(node: Node | undefined): Inline[] | null {
   if (node?.type !== 'table_cell') return null
-  if (node.children.length !== 1) return null
-  const first = node.children[0]
+  const [first, more] = expandedBlocks(node.children)
+  if (more !== undefined) return null
   return first?.type === 'cell_paragraph' || first?.type === 'paragraph' ? first.children : null
 }
 
@@ -434,8 +441,9 @@ function markedDefinition(html: string, kind: 'old' | 'new'): string {
  * The marked text of two containers that hold one paragraph each, or null where those are compared as blocks: a caption
  * stands outside the text, and so do changed attributes, which no mark in the text would show.
  */
-function loneText(a: readonly Node[], b: readonly Node[], oldDoc: ResolvedTree, nextDoc: ResolvedTree,
+function loneText(before: readonly Node[], after: readonly Node[], oldDoc: ResolvedTree, nextDoc: ResolvedTree,
   options: RenderOptions | undefined): string | null {
+  const [a, b] = [expandedBlocks(before), expandedBlocks(after)]
   const [old, next] = [a[0], b[0]]
   if (a.length !== 1 || b.length !== 1 || old?.type !== 'paragraph' || next?.type !== 'paragraph') return null
   if (old.caption !== undefined || next.caption !== undefined) return null
@@ -451,7 +459,7 @@ function definitionText(a: DefinitionListNode['children'][number], b: Definition
     return inlineDiff(a.children, b.children, oldDoc, nextDoc, options)
   }
   return a.type === 'definition_description' && b.type === 'definition_description'
-    ? loneText(withoutComments(a.children), withoutComments(b.children), oldDoc, nextDoc, options) : null
+    ? loneText(writtenBlocks(a.children), writtenBlocks(b.children), oldDoc, nextDoc, options) : null
 }
 
 function pairedDefinition(a: DefinitionListNode['children'][number], b: DefinitionListNode['children'][number],
@@ -460,7 +468,7 @@ function pairedDefinition(a: DefinitionListNode['children'][number], b: Definiti
   const text = /<p[\s>]/.test(nextHtml) ? null : definitionText(a, b, oldDoc, nextDoc, options)
   if (text !== null) return [withInside(nextHtml, text)]
   if (a.type === 'definition_description' && b.type === 'definition_description') {
-    return [nestedBlocksDiff(withoutComments(a.children), withoutComments(b.children), false, nextHtml, oldDoc, nextDoc, options)]
+    return [nestedBlocksDiff(writtenBlocks(a.children), writtenBlocks(b.children), false, nextHtml, oldDoc, nextDoc, options)]
   }
   return [markedDefinition(oldHtml, 'old'), markedDefinition(nextHtml, 'new')]
 }
@@ -566,7 +574,7 @@ function markedBlocks(kind: 'old' | 'new', blocks: readonly Node[], task: boolea
   const lead = html.slice(open[0].length + (control?.length ?? 0)).replace(/^ /, '')
   const inner = insideContainer(document, ITEM_LEVELS)
   const deleted = kind === 'old'
-  const children = withoutComments(blocks)
+  const children = writtenBlocks(blocks)
   const found = children[0]?.type === 'paragraph' && lead !== '' && !lead.startsWith('\n')
     ? LEAD_PARAGRAPH.exec(fragment(inner, children[0], options, deleted)) : null
   const checkbox = control === undefined ? '' : `${control} `
@@ -579,14 +587,16 @@ function markedBlocks(kind: 'old' | 'new', blocks: readonly Node[], task: boolea
   return `${open[0]}${first}${rest === '' ? '' : `\n${indentHtml(rest, 1)}\n`}</${open[1]}>`
 }
 
-/** C2-H-019: a comment writes nothing, and nor does a paragraph that holds only comments. */
-function isCommentBlock(block: Node): boolean {
-  return block.type === 'comment' || (block.type === 'paragraph' && block.caption === undefined && onlyComments(block.children))
+/** C2-H-019: a comment or a definition writes nothing, and nor does a paragraph that holds only comments. */
+function isSilentBlock(block: Node): boolean {
+  return block.type === 'comment' || UNWRITTEN.includes(block.type) ||
+    (block.type === 'paragraph' && block.caption === undefined && onlyComments(block.children))
 }
 
 /** The blocks of an item or description that render can write: its layout starts at the first of them. */
-function withoutComments(blocks: readonly Node[]): readonly Node[] {
-  return blocks.some(isCommentBlock) ? blocks.filter((block) => !isCommentBlock(block)) : blocks
+function writtenBlocks(given: readonly Node[]): readonly Node[] {
+  const blocks = expandedBlocks(given)
+  return blocks.some(isSilentBlock) ? blocks.filter((block) => !isSilentBlock(block)) : blocks
 }
 
 function listItemStep(step: Step<ListItemNode>, old: ListNode, next: ListNode, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
@@ -607,7 +617,7 @@ function listItemStep(step: Step<ListItemNode>, old: ListNode, next: ListNode, o
   if (!a || !b) return []
   const html = listItemHtml(next, shell(nextDoc, b), nextDoc, options)
   const task = b.task !== undefined
-  const [before, after] = [withoutComments(a.children), withoutComments(b.children)]
+  const [before, after] = [writtenBlocks(a.children), writtenBlocks(b.children)]
   const text = loneText(before, after, oldDoc, nextDoc, options)
   return [text === null ? nestedBlocksDiff(before, after, task, html, oldDoc, nextDoc, options)
     : replaceItemText(html, text, task)]
@@ -690,7 +700,7 @@ function renderBlockStep({ kind, old, next }: Step<Node>, oldDoc: PlacedTree, ne
 
 function blockSteps(old: readonly Node[], next: readonly Node[], oldDoc: ResolvedTree, nextDoc: ResolvedTree,
   options: RenderOptions | undefined): string {
-  return align(old, next, NODES)
+  return align(expandedBlocks(old), expandedBlocks(next), NODES)
     .map((step) => renderBlockStep(step, oldDoc, nextDoc, options)).filter(Boolean).join('\n')
 }
 
@@ -722,7 +732,7 @@ function placementBody(step: Step<Node>, oldHost: Node | undefined, oldDoc: Diff
 
 function documentSteps(old: readonly Node[], next: readonly Node[], oldDoc: DiffView, nextDoc: DiffView,
   options: RenderOptions | undefined): string {
-  const steps = align(old, next, NODES)
+  const steps = definitionRuns(align(old, next, NODES), nextDoc.included)
   const noteHost = oldDoc.noteSection || nextDoc.noteSection
     ? next.find(notesDirective) : undefined
   const oldHost = oldDoc.noteSection ? old.find(notesDirective) : undefined
@@ -796,11 +806,18 @@ function pairedBlock(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: Resol
   return replacedBlock(fragment(oldDoc, old, options, true), fragment(nextDoc, next, options))
 }
 
+/** C2-N-077: a profile that does not admit an include writes its directive and not its blocks. */
+function comparesIncluded({ settings }: ResolvedTree): boolean {
+  const rule = PROFILES.get(settings.profile)
+  return rule === undefined || admitsType(rule, 'include', true)
+}
+
 /** Write the change from two trees as an HTML fragment under ordinary render options. */
 export function renderDiff(before: DocumentNode, after: DocumentNode, options?: RenderOptions): string {
   let oldResolved = resolveDiffView(before, options)
   let next = resolveDiffView(after, options)
-  if (treesEqual(oldResolved.document, next.document)) return render(after, options)
+  const equalTrees = comparesIncluded(next) ? includedTreesEqual : treesEqual
+  if (equalTrees(oldResolved.document, next.document)) return render(after, options)
   let highlights: DiffHighlights | undefined
   if (options?.codeBlockRenderer) {
     highlights = new DiffHighlights(options.codeBlockRenderer, inert)
@@ -838,11 +855,13 @@ function resolvedDiff(oldResolved: DiffView, next: DiffView, canonical: string, 
   const oldForm = profiledView(oldResolved, carriers)
   const nextForm = profiledView(next, carriers)
   try {
-    const oldDoc = { ...oldResolved, ...oldForm.view }
+    const included = new Set<Node>()
+    for (const { document } of [oldResolved, next]) addIncludedBlocks(document, included)
+    const oldDoc = { ...oldResolved, ...oldForm.view, included }
     const bodies = isOwnHtml(oldDoc) && isOwnHtml({ ...next, ...nextForm.view }) ? new NestedBodies() : undefined
-    const nextResolved = { ...next, ...nextForm.view, bodies }
-    const oldChildren = topBlocks(oldResolved, next.settings.sections)
-    const children = topBlocks(next, next.settings.sections)
+    const nextResolved = { ...next, ...nextForm.view, bodies, included }
+    const oldChildren = expandedBlocks(oldResolved.document.children)
+    const children = expandedBlocks(next.document.children)
     const notes = children.some(notesDirective) ? '' : diffNotes(oldResolved, next)
     const blocks = withTreeKeys(() => documentSteps(oldChildren, children, oldDoc, nextResolved, options))
     return reconcileLiveAttributes([bodies?.fill(blocks) ?? blocks, notes].filter(Boolean).join('\n'), canonical)

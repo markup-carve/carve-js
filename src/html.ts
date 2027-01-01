@@ -1,12 +1,12 @@
 // Document assembly of spec/0.2/html.md: the sections of C2-H-026, the roundtrip templates, the footnote section's
 // place and the per-block fragments; the block elements are written by html-blocks.ts.
 import { SNIPPET_BUDGETS } from './snippet-marks.ts'
-import { captionedFence, cloneTree, type BlockExtensionNode, type DirectiveNode, type DocumentNode, forEachSlot, type FrontmatterNode,
-  type HeadingNode, type InlineExtensionNode, type ListItemNode, type Node } from './ast.ts'
+import { captionedFence, cloneTree, type BlockExtensionNode, type DirectiveNode, type DocumentNode, expandedBlocks, expandedNode,
+  forEachSlot, type FrontmatterNode, type HeadingNode, type InlineExtensionNode, type ListItemNode, type Node } from './ast.ts'
 import { type Findings } from './diagnostics.ts'
 import { type DerivedBudget, startDerivedBudget } from './derived-text.ts'
 import { attributes, escapeCarrierText, loss, type Render } from './html-attributes.ts'
-import { attr, expandedBlocks, expandedNode, headingHtml, headingId, idCarriers, line } from './html-block-core.ts'
+import { attr, headingHtml, headingId, idCarriers, line } from './html-block-core.ts'
 import { contentBlocks, dispatchBlocks, writeBlock } from './html-blocks.ts'
 import { resumeContent } from './html-extension-output.ts'
 import { authoredIds, callRenderer, rendererChannel } from './html-extensions.ts'

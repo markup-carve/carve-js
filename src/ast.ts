@@ -154,6 +154,15 @@ export interface NodeSlots {
 
 const NO_NODES: readonly Node[] = []
 
+/** C2-N-075: the blocks of `nodes` with each expanded include read as its children, recursively. */
+export function expandedBlocks(nodes: readonly Node[]): readonly Node[] {
+  return nodes.some((node) => node.type === 'include' && node.children !== undefined) ? nodes.flatMap(expandedNode) : nodes
+}
+
+export function expandedNode(node: Node): readonly Node[] {
+  return node.type === 'include' && node.children !== undefined ? expandedBlocks(node.children) : [node]
+}
+
 /** The children of `node`, or none: for a node of a type the reader has not narrowed. */
 export function childNodes(node: NodeSlots): readonly Node[] {
   return node.children ?? NO_NODES
