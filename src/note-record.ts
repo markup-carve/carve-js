@@ -13,6 +13,18 @@ const ANY = 1 << 29
 // The numbers of a `WorstFall` that are kept per offset.
 const WORST_WIDTH = 6
 
+/** A label, a destination or a block that reads alike where the closer in front of it does not take it. */
+const PLAIN_TAIL = /\[[\w ^-]*\]|\([\w ^-]*\)|\{[\w .#-]*\}|[^[({]|$/y
+
+/**
+ * Whether the text behind the closer at `at` holds other brackets where the closer takes it as its tail. One of a note or
+ * of an extension takes none, and neither does one that closes nothing.
+ */
+function changesTail(text: string, at: number): boolean {
+  PLAIN_TAIL.lastIndex = at + 1
+  return !PLAIN_TAIL.test(text)
+}
+
 /**
  * How far the depth falls behind an offset at most, whatever becomes of each `%%` there: a comment takes the rest of its
  * line, and an atom that starts in it then reads as text up to the next line that starts outside every atom.
@@ -75,7 +87,7 @@ class WorstFall {
   private textStep(at: number): number {
     const code = this.text.charCodeAt(at)
     if (code === BACKTICK) return -ANY
-    if (code === BRACKET_CLOSE) return CLOSES
+    if (code === BRACKET_CLOSE) return changesTail(this.text, at) ? -ANY : CLOSES
     return code === BRACKET_OPEN && this.text.charCodeAt(at - 1) !== BACKSLASH ? OPENS : 0
   }
 }
@@ -98,6 +110,9 @@ class BracketReading {
   private readonly lines = new Set<number>()
   /** The `%%` that were read as text, which may yet be comments. */
   readonly percents = new Set<number>()
+  /** The last line start, and the last closer of a bracket in front of its line whose tail depends on what it closes. */
+  private line = 0
+  private tailTo = -1
   /** Per bracket, how many others stood above the last open extension bracket when it was read, or `NO_EXTENSION`. */
   private above = new Uint8Array(0)
   /** Per offset, over the brackets from there on: how far the depth falls below where it starts, and from its highest point. */
@@ -136,6 +151,8 @@ class BracketReading {
     this.refusedExtension = false
     this.extensions.length = 0
     this.lines.clear()
+    this.line = start
+    this.tailTo = -1
     this.percents.clear()
     if (note) this.write(start + 1, OPENS, 0)
   }
@@ -200,6 +217,17 @@ class BracketReading {
   /** A line of the content starts at `at` outside every atom. */
   startLine(at: number): void {
     this.lines.add(at)
+    this.line = at
+  }
+
+  /** The closer at `at` closed the bracket that opened at `open` in the content `text`, or none for -1. */
+  noteTail(text: string, at: number, open: number): void {
+    if (open < this.line && changesTail(text, at)) this.tailTo = at
+  }
+
+  /** Whether each closer behind `at` takes the same tail where it closes another bracket in front of its line. */
+  keepsTails(at: number): boolean {
+    return at > this.tailTo
   }
 
   /** Whether a line of the content is known to start at `at` outside every atom. */
@@ -332,7 +360,8 @@ export class NoteRecord {
    * entries and `above` other brackets open in the last of them.
    */
   staysOpened(at: number, room: number, above = 0): boolean {
-    return this.opened?.startsLine(at) === true && this.opened.staysOpen(at, room, above)
+    const { opened } = this
+    return opened?.startsLine(at) === true && (above === 0 || opened.keepsTails(at)) && opened.staysOpen(at, room, above)
   }
 
   /** Whether the note at `start` stays open with `room` for more entries, whatever becomes of each `%%` behind it. */
@@ -405,7 +434,7 @@ export class NoteRecord {
   /** Whether the last pass with every caret pair open had `depth` brackets open at `at`, and nothing but brackets counts. */
   openedStandsAt(at: number, depth: number): boolean {
     const { opened } = this
-    return opened?.meetsAt(at) === true && opened.plain && opened.depthAt(at) === depth
+    return opened?.meetsAt(at) === true && opened.keepsTails(at) && opened.plain && opened.depthAt(at) === depth
   }
 
   /** Whether the last pass with every caret pair open tells what stands behind `at`. */
@@ -419,7 +448,7 @@ export class NoteRecord {
    */
   openedStays(at: number, depth: number, above: number, room: number): boolean {
     const { opened } = this
-    if (opened?.meetsAt(at) !== true) return false
+    if (opened?.meetsAt(at) !== true || !opened.keepsTails(at)) return false
     return (opened.plain && depth >= opened.depthAt(at)) || opened.fallsWithin(at, above, room)
   }
 
@@ -433,9 +462,10 @@ export class NoteRecord {
     this.current.extensions.push(place)
   }
 
-  /** The bracket at `place` on the stack closed at `at`. */
-  close(at: number, place: number): void {
+  /** The bracket at `place` on the stack, which opened at `open`, closed at `at` in the content `text`. */
+  close(text: string, at: number, place: number, open: number): void {
     const { current } = this
+    if (this.tellsWorst) current.noteTail(text, at, open)
     current.write(at, CLOSES, place + 1)
     if (current.extensions.at(-1) === place) current.extensions.pop()
   }

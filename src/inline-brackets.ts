@@ -360,7 +360,7 @@ function codeRanges(state: InlineState, open: number): number[] {
 
 /** No bracket is open for the `]` at `pos`. It may close one that a later read leaves open. */
 function closeNothing(state: InlineState, pos: number): number {
-  if (state.noteRecord.on) state.noteRecord.close(pos, NONE)
+  if (state.noteRecord.on) state.noteRecord.close(state.text, pos, NONE, NONE)
   return pos + 1
 }
 
@@ -370,12 +370,13 @@ export function scanBracketClose(state: InlineState, pos: number): number {
   if (state.bracketDepth === 0) return closeNothing(state, pos)
   const open = state.brackets[--state.bracketDepth]!
   const form = state.tokens[open + TOKEN_A]!
-  if (state.noteRecord.on) state.noteRecord.close(pos, state.bracketDepth)
+  const start = state.tokens[open + TOKEN_START]!
+  if (state.noteRecord.on) state.noteRecord.close(state.text, pos, state.bracketDepth, start)
   if (form === OPEN_FOOTNOTE) {
     state.notesOpen--
-    state.images.closeNote(state.tokens[open + TOKEN_START]!)
-    state.passNotes.set(state.tokens[open + TOKEN_START]!, pos)
-    if (state.closedNotes?.has(state.tokens[open + TOKEN_START]!) === true) state.noteRecord.on = false
+    state.images.closeNote(start)
+    state.passNotes.set(start, pos)
+    if (state.closedNotes?.has(start) === true) state.noteRecord.on = false
   }
   if (form >= OPEN_FOOTNOTE) {
     closePair(state, open, pos, form === OPEN_FOOTNOTE ? INLINE_FOOTNOTE : INLINE_EXTENSION)
@@ -383,7 +384,7 @@ export function scanBracketClose(state: InlineState, pos: number): number {
     return form === OPEN_FOOTNOTE ? pos + 1 : attributeRun(state, pos + 1)
   }
   // C2-I-077: the image's own label stands behind its alt text.
-  if (form === OPEN_IMAGE) state.images.close(state.tokens[open + TOKEN_START]!)
+  if (form === OPEN_IMAGE) state.images.close(start)
   const end = closeConstruct(state, open, pos)
   state.images.closed()
   const formed = end !== NONE || (state.definitions !== null && closeShortcut(state, open, pos) !== NONE)

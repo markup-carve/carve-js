@@ -53,6 +53,7 @@ describe('carve#8723: images over several lines behind notes that never close', 
     ['a comment that only one pass of a read meets', `${OPENERS}^[[^\`]]\`[^\`]\`]]![ %%[\n\`]]`],
     ['a comment behind an opener that never forms an image', `${OPENERS}^[![^[[^\`] %%]]]\`\n![[[ %%]]()]]`],
     ['a note that a code span hides in front of others', `${OPENERS}^[^[](\`)]^[^[[[[[^\`]]\`[\`]]]^[[^\`]]\`[^\`]]\`]]`],
+    ['a closer that takes a label only where it closes no note', `${'^[[![a %% ]]\nx %% [^\n![b %% []](u)\n'.repeat(28)}[^x]][[^x]a][`],
     ['notes with long code spans in front of openers', `${'^[^[x](\`) ] ![ %% ]\n'.repeat(40)}${TEXT_NOTE.repeat(3)}]\n`],
   ])('reads %s like the rule word for word', (_, source) => {
     expect(render(source)).toBe(readLiterally(() => render(source)))
