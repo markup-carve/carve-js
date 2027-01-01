@@ -78,7 +78,7 @@ describe('a supplied tree with a loss', () => {
     const source = '::: \\\n%% c\n:::\n'
     expect(written(block(comment, node('hard_break')))[0]).toBe(source)
     expect(written(block(comment, text(''), node('hard_break')))).toEqual(
-      [source, ['structure /children/0/children/0/children/0', 'structure /children/0/children/0/children/2']])
+      [source, [0, 1, 2].map((at) => `structure /children/0/children/0/children/${at}`)])
   })
 
   it('C2-W-117: keeps an extension whose source holds a backtick behind those of a text', () => {

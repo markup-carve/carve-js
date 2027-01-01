@@ -21,6 +21,7 @@ import { isUnmarked } from './write-split-lines.ts'
 import { withJoinedReports, withKeptLinks } from './write-lost-links.ts'
 import { unreportedLineEnds, withoutFieldsOfLostBreaks } from './write-lost-breaks.ts'
 import { unreportedComments } from './write-lost-comments.ts'
+import { unreportedEmptyTexts } from './write-empty-texts.ts'
 import { unreportedParts } from './write-lost-parts.ts'
 import { unreportedNames } from './write-lost-names.ts'
 import { lossOf } from './write-state.ts'
@@ -794,7 +795,9 @@ export function withLossReports(...args: Parameters<typeof withKeptLinks>): Writ
     ...unreportedComments(document, written),
     ...unreportedLineEnds(document, output.diagnostics)])
   const all = added.size === 0 ? output.diagnostics : withLosses(document, output.diagnostics, added)
-  const diagnostics = withoutStandingBlocks(document, withoutFieldsOfLostBreaks(document, all),
+  const empty = unreportedEmptyTexts(document, all)
+  const named = withLosses(document, all.filter(({ path }) => path === undefined || !empty.dropped.has(path)), empty.added)
+  const diagnostics = withoutStandingBlocks(document, withoutFieldsOfLostBreaks(document, named),
     () => written.read ?? buildSource(output.source, true).document)
   return { ...written, stats, output: { ...output, diagnostics } }
 }

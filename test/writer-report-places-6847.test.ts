@@ -29,3 +29,34 @@ describe('two like references, of which one is lost', () => {
     expect(losses).not.toContain('structure /children/1/children/0')
   })
 })
+
+describe('an empty text without a text beside it', () => {
+  const [em, strong] = [(...children: unknown[]) => node('emphasis', children), (...children: unknown[]) => node('strong', children)]
+  const [empty, soft, a, b] = [text(''), { type: 'soft_break' }, text('a'), text('b')]
+
+  it.each([
+    ['between two marks', paragraph(em(a), empty, strong(b)), '/a/*b*', ['structure /children/0/children/1']],
+    ['between a code span and a mark', paragraph({ type: 'code', value: 'a' }, empty, em(b)), '`a`/b/', ['structure /children/0/children/1']],
+    ['twice between two marks', paragraph(em(a), empty, text(''), strong(b)), '/a/*b*', ['structure /children/0/children/1']],
+    ['between two marks in a mark', paragraph(em(strong(a), empty, strong(b))), '/*a*{*b*}/',
+      ['structure /children/0/children/0/children/1']],
+    ['between two marks in a mark beside another loss', paragraph(em(strong(a), empty, strong(b)), text('x'), strong(text('a\n\nb'))),
+      '{/*a*{*b*}/}x{*a\n\nb*}',
+      ['structure /children/0/children/0/children/1', 'structure /children/0/children/2', 'field /children/0/children/2/children/0/value']],
+    ['behind the last mark', paragraph(em(a), empty), '/a/', ['structure /children/0/children/1']],
+    ['in front of a break, where the language is lost', { ...paragraph(empty, soft, text('*b*')), lang: 'en' }, '{:en}\n\n\\*b*',
+      ['field /children/0/lang', 'field /children/0/children/0/value', 'structure /children/0/children/1']],
+  ])('C2-W-117: is reported %s', (_, block, source, losses) => {
+    expect(written(block)).toEqual([`${source}\n`, losses])
+  })
+
+  it('C2-W-117: keeps the report of its value in front of the first node', () => {
+    expect(written(paragraph(empty, strong(b)))).toEqual(['*b*\n', ['field /children/0/children/0/value']])
+  })
+
+  it('C2-A-161: is a part of the text beside it, also beside another loss', () => {
+    const lost = { ...paragraph(a), lang: 'de', dir: 'rtl' }
+    expect(written(paragraph(em(a), empty, b, text(''), strong(a)), lost)[1]).toEqual(['field /children/1/dir'])
+    expect(written(paragraph(b, { type: 'ruby', pairs: [] }, empty))[1]).toEqual(['structure /children/0/children/1'])
+  })
+})

@@ -60,7 +60,7 @@ describe('a blank line of a break and a text', () => {
     ['an empty text between two breaks', [text('a'), soft, text(''), soft, text('b'), mention()],
       'a\n\nb@bob\n', ['2', '3', '5']],
     ['two breaks and a line feed', [text('a'), soft, soft, text('\nb')], 'a\n\n\nb\n', ['2', '3/value']],
-    ['two empty texts between three breaks', [text('a'), soft, text(''), soft, text(''), soft, text('b')], 'a\n\n\nb\n', ['2', '3', '5']],
+    ['two empty texts between three breaks', [text('a'), soft, text(''), soft, text(''), soft, text('b')], 'a\n\n\nb\n', ['2', '3', '4', '5']],
     ['a hard break between two breaks', [text('a'), soft, hard, soft, text('\nb')], 'a\n\\\n\n\nb\n', ['3', '4/value']],
     ['a break in a mark', [strong(text('a\n'), soft, text('b')), text('b'), mention()],
       '{*a\n\nb*}b@bob\n', ['0', '0/children/0/value', '2']],

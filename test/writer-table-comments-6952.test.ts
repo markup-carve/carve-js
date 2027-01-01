@@ -243,7 +243,7 @@ describe('carve-js#6952: what is lost beside a comment in front of the rows', ()
 
   it('names an emphasis of the caption that is lost beside an empty text', () => {
     expect(written(1, [body(row(cell(text('a'))))], caption(emphasis([code('z'), text('')])))).toEqual({
-      source: '| a |\n^ /`z`/\n', losses: ['structure /caption/0/0'] })
+      source: '| a |\n^ /`z`/\n', losses: ['structure /caption/0/0', 'structure /caption/0/0/1'] })
   })
 })
 
