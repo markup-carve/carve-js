@@ -43,7 +43,10 @@ function contentRuns(nodes: readonly Node[]): Node[][] {
 }
 
 /** A node of the tree, its path, and the node of the source in its place. */
-interface Pair { readonly own: Node, readonly path: string, readonly back: Node }
+interface Pair<Own = Node> { readonly own: Own, readonly path: string, readonly back: Node }
+
+/** A block with a part of its nodes. */
+interface Shell { readonly type: string, readonly children: readonly Node[] }
 
 /** The reports of a write by the nodes that hold them. */
 class Reports {
@@ -84,8 +87,8 @@ class StandingBlocks {
     this.reports = reports
   }
 
-  private isSame(own: Node | undefined, back: Node | undefined): boolean {
-    return own !== undefined && own.type === back?.type && back !== undefined && this.keys.key(own) === this.keys.key(back)
+  private isSame(own: object | undefined, back: object | undefined): boolean {
+    return own !== undefined && back !== undefined && this.keys.key(own) === this.keys.key(back)
   }
 
   /** Whether the source holds `own` without those of its nodes that are reported as a whole. */
@@ -102,28 +105,28 @@ class StandingBlocks {
     const [nodes, title] = [childNodes(own), inlineTitleOf(own) ?? []]
     const [left, leftTitle] = [leftIn(nodes, 'children'), leftIn(title, 'title')]
     const isWhole = left.length + leftTitle.length === nodes.length + title.length
-    const shell = { ...own, children: left, ...title.length > 0 ? { title: leftTitle } : {} } as Node
+    const shell = { ...own, children: left, ...title.length > 0 ? { title: leftTitle } : {} }
     return (!isWhole && this.isSame(shell, back)) || this.losesBlanks({ own: shell, path, back }, nodes)
   }
 
   /** Whether `back` holds `own` but for blanks of texts whose value is reported. `nodes` are the nodes of `own` in the tree. */
-  private losesBlanks({ own, path, back }: Pair, nodes: readonly Node[]): boolean {
+  private losesBlanks({ own, path, back }: Pair<Shell>, nodes: readonly Node[]): boolean {
     const changed = new Set(nodes.filter((node, at) => node.type === 'text' && this.reports.has(`${path}/children/${at}/value`)))
     if (changed.size === 0 || own.type !== back.type) return false
-    const runs = contentRuns(childNodes(own)).filter((run) => inkOf(run) !== '' || !run.some((node) => changed.has(node)))
+    const runs = contentRuns(own.children).filter((run) => inkOf(run) !== '' || !run.some((node) => changed.has(node)))
     const others = contentRuns(childNodes(back))
-    return runs.length === others.length && this.isSame({ ...own, children: [] } as Node, { ...back, children: [] } as Node) &&
+    return runs.length === others.length && this.isSame({ ...own, children: [] }, { ...back, children: [] }) &&
       runs.every((run, at) => {
         const other = others[at] ?? []
         return run.some((node) => changed.has(node)) ? other.every(isText) && inkOf(run) === inkOf(other) &&
           holdsParts(run.map((node) => changed.has(node) ? null : textOf(node)), other.map(textOf).join(''))
-          : this.isSame({ ...own, children: run } as Node, { ...own, children: other } as Node)
+          : this.isSame(run, other)
       })
   }
 
   /** Notes the reported values of the leaf `own` that `back` holds, where only values of its texts differ. Whether that is so. */
   private refine({ own, path, back }: Pair): boolean {
-    if (own.type !== back.type || !this.isSame({ ...own, children: [] } as Node, { ...back, children: [] } as Node)) return false
+    if (own.type !== back.type || !this.isSame({ ...own, children: [] }, { ...back, children: [] })) return false
     let first = 0
     const runs = contentRuns(childNodes(own)).map((nodes) => {
       const places = nodes.map((_, at) => `${path}/children/${first + at}/value`)
@@ -132,7 +135,7 @@ class StandingBlocks {
     })
     const others = contentRuns(childNodes(back))
     const isHeld = runs.length === others.length && runs.every(({ nodes, isOpen }, at) => isOpen ? others[at]?.every(isText) === true
-      : this.isSame({ ...own, children: nodes } as Node, { ...own, children: others[at] } as Node))
+      : this.isSame(nodes, others[at]))
     if (!isHeld) return false
     runs.forEach(({ nodes, places, isOpen }, at) => {
       if (!isOpen) return

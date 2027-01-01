@@ -212,3 +212,10 @@ describe('a CR of a heading behind a paragraph that vanishes', () => {
       'field /children/0/children/1/children/1/value'])
   })
 })
+
+describe('an empty text behind the only comment of a paragraph', () => {
+  it('C2-W-117: is reported at the paragraph, which has no content', () => {
+    const comment = { type: 'comment', form: 'braced', value: 'c' }
+    expect(written(paragraph(comment, text('')))).toEqual(['{% c %}\n', ['structure /children/0']])
+  })
+})

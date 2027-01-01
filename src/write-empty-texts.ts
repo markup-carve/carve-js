@@ -45,14 +45,14 @@ class Runs {
     return this.named.has(path)
   }
 
-  /** Settles the texts of `run`, which holds all that is written between two marks or the ends of a block. */
-  settle(run: readonly Placed[]): void {
-    // At an end of a block without content the report of a break or a comment stands for the block.
-    const hasContent = run.some((placed) =>
-      isInlineParent(placed.node) || !(isEmptyText(placed) || isBreak(placed.node) || this.lost.has(placed.path)))
+  /** Settles the texts of `run`, which holds all that is written between two marks or the ends of a block or a title. */
+  settle(run: readonly Placed[], isTitle: boolean): void {
+    // At an end of a block without content the report of a break, a comment or the block stands for the loss.
+    const hasContent = run.some((placed) => isInlineParent(placed.node) ||
+      !(isEmptyText(placed) || isBreak(placed.node) || (placed.node.type === 'comment' && !isTitle) || this.lost.has(placed.path)))
     for (let first = 0; first < run.length; first++) {
       let end = first
-      while (end < run.length && isEmptyText(run[end]!)) end++
+      for (let text = run[end]; text !== undefined && isEmptyText(text); text = run[end]) end++
       if (end === first) continue
       const [before, behind] = [run[first - 1], run[end]]
       const isInner = before !== undefined && behind !== undefined
@@ -101,7 +101,7 @@ export function unreportedEmptyTexts(document: DocumentNode, diagnostics: readon
           if (child.type !== 'text') visit(placed, undefined)
         }
       })
-      if (run === undefined) runs.settle(own)
+      if (run === undefined) runs.settle(own, step === 'title')
     }, undefined, document.extensions)
   }
   visit({ node: document, path: '' }, undefined)
