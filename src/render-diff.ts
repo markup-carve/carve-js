@@ -9,12 +9,13 @@ import { tokens } from './diff-tokens.ts'
 import { captureValues, displayValues } from './html-diff-values.ts'
 import { comparableCode, DiffHighlights } from './html-highlights.ts'
 import { notesDirective, relativeNotes, sameNoteHtml, topBlocks } from './render-diff-notes.ts'
+import { onlyComments } from './comment-lines.ts'
 import { readOptions, type RenderOptions } from './options.ts'
-import { closeSections, containsNestedType, headingSection, indentHtml, inside, quoteLevel, recursiveBlock,
-  replaceItemText, replaceQuoteBody, replaceTextElement, taskCheckbox, withInside } from './render-diff-layout.ts'
+import { closeSections, containsNestedType, headingSection, indentBody, indentHtml, inside, NestedBodies, quoteLevel,
+  recursiveBlock, replaceItemText, replaceQuoteBody, replaceTextElement, taskCheckbox, withInside } from './render-diff-layout.ts'
 import { inert, safeRenderer } from './render-diff-inert.ts'
-import { atMargin, fragment, hasRenderers, insideContainer, keepNode, levelOf, placedFragment,
-  type PlacedTree } from './render-diff-place.ts'
+import { atMargin, fragment, hasRenderers, insideContainer, isOwnHtml, keepNode, levelOf, placedFragment,
+  type PlacedTree, shell } from './render-diff-place.ts'
 import { carried, carriedHtml, type InlineHtml, type InlineTree, LinkNoteMarks } from './render-diff-link.ts'
 import { blockMarker, hasMarks, markedCell, markInline, markRowCells, replacedBlock } from './render-diff-marks.ts'
 import { type NestedWriter, writeNested } from './nested-writer.ts'
@@ -381,6 +382,9 @@ function captionInlines(caption: CaptionNode): Inline[] | null {
   return child?.type === 'paragraph' ? child.children : null
 }
 
+/** Raw HTML in a caption can hold `</caption>` too, but what follows it is no line of the table. */
+const CAPTION_END = /<\/caption>(?=\n(?: {2}<(?:colgroup|thead|tbody|tfoot)[ >]|<\/table>))/u
+
 /**
  * The content of the caption of `node` in its HTML: that of a table stands before its cells, any other last in its figure,
  * on a line of its own. A figure or raw HTML in it stands deeper or within a line.
@@ -389,7 +393,7 @@ function ownCaption(node: Node, html: string): { at: number, text: string } | nu
   const table = node.type === 'table'
   const open = table ? html.indexOf('<caption') : html.lastIndexOf('\n  <figcaption')
   const at = open < 0 ? 0 : html.indexOf('>', open) + 1
-  const end = at === 0 ? -1 : table ? html.indexOf('</caption>', at) : html.lastIndexOf('</figcaption>')
+  const end = at === 0 ? -1 : table ? html.slice(at).search(CAPTION_END) + at : html.lastIndexOf('</figcaption>')
   return end < at ? null : { at, text: html.slice(at, end) }
 }
 
@@ -447,7 +451,7 @@ function definitionText(a: DefinitionListNode['children'][number], b: Definition
     return inlineDiff(a.children, b.children, oldDoc, nextDoc, options)
   }
   return a.type === 'definition_description' && b.type === 'definition_description'
-    ? loneText(a.children, b.children, oldDoc, nextDoc, options) : null
+    ? loneText(withoutComments(a.children), withoutComments(b.children), oldDoc, nextDoc, options) : null
 }
 
 function pairedDefinition(a: DefinitionListNode['children'][number], b: DefinitionListNode['children'][number],
@@ -456,7 +460,7 @@ function pairedDefinition(a: DefinitionListNode['children'][number], b: Definiti
   const text = /<p[\s>]/.test(nextHtml) ? null : definitionText(a, b, oldDoc, nextDoc, options)
   if (text !== null) return [withInside(nextHtml, text)]
   if (a.type === 'definition_description' && b.type === 'definition_description') {
-    return [nestedBlocksDiff(a.children, b.children, false, nextHtml, oldDoc, nextDoc, options)]
+    return [nestedBlocksDiff(withoutComments(a.children), withoutComments(b.children), false, nextHtml, oldDoc, nextDoc, options)]
   }
   return [markedDefinition(oldHtml, 'old'), markedDefinition(nextHtml, 'new')]
 }
@@ -536,7 +540,7 @@ function liftedLead(a: readonly Node[], b: readonly Node[], element: boolean, ol
  * puts it there, the other blocks one step in, the closing tag on its own line.
  */
 function nestedBlocksDiff(a: readonly Node[], b: readonly Node[], task: boolean, nextHtml: string, oldDoc: ResolvedTree,
-  nextDoc: ResolvedTree, options: RenderOptions | undefined): string {
+  nextDoc: PlacedTree, options: RenderOptions | undefined): string {
   const open = /^<(li|dd)\b[^>]*>/.exec(nextHtml)
   if (open === null) return nextHtml
   const control = taskCheckbox(nextHtml, open[0].length, task)
@@ -550,11 +554,11 @@ function nestedBlocksDiff(a: readonly Node[], b: readonly Node[], task: boolean,
     if (first !== '' || !/^<p[\s>]/.test(rest)) first = `${control} ${first}`
     else rest = rest.replace(/^(<p\b[^>]*>)/, `$1${control} `)
   }
-  return `${open[0]}${first}${rest === '' ? '' : `\n${indentHtml(rest, 1)}\n`}</${open[1]}>`
+  return `${open[0]}${first}${rest === '' ? '' : `\n${indentBody(nextDoc.bodies, rest, 1)}\n`}</${open[1]}>`
 }
 
 /** A whole inserted or deleted item or description, marked block by block in render's layout (carve#7966). */
-function markedBlocks(kind: 'old' | 'new', children: readonly Node[], task: boolean, html: string,
+function markedBlocks(kind: 'old' | 'new', blocks: readonly Node[], task: boolean, html: string,
   document: ResolvedTree, options: RenderOptions | undefined): string {
   const open = /^<(li|dd)\b[^>]*>/.exec(html)
   if (open === null) return withInside(html, markInline(kind, inside(html)))
@@ -562,6 +566,7 @@ function markedBlocks(kind: 'old' | 'new', children: readonly Node[], task: bool
   const lead = html.slice(open[0].length + (control?.length ?? 0)).replace(/^ /, '')
   const inner = insideContainer(document, ITEM_LEVELS)
   const deleted = kind === 'old'
+  const children = withoutComments(blocks)
   const found = children[0]?.type === 'paragraph' && lead !== '' && !lead.startsWith('\n')
     ? LEAD_PARAGRAPH.exec(fragment(inner, children[0], options, deleted)) : null
   const checkbox = control === undefined ? '' : `${control} `
@@ -572,6 +577,16 @@ function markedBlocks(kind: 'old' | 'new', children: readonly Node[], task: bool
   const rest = children.slice(found === null ? 0 : 1)
     .map((child) => blockMarker(kind, fragment(inner, child, options, deleted))).filter(Boolean).join('\n')
   return `${open[0]}${first}${rest === '' ? '' : `\n${indentHtml(rest, 1)}\n`}</${open[1]}>`
+}
+
+/** C2-H-019: a comment writes nothing, and nor does a paragraph that holds only comments. */
+function isCommentBlock(block: Node): boolean {
+  return block.type === 'comment' || (block.type === 'paragraph' && block.caption === undefined && onlyComments(block.children))
+}
+
+/** The blocks of an item or description that render can write: its layout starts at the first of them. */
+function withoutComments(blocks: readonly Node[]): readonly Node[] {
+  return blocks.some(isCommentBlock) ? blocks.filter((block) => !isCommentBlock(block)) : blocks
 }
 
 function listItemStep(step: Step<ListItemNode>, old: ListNode, next: ListNode, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
@@ -590,10 +605,11 @@ function listItemStep(step: Step<ListItemNode>, old: ListNode, next: ListNode, o
     if (sameRendered(before, after)) return [after]
   }
   if (!a || !b) return []
-  const html = listItemHtml(next, b, nextDoc, options)
+  const html = listItemHtml(next, shell(nextDoc, b), nextDoc, options)
   const task = b.task !== undefined
-  const text = loneText(a.children, b.children, oldDoc, nextDoc, options)
-  return [text === null ? nestedBlocksDiff(a.children, b.children, task, html, oldDoc, nextDoc, options)
+  const [before, after] = [withoutComments(a.children), withoutComments(b.children)]
+  const text = loneText(before, after, oldDoc, nextDoc, options)
+  return [text === null ? nestedBlocksDiff(before, after, task, html, oldDoc, nextDoc, options)
     : replaceItemText(html, text, task)]
 }
 
@@ -622,7 +638,7 @@ function listItemsHtml(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: Res
 
 function listDiff(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
   options: RenderOptions | undefined): string {
-  const html = fragment(nextDoc, next, options)
+  const html = fragment(nextDoc, next.type === 'list' ? shell(nextDoc, next) : next, options)
   const first = html.indexOf('<li')
   const head = first < 0 ? -1 : html.lastIndexOf('\n', first) + 1
   const tail = html.lastIndexOf('</li>') + 5
@@ -631,16 +647,16 @@ function listDiff(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: Resolved
   return html.slice(0, head) + items.map((item) => indentHtml(item, 1)).join('\n') + html.slice(tail)
 }
 
-function quoteDiff(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
+function quoteDiff(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: PlacedTree,
   options: RenderOptions | undefined): string {
-  const html = fragment(nextDoc, next, options)
+  const html = fragment(nextDoc, next.type === 'block_quote' ? shell(nextDoc, next) : next, options)
   if (old.type !== 'block_quote' || next.type !== 'block_quote') return html
   const text = /^<blockquote\b[^>]*><p\b/.test(html)
     ? loneText(old.children, next.children, oldDoc, nextDoc, options) : null
   if (text !== null) return replaceTextElement(html, text)
   const level = quoteLevel(html)
   return replaceQuoteBody(html, blockSteps(old.children, next.children, insideContainer(oldDoc, level + 1),
-    insideContainer(nextDoc, level + 1), options), level)
+    insideContainer(nextDoc, level + 1), options), level, nextDoc.bodies)
 }
 
 /** Renderers read the depth and raw HTML keeps its columns, so an unchanged block is written inside its sections. */
@@ -822,13 +838,14 @@ function resolvedDiff(oldResolved: DiffView, next: DiffView, canonical: string, 
   const oldForm = profiledView(oldResolved, carriers)
   const nextForm = profiledView(next, carriers)
   try {
-    const nextResolved = { ...next, ...nextForm.view }
     const oldDoc = { ...oldResolved, ...oldForm.view }
+    const bodies = isOwnHtml(oldDoc) && isOwnHtml({ ...next, ...nextForm.view }) ? new NestedBodies() : undefined
+    const nextResolved = { ...next, ...nextForm.view, bodies }
     const oldChildren = topBlocks(oldResolved, next.settings.sections)
     const children = topBlocks(next, next.settings.sections)
     const notes = children.some(notesDirective) ? '' : diffNotes(oldResolved, next)
     const blocks = withTreeKeys(() => documentSteps(oldChildren, children, oldDoc, nextResolved, options))
-    return reconcileLiveAttributes([blocks, notes].filter(Boolean).join('\n'), canonical)
+    return reconcileLiveAttributes([bodies?.fill(blocks) ?? blocks, notes].filter(Boolean).join('\n'), canonical)
   } finally {
     nextForm.restore()
     oldForm.restore()

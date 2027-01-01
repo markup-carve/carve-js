@@ -67,6 +67,10 @@ it('reports no mark around an extension whose source stands for content with a l
 it.each<[string, number, (size: number) => Block]>([
   ['line feeds inside a heading', 2000, (size) => heading(text(`a${'\n'.repeat(size)}b`))],
   ['crossed marks of a line block', 100, (size) => lines(...Array.from({ length: size }, () => [strong(text('a'), { type: 'soft_break' }, text('b'))]))],
+  ['no-break spaces of a paragraph', 2000, (size) => paragraph(...Array.from({ length: size }, () =>
+    [text('a'), { type: 'non_breaking_space' } as const]).flat())],
+  ['split lines of a line block', 100, (size) => lines(...Array.from({ length: size }, () =>
+    [text(`${'a\n'.repeat(30)}b`), emphasis(text('c')), { type: 'code', value: 'd' } as const]))],
 ])('C2-W-010: takes time in step with the %s', (_, size, block) => {
   const run = (count: number) => (): string => writeWithDiagnostics({ type: 'document', astVersion: '3.0', children: [block(count)] }).source
   expect(linearityExcess(run(size), run(size * 8), 8)).toBeLessThan(LINEARITY_LIMIT)

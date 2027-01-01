@@ -100,7 +100,8 @@ export class Reported {
 
 /** The attributes of `node`, one key each. */
 export function attributeKeys({ attrs, lang }: Pick<Node, 'attrs' | 'lang'>): string[] {
-  const keys = (attrs?.classes ?? []).flatMap((name) => name.split(/\s+/u).map((part) => `.${part}`))
+  // A CR at the end of a name is no name of its own.
+  const keys = (attrs?.classes ?? []).flatMap((name) => name.split(/\s+/u).filter((part) => part !== '').map((part) => `.${part}`))
   // C2-W-050: a line feed is written as a space.
   if (attrs?.id !== undefined) keys.push(`#${attrs.id.replaceAll('\n', ' ')}`)
   for (const [key, value] of attrs?.keyValues ?? []) keys.push(verbatimKey(`${key}=`, value))
@@ -109,8 +110,12 @@ export function attributeKeys({ attrs, lang }: Pick<Node, 'attrs' | 'lang'>): st
 }
 
 /** A verbatim value without what a line end or a blank line changes in it. */
+export function unspaced(value: string): string {
+  return value.replaceAll(/\s+/gu, '')
+}
+
 export function verbatimKey(kind: string, value: string): string {
-  return `${kind} ${value.replaceAll(/\s+/gu, '')}`
+  return `${kind} ${unspaced(value)}`
 }
 
 /** The key of a target. A reference that is not resolved has none, an image without a source an empty one. */

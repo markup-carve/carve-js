@@ -1,18 +1,20 @@
 // renderDiff: writing one node of a resolved tree as the ordinary render writes it at its place.
-import { type DocumentNode, forEachSlot, type Node } from './ast.ts'
+import { type BlockQuoteNode, type DocumentNode, forEachSlot, type ListItemNode, type ListNode, type Node } from './ast.ts'
 import { renderTree, type ResolvedTree } from './api.ts'
 import { FRAGMENT_DEPTHS } from './html.ts'
 import { RAW_WRITTEN } from './html-extensions.ts'
-import { indentHtml } from './render-diff-layout.ts'
+import { indentHtml, type NestedBodies } from './render-diff-layout.ts'
 import { inert } from './render-diff-inert.ts'
 import { type RenderOptions } from './options.ts'
 import { snapshot } from './snapshot.ts'
+import { carryNodeMarks, carrySnippetBudget } from './snippet-marks.ts'
 
 /**
  * A resolved tree and the place of its blocks. Their HTML is indented by `depth`, the number of open sections. `base`
- * counts the levels of the containers around them, which indent the HTML later but which renderers read already.
+ * counts the levels of the containers around them, which indent the HTML later but which renderers read already. The HTML
+ * of nested blocks waits in `bodies`, if given.
  */
-export type PlacedTree = ResolvedTree & { depth?: number, base?: number }
+export type PlacedTree = ResolvedTree & { depth?: number, base?: number, bodies?: NestedBodies | undefined }
 
 export function levelOf(document: PlacedTree): number {
   return (document.base ?? 0) + (document.depth ?? 0)
@@ -38,11 +40,35 @@ export function fragment(document: PlacedTree, node: Node, _options: RenderOptio
   return deleted ? inert(html) : html
 }
 
+/** `node` with other children, and the marks beside the tree that its tags read. */
+function holding<T extends Node>(node: T, children: readonly Node[]): T {
+  const copy: T = { ...node, children }
+  carryNodeMarks([node], [copy])
+  return copy
+}
+
+/** A quote or list stands on lines of its own, whatever it holds. */
+const trimmed = (node: Node): Node =>
+  (node.type === 'block_quote' || node.type === 'list') && !('caption' in node) ? holding(node, []) : node
+
+/**
+ * `node` for its own tags and the line its first block opens: nested quotes and lists that are compared on their own
+ * are not rendered at every level around them. The label of a task reads all of its content, and a host function sees
+ * what it is called with.
+ */
+export function shell<T extends ListNode | ListItemNode | BlockQuoteNode>(document: PlacedTree, node: T): T {
+  if (hasRenderers(document) || document.settings.codeBlockRenderer || (node.type === 'list_item' && node.task !== undefined)) return node
+  const children = node.type === 'list' ? node.children.map((item) => item.task === undefined ? holding(item, []) : item)
+    : node.children.map(trimmed)
+  return holding(node, children)
+}
+
 export function placedFragment(document: PlacedTree, node: Node, depth: number): string {
   // Another place matters to renderers alone, and raw HTML would lose its columns on the way back.
   const base = hasRenderers(document) && holds(document, node, part => rendered(document, part)) ? document.base ?? 0 : 0
   const input: ResolvedTree = { ...document, document: { ...document.document, children: [node] } as DocumentNode,
     resolution: { ...document.resolution, notes: [] } }
+  carrySnippetBudget(document.document, input.document)
   if (depth + base > 0) FRAGMENT_DEPTHS.set(input.document, depth + base)
   const html = keepNode(document, node, () => renderTree(input))
   const indent = '  '.repeat(depth + base)
@@ -55,6 +81,12 @@ export function keepNode<T>(document: ResolvedTree, node: Node, write: () => T):
   if (!hasRenderers(document)) return write()
   const restore = snapshot(node)
   try { return write() } finally { restore() }
+}
+
+/** Whether the engine alone writes the HTML of `document`, so each element it opens is closed. */
+export function isOwnHtml(document: ResolvedTree): boolean {
+  return !hasRenderers(document) && !document.settings.codeBlockRenderer &&
+    (!document.settings.rawHtml || !holds(document, document.document, ({ type }) => type === 'raw_block' || type === 'raw_inline'))
 }
 
 const rendered = (document: ResolvedTree, node: Node): boolean =>

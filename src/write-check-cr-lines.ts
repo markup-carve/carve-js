@@ -182,6 +182,10 @@ function partCount(node: Node, write: WriteContent): number {
 
 const isBlankParagraph = (node: Node): boolean => isBlankCrParagraph(node) || isEmptyParagraph(node)
 
+/** `es` without the paragraphs of blank lines, where the parse gives fewer blocks than `es` has. */
+export const withReadBlocks = (es: readonly Node[], as: readonly Node[]): readonly Node[] =>
+  as.length < es.length ? es.filter((node) => !isBlankParagraph(node)) : es
+
 /** Two lists of blocks that meet in order. */
 export interface AlignedBlocks {
   readonly es: readonly Node[]

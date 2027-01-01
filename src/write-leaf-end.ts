@@ -46,11 +46,17 @@ export function endingHardBreak(nodes: readonly Node[]): Node | undefined {
   return last?.type === 'hard_break' ? last : undefined
 }
 
+/** Whether a line comment stands in front of the node at `at`, which an empty text between them does not change. */
+function followsLineComment(nodes: readonly Node[], at: number): boolean {
+  let before = nodes[at - 1]
+  for (let behind = at - 1; before?.type === 'text' && before.value === '';) before = nodes[--behind]
+  return before?.type === 'comment' && before.form === 'line'
+}
+
 /** The flags of the node at `at`: the class of a div gives a hard break behind a line comment, which would take its backslash. */
 export function breakFlags(nodes: readonly Node[], at: number, flags: number): number {
-  const before = nodes[at - 1]
   const given = (flags & (CLASS_BREAKS | IN_CELL | HELD_BREAKS)) === CLASS_BREAKS && nodes[at]?.type === 'hard_break' &&
-    before?.type === 'comment' && before.form === 'line'
+    followsLineComment(nodes, at)
   return given ? flags | BARE_BREAKS : flags
 }
 
@@ -59,7 +65,10 @@ export function withoutLineEnds(nodes: readonly Node[], out: string, flags: numb
   let end = out.length
   while (out.charCodeAt(end - 1) === LINE_FEED) end--
   const content = out.slice(0, end)
-  if ((breakFlags(nodes, contentLength(nodes) - 1, flags) & BARE_BREAKS) === 0 || endingHardBreak(nodes) === undefined) return content
+  const last = contentLength(nodes) - 1
+  if ((breakFlags(nodes, last, flags) & BARE_BREAKS) === 0 || endingHardBreak(nodes) === undefined) return content
+  // A line comment would take the backslash into its value.
+  if (followsLineComment(nodes, last)) return content
   // In a hard-break block the line ending alone is no break at the end of the content, so the backslash stays (C2-I-102).
   // A break that starts a line or follows a blank was written with its backslash already.
   const line = `${content}\n`

@@ -30,3 +30,18 @@ describe('list-table column lists and cell marks (carve#6858, C2-X-078)', () => 
     expect(h('{valigns="top,"}\n::: list-table\n- - a\n  - b\n:::\n')).toContain('<tr><td>a</td><td>b</td></tr>')
   })
 })
+
+describe('list-table header counts (C2-X-078, C2-B-210)', () => {
+  it('counts header columns past 10,000, as a pipe table counts rows', () => {
+    const html = h(`{header-cols=10500}\n::: list-table\n- - a\n${'  - a\n'.repeat(10_500)}:::\n`)
+    expect([html.split('<th scope="row">').length - 1, html.split('<td>').length - 1]).toEqual([10_500, 1])
+  })
+
+  it('takes every row and column for a count of any length', () => {
+    const count = '9'.repeat(100_000)
+    expect(h(`{header-rows=${count}}\n::: list-table\n- - a\n- - b\n:::\n`)).toBe([
+      '<table>', '  <thead>', '    <tr><th scope="col">a</th></tr>', '    <tr><th scope="col">b</th></tr>', '  </thead>', '</table>',
+    ].join('\n'))
+    expect(h(`{header-cols=${count} footer-rows=${count}}\n::: list-table\n- - a\n- - b\n:::\n`)).not.toContain('<td')
+  })
+})

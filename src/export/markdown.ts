@@ -74,6 +74,8 @@ export interface MarkdownState {
   verse: boolean
   /** A block quote keeps its authored empty lines after raw HTML, as the 0.1 exporter did. */
   quoteDepth: number
+  /** The list items and notes around the block being written. */
+  containerDepth: number
   /** The opt-in 0.1 Markdown carrier mode. */
   roundtrip: boolean
   /** Number of carried colon fences around the current block. */
@@ -115,12 +117,13 @@ function isDelimiterRow(line: string, above: string): boolean {
 }
 
 function protectLines(text: string): string[] {
-  const lines = text.split('\n')
-  let first = true
-  return lines.map((line, at) => {
-    const written = protectLine(line, first)
-    first &&= written === ''
-    if (at === 0 || written.startsWith('\\') || !isDelimiterRow(line, lines[at - 1]!)) return written
+  // An empty line is one whose content was dropped, and it is not written.
+  let above: string | undefined
+  return text.split('\n').map((line) => {
+    const written = protectLine(line, above === undefined)
+    const previous = above
+    if (written !== '') above = line
+    if (previous === undefined || written.startsWith('\\') || !isDelimiterRow(line, previous)) return written
     return written.includes('|') ? written.replace('|', '\\|') : `\\${written}`
   })
 }
@@ -360,7 +363,7 @@ const BLOCKS: NodeHandlers<string, MarkdownState> = {
   line_block: (node, m) => {
     const lines = node.children.filter((line) => line.type === 'line').map((line) =>
       paragraphText(verseLine(m, line.children.at(-1)?.type === 'hard_break' ? line.children.slice(0, -1) : line.children)))
-    return lines.length === 0 ? '' : `${lines.join('\\\n')}\n\n`
+    return lines.length === 0 ? '' : `${lines.join(m.singleLine > 0 ? '<br>' : '\\\n')}\n\n`
   },
   figure_group: (node, m) => {
     let out = ''
@@ -377,7 +380,7 @@ const BLOCKS: NodeHandlers<string, MarkdownState> = {
       return ''
     }
     loss(m.x, node, 'raw-html-escaped', 'Escaped raw HTML in Markdown')
-    const raw = rawParagraphs(escapeRawHtml(node.value))
+    const raw = rawParagraphs(escapeRawHtml(m.quoteDepth > 0 ? node.value : node.value.replace(/^(?:[ \t]*\n)+/u, '')))
     const text = m.quoteDepth > 0 ? raw.replace(/\n$/u, '') : trimEndLine(raw)
     return text === '' ? '' : `${text}\n\n`
   },
@@ -445,9 +448,12 @@ function heading(m: MarkdownState, node: HeadingNode): string {
   return `${'#'.repeat(Math.min(node.level, 6))}${text === '' ? '' : ` ${text}`}\n\n`
 }
 
-function fence(content: string, marker: string): string {
+/** In a container a tab can be one column wide, so a fence behind it can still close the block. */
+function fence(content: string, marker: string, contained: boolean): string {
   let longest = 0
-  for (const match of content.matchAll(marker === '`' ? /^ {0,3}(`+)/gmu : /^ {0,3}(~+)/gmu)) longest = Math.max(longest, match[1]!.length)
+  for (const [, space = '', run = ''] of content.matchAll(/^([ \t]{0,3})(`+|~+)/gmu)) {
+    if (run.startsWith(marker) && (contained || !space.includes('\t'))) longest = Math.max(longest, run.length)
+  }
   return marker.repeat(Math.max(3, longest + 1))
 }
 
@@ -467,7 +473,7 @@ function fenceInfo(m: MarkdownState, node: CodeBlockNode): string {
 function codeBlock(m: MarkdownState, node: CodeBlockNode): string {
   const content = clean(node.value)
   const info = fenceInfo(m, node)
-  const delimiter = fence(content, info.includes('`') ? '~' : '`')
+  const delimiter = fence(content, info.includes('`') ? '~' : '`', m.quoteDepth + m.containerDepth > 0)
   const separator = delimiter.startsWith('~') && info.startsWith('~') ? ' ' : ''
   const body = content === '' || content.endsWith('\n') ? content : `${content}\n`
   return `${delimiter}${separator}${info}\n${body}${delimiter}\n\n`
@@ -513,7 +519,10 @@ function list(m: MarkdownState, node: ListNode, mark: string): string {
     else prefix = `${bullet} `
     const pad = prefix.length
     if (item.task !== undefined) prefix += item.task.mark === 'x' || String(item.task.mark) === 'X' ? '[x] ' : '[ ] '
-    out += withMarker(prefix, itemContent(m, item.children, tight, bullet), pad)
+    m.containerDepth++
+    const content = itemContent(m, item.children, tight, bullet)
+    m.containerDepth--
+    out += withMarker(prefix, content, pad)
   }
   return `${out}\n`
 }
@@ -697,7 +706,10 @@ function footnoteSection(m: MarkdownState): string {
     m.x.linkDepth = 0
     try {
       const label = gfmLabel(m, m.x.notes?.labelOf(child) ?? child.key)
-      definitions.set(child, withMarker(`[^${escapeHtml(label)}]: `, blocks(m, child.children), 4))
+      m.containerDepth++
+      const content = blocks(m, child.children)
+      m.containerDepth--
+      definitions.set(child, withMarker(`[^${escapeHtml(label)}]: `, content, 4))
     } finally {
       m.x.linkDepth = depth
     }
@@ -803,7 +815,8 @@ export function exportMarkdown(x: Exporter, roundtrip = false): string {
   for (const label of noteLabels.values()) keys.reservedFootnoteKeys.add(label)
   const m: MarkdownState = {
     x, slugs: headingSlugs(x), abbrDepth: 0, usedExpansions: new Set(), inlineLevel: 0, open: [], starSeparated: false, htmlBoundary: false,
-    starChildren: undefined, combinedStrong: false, singleLine: 0, quoteDepth: 0, roundtrip, carrierDepth: 0, admonitionDepth: 0,
+    starChildren: undefined, combinedStrong: false, singleLine: 0, quoteDepth: 0, containerDepth: 0,
+    roundtrip, carrierDepth: 0, admonitionDepth: 0,
     underscorePairs: undefined, autolinks: undefined, autolinkLine: false, verse: false, noteLabels,
     inlineNotes: new Map(), nextInlineNote: 1, ...keys,
   }

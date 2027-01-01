@@ -41,7 +41,7 @@ describe('C2-W-117: a copied source takes no backslash (carve#8952)', () => {
     ['strong', [paragraph(split, text(' '), sourced('*m*'), text(' *m*'))], 'a\n\nb :wiki[*m*] \\*m*\n', ['/0/0/value']],
     ['a mention', [paragraph(split, text(' '), sourced('@bob'), text(' @bob'))], 'a\n\nb :wiki[@bob] \\@bob\n', ['/0/0/value']],
     ['a code span in front of the copy', [paragraph(split, text(' and `c`'), sourced('`c`'))],
-      'a\n\nb and \\`c`:wiki[`c`]\n', ['/0/0/value', '/0/2']],
+      'a\n\nb and \\`c\\`:wiki[`c`]\n', ['/0/0/value']],
     ['two copies', [paragraph(split, text(' '), sourced('[OK](ka)'), sourced('[OK](ka)'), text(' [OK](ka)'))],
       'a\n\nb :wiki[[OK](ka)]:wiki[[OK](ka)] \\[OK](ka)\n', ['/0/0/value']],
     ['a text between two copies', [paragraph(split, text(' '), sourced('[OK](ka)'), text(' [OK](ka) '), sourced('[OK](ka)'))],

@@ -10,7 +10,7 @@ describe('the headings and notes in the blocks of an extension, in the Markdown 
   it.each([
     ['::: list-table\n- - {#a}\n    = X\n:::\n\n:: t\n: {#a}\n  = Y\n\n</#a>\n', '|  |\n| --- |\n| X |\n\n**t**\n\n# Y\n\nX\n'],
     ['::: list-table\n- - = H\n:::\n\n= H\n\n= H\n\n</#H> </#H-2> </#H-3>\n', '|  |\n| --- |\n| H |\n\n# H\n\n# H\n\nH [H](#h) [H](#h-1)\n'],
-    ['> ::: list-table\n> - - ::: list-table\n>     - - {#a}\n>         = X\n>     :::\n> :::\n\n{#a}\n= Y\n\n</#a>\n', '> |  |\n> | --- |\n> | \\|  \\| \\| --- \\| \\| X \\| |\n\n# Y\n\nX\n'],
+    ['> ::: list-table\n> - - ::: list-table\n>     - - {#a}\n>         = X\n>     :::\n> :::\n\n{#a}\n= Y\n\n</#a>\n', '> |  |\n> | --- |\n> | X |\n\n# Y\n\nX\n'],
     ['::: details\n{#a}\n= X\n:::\n\n{#a}\n= Y\n\n</#a>\n', '# X\n\n# Y\n\n[X](#x)\n'],
     ['::: spoiler\n= H\n:::\n\n= H\n\n</#H> </#H-2>\n', '# H\n\n# H\n\n[H](#h) [H](#h-1)\n'],
     ['x[^n]\n\n= H\n\n[^n]: ::: details\n      = H\n      :::\n\n</#H> </#H-2>\n', 'x[^n]\n\n# H\n\n[H](#h) [H](#h-1)\n\n[^n]: # H\n'],

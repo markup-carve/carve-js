@@ -204,8 +204,18 @@ export interface RowLayout {
 /** A `<` that stands alone between pipes or the ends of a text, as a mark that a joined cell holds does. A head row has `|= <`. */
 const HELD_MARK = /(?:\||(?<!\\)")=?(?: |\\t)*(?:\\\\)?<(?: |\\t)*(?=(?:\\\\)?\||")/gu
 
-/** The number of marks that the content of a cell holds. */
-const contentMarks = (cell: TableCellNode): number => cell.span === undefined ? treeKey(cell).match(HELD_MARK)?.length ?? 0 : 0
+/** The number of marks that the content of a cell holds. The name of a tag and the text of a mark around it hold none. */
+function contentMarks(cell: TableCellNode): number {
+  if (cell.span !== undefined) return 0
+  const key = treeKey(cell)
+  let texts: ReadonlySet<string> | undefined
+  return [...key.matchAll(HELD_MARK)].filter((found) => {
+    if (found[0].startsWith('|') || !key.startsWith('"', found.index + found[0].length)) return true
+    texts ??= new Set(cell.children.flatMap((child) => child.type === 'cell_paragraph' ? child.children : [])
+      .map((node) => node.type === 'text' ? JSON.stringify(node.value) : ''))
+    return texts.has(`${found[0]}"`)
+  }).length
+}
 
 /** The marks of the source `read` of a row in their order: true for one that stands, and false for one in the content of a cell. */
 const heldMarks = (read: readonly TableCellNode[]): boolean[] =>

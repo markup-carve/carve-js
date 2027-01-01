@@ -196,7 +196,7 @@ function replaceBlocks(w: FlattenWriter, run: Run, slot: Slot): void {
   }
 }
 
-/** A caption mark needs content; leading soft breaks have no line to end. */
+/** A caption mark needs content; leading soft breaks have no line to end. A hard break ends one with its backslash. */
 function normalizeLeadingCaptionBreaks(run: Run, slot: CaptionNode): void {
   const block = slot.children[0]
   if (block?.type !== 'paragraph') return
@@ -204,11 +204,13 @@ function normalizeLeadingCaptionBreaks(run: Run, slot: CaptionNode): void {
   while (isBreak(block.children[first])) first++
   if (first === 0 || first === block.children.length) return
   const children = block.children
-  const hard = children.slice(0, first).find((node) => node.type === 'hard_break')
-  const kept = hard === undefined ? children.slice(first) : [hard, ...children.slice(first)]
+  const lead = children.slice(0, first)
+  const soft = lead.filter((node) => node.type === 'soft_break')
+  if (soft.length === 0) return
+  const kept = [...lead.filter((node) => node.type !== 'soft_break'), ...children.slice(first)]
   run.undo.push(() => { block.children = children })
   block.children = kept
-  for (const node of children.slice(0, first)) if (node !== hard) run.lost.push([node, null])
+  for (const node of soft) run.lost.push([node, null])
 }
 
 function flattenSlot(w: FlattenWriter, run: Run, slot: Slot, marks: SplitMarks): void {
@@ -316,7 +318,7 @@ export function flattenSlots(w: FlattenWriter, document: Node, marks: SplitMarks
 }
 
 function reportFlattened(w: FlattenWriter, run: Run, document: Node): void {
-  relocateLosses(w, run.origins)
+  relocateLosses(w, run)
   for (const [node, field] of run.lost) lose(w, node, field)
   if (run.lineFeeds.size === 0) return
   for (const table of writtenTables(w, document)) {
@@ -343,9 +345,15 @@ function writtenTables(w: FlattenWriter, document: Node): TableNode[] {
   return found
 }
 
-function relocateLosses(w: FlattenWriter, origins: ReadonlyMap<Node, Node | null>): void {
+function relocateLosses(w: FlattenWriter, { origins, lost }: Run): void {
   const { losses } = w
-  const nodes = losses.nodes.map((node) => (node === null ? null : origins.get(node) ?? (origins.has(node) ? undefined : node)))
+  const whole = new Set(lost.flatMap(([node, field]) => field === null ? [node] : []))
+  const nodes = losses.nodes.map((node, at) => {
+    if (node === null || !origins.has(node)) return node
+    const origin = origins.get(node) ?? undefined
+    // C2-W-124: the report at a block stands for what is written in its place.
+    return origin !== undefined && whole.has(origin) && losses.entries[at]!.code === 'structure-unspellable' ? undefined : origin
+  })
   losses.entries = losses.entries.filter((_, at) => nodes[at] !== undefined)
   losses.nodes = nodes.filter((node) => node !== undefined)
 }

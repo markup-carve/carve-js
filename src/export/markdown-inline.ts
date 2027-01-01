@@ -6,7 +6,6 @@ import {
   type NodeHandlers, type StrongNode, type TagNode
 } from '../ast.ts'
 
-import { isUrlAllowed } from '../html-attributes.ts'
 import { socialUrl } from '../social.ts'
 import { isAsciiPunctuation } from '../unicode.ts'
 
@@ -15,8 +14,8 @@ import { verseLeadTextIndex, verseSpacing } from '../verse.ts'
 import { autolinkEscapes, pushReversed } from './markdown-autolinks.ts'
 
 import {
-  allowedDestination, commentDeniedLink, commentLinkText, descend, dispatch, drawDerived, expansionKey, type Exporter, isSkippedBreak,
-  isUnresolved, loss, noteLabel, rawDropped, referenceLabel, smartText, stripBidi, xrefText
+  allowedDestination, commentDeniedAutolink, commentDeniedLink, commentLinkText, descend, dispatch, drawDerived, expansionKey,
+  type Exporter, isSkippedBreak, isUnresolved, loss, noteLabel, rawDropped, referenceLabel, smartText, stripBidi, xrefText
 } from './common.ts'
 
 import { type NestedWriter, writeNested } from '../nested-writer.ts'
@@ -769,15 +768,10 @@ export function image(m: MarkdownState, node: ImageNode): string {
   return `![${alt}]${targetText(src, linkTitle(m, node, key))}`
 }
 
-function commentDeniedAutolink(x: Exporter, node: AutolinkNode): boolean {
-  return x.profile === 'comment' && !isUrlAllowed(node.href, x.urlPolicy)
-}
-
 export function autolink(m: MarkdownState, node: AutolinkNode): string {
   const label = clean(node.text ?? node.href)
   if (m.x.linkDepth > 0) return escapeText(label, false, m.underscorePairs?.get(node))
   const href = allowedDestination(m.x, stripBidi(clean(node.href)), node)
-  // C2-H-163: under the comment profile a denied autolink is its visible text.
   if (commentDeniedAutolink(m.x, node)) return escapeText(label, false, m.underscorePairs?.get(node), autolinksOf(m, node))
   const title = node.attrs?.keyValues?.find(([name]) => name === 'title')?.[1]
   if (title !== undefined) return `[${linkText(escapeText(label))}]${targetText(destinationText(href), title)}`

@@ -2,14 +2,14 @@
 // that the tree does not hold. Such a construct takes a backslash. Only a write with a loss is read here.
 import { buildSource } from './ast-blocks.ts'
 import {
-  type BlockExtensionNode, type DocumentNode, forEachSlot, type InlineExtensionNode, type Node, SOURCE_ORDER, SPEC_ORDER,
+  type BlockExtensionNode, childNodes, type DocumentNode, forEachSlot, type InlineExtensionNode, type Node, SOURCE_ORDER, SPEC_ORDER,
 } from './ast.ts'
 import { pushAll } from './arrays.ts'
 import type { Diagnostic } from './diagnostics.ts'
 import { ByteCursor } from './positions.ts'
 import {
   attributeKeys, type Construct, constructsOf, CONTEXT, holdsCommentOpener, INLINE_TYPES, isFiller, isReferenceTarget,
-  lettersOf, type Place, pointerCounts, pointerOf, referenceKey, Reported, shownOf, verbatimKey,
+  lettersOf, type Place, pointerCounts, pointerOf, referenceKey, Reported, shownOf, unspaced, verbatimKey,
 } from './write-live-constructs.ts'
 import { type Losses, lossesOf, unescaped } from './write-live-losses.ts'
 import { TreeNodes } from './write-live-nodes.ts'
@@ -17,6 +17,7 @@ import { textMarks } from './write-live-marks.ts'
 import { Order, OrderPair } from './write-live-order.ts'
 import { attributePlaces, openerPlaces, type Places, placesByKey, type Spelled, spelledKeys } from './write-live-places.ts'
 import { TakenLines } from './write-live-taken.ts'
+import { TickedTexts } from './write-live-ticks.ts'
 import {
   type BlockSpelling, CopiedSources, Copies, constructsIn, leftOutOf, lettersOfSource, type SourceRun,
 } from './write-live-copied.ts'
@@ -38,7 +39,7 @@ function markSplit(place: Place): void {
 
 /** What a walk of the written tree also gives. */
 interface Watch {
-  list: (nodes: readonly Node[]) => void
+  list: (nodes: readonly Node[], parent: Node) => void
   sources: CopiedSources
   /** The nodes of the tree whose source stands in the written one. */
   copies: Copies
@@ -89,15 +90,21 @@ function isSpelled({ isInSource }: Place, only: string | undefined): boolean {
   return !isInSource && (only === undefined || only === NO_SLOT)
 }
 
-function isSpellable({ part }: Construct): boolean {
-  return part === 'attribute' || part === 'raw' || part === 'target'
+function isSpellable(construct: Construct): boolean {
+  const { part } = construct
+  return part === 'attribute' || part === 'raw' || part === 'target' || isNamed(construct)
+}
+
+/** Whether `construct` is an inline extension, whose name stands in front of its content. */
+function isNamed({ node, part }: Construct): boolean {
+  return part === 'node' && node.type === 'inline_extension'
 }
 
 /** Stands in a run of texts for a construct that it spells: read as markup it has no letters. */
 const SPELLED = '\uE000'
 
 /** What each spelled construct holds. */
-const MAY_SPELL = /[<{]|\]\(|`=/u
+const MAY_SPELL = /[<{]|\]\(|`=|:[\w-]+\[/u
 
 /** The letters of a tree in document order, and where those of each node start and end. */
 class Letters {
@@ -116,7 +123,7 @@ class Letters {
     const isGone = taken === Infinity
     this.open.push({ place, before: this.tail, found, isGone })
     const { node } = place
-    if (!INLINE_TYPES.has(node.type) && !isGone) this.mark(found)
+    if (!isGone) this.mark(INLINE_TYPES.has(node.type) ? found.filter(isNamed) : found)
     if (isGone && node.type !== 'text') return
     this.tail = (this.tail + this.show(place, found, taken).slice(-CONTEXT)).slice(-CONTEXT)
   }
@@ -148,12 +155,12 @@ class Letters {
       this.open.pop()
       const isInline = INLINE_TYPES.has(last.place.node.type)
       for (const construct of last.found) construct.trail = isInline ? this.tail : last.before
-      if (isInline && !last.isGone) this.mark(last.found)
+      if (isInline && !last.isGone) this.mark(last.found.filter((construct) => !isNamed(construct)))
       if (last.place.slot !== undefined) this.order.leaveSlot(last.place.slot)
     }
   }
 
-  /** Attributes stand behind an inline node and before a block. */
+  /** Attributes stand behind an inline node and before a block, the name of an extension before its content. */
   private mark(found: readonly Construct[]): void {
     for (const construct of found) {
       const isText = construct.part === 'attribute' && construct.place.isBlank
@@ -260,7 +267,7 @@ function placesBelow(place: Place, { root, order, watch, reported }: Walk, only:
   const below: Place[] = []
   forEachSlot(node, (children, name) => {
     if (children.length === 0 || (only !== undefined && name !== only)) return
-    watch?.list(children)
+    watch?.list(children, node)
     const runs = runsOf(children)
     const slot = isApart(place, name) ? order.startSlot(isReported || reported?.hasField(node, name) === true) : undefined
     for (const [at, child] of children.entries()) {
@@ -315,6 +322,25 @@ function constructs(root: DocumentNode, watch?: Watch, reported?: Reported, read
 /** The losses with the extensions whose fallback is written for their source. */
 type CopyLosses = Losses & { leftOut?: ReadonlySet<Node> }
 
+function holdsInlines(node: Node): boolean {
+  return INLINE_TYPES.has(node.type) && (childNodes(node).length > 0 || (node.type === 'inline_extension' && node.source !== undefined))
+}
+
+/** Stands behind each text in `textBelow`. */
+const TEXT_END = '\uE000'
+
+/** The texts in `nodes` and below them, and the sources of their extensions, as one. */
+function textBelow(nodes: readonly Node[]): string {
+  let text = ''
+  const pending = [...nodes].reverse()
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (node.type === 'text') text += node.value + TEXT_END
+    else if (node.type === 'inline_extension' && node.source?.form === 'inline') text += `:${node.source.name}[${node.source.body}]`
+    else pushAll(pending, [...childNodes(node)].reverse())
+  }
+  return text
+}
+
 /** How often the tree holds each construct. */
 class Expected {
   private readonly counts = new Map<string, number>()
@@ -326,7 +352,9 @@ class Expected {
   /** The last letters up to the end of each code span of the tree. */
   private readonly codeEnds = new Set<string>()
   /** The code spans that the texts would read as. */
-  private readonly quoted = new Set<string>()
+  private readonly quoted = new TickedTexts(unspaced)
+  /** Those that run over the marks between the texts, by their letters. */
+  private readonly quotedLetters = new TickedTexts(lettersOf, TEXT_END)
   private fenced = false
   /** Whether a text holds a code fence, and whether a value of several lines does, as a math span or a data cell. */
   private readonly codeFence = { text: false, value: false }
@@ -350,8 +378,11 @@ class Expected {
   private readonly copies: Copies
   private readonly nodes: TreeNodes
 
+  private readonly crossesMarks: boolean
+
   constructor(document: DocumentNode, { texts, reported, leftOut = new Set() }: CopyLosses, spelling: BlockSpelling,
-    source: string, read: DocumentNode) {
+    source: string, read: DocumentNode, crossesMarks: boolean) {
+    this.crossesMarks = crossesMarks
     this.lost = texts.join('\n')
     this.document = document
     this.spelling = spelling
@@ -374,7 +405,7 @@ class Expected {
   private add(root: DocumentNode, reported?: Reported, read?: DocumentNode, isApart = false):
   { sources: readonly SourceRun[], order: Order<Construct>, nodes: TreeNodes } {
     const sources = new CopiedSources(this.spelling)
-    const watch = { list: (nodes: readonly Node[]) => { this.quote(nodes) }, sources, copies: this.copies }
+    const watch = { list: (nodes: readonly Node[], parent: Node) => { this.quote(nodes, parent) }, sources, copies: this.copies }
     const { all, order, nodes } = constructs(root, watch, reported, read)
     for (const construct of all) {
       const { key, part, node, place, context, trail } = construct
@@ -392,7 +423,10 @@ class Expected {
   }
 
   /** Notes what stands between two backtick runs of one length in the texts of `nodes`, and which marks they hold. */
-  private quote(nodes: readonly Node[]): void {
+  private quote(nodes: readonly Node[], parent: Node): void {
+    if (this.crossesMarks && !INLINE_TYPES.has(parent.type) && nodes.some(holdsInlines)) {
+      this.quotedLetters.add(textBelow(nodes))
+    }
     const text = nodes.map((node) => node.type === 'text' ? node.value : '').join('')
     const values = nodes.map((node) => node.type !== 'text' && 'value' in node ? String(node.value) : '')
     this.fenced ||= [text, ...values].some((value) => value.includes(DIV_FENCE))
@@ -400,11 +434,7 @@ class Expected {
     this.commented ||= holdsCommentOpener(text)
     this.codeFence.text ||= text.includes(CODE_FENCE)
     this.codeFence.value ||= values.some((value) => value.includes(CODE_FENCE))
-    if (!text.includes(CODE_MARK)) return
-    const parts = text.split(/(`+)/u)
-    for (let at = 1; at + 2 < parts.length; at += 2) {
-      if (parts[at] === parts[at + 2]) this.quoted.add(verbatimKey('code', parts[at + 1] ?? ''))
-    }
+    if (text.includes(CODE_MARK)) this.quoted.add(text)
   }
 
   count(key: string): number {
@@ -419,7 +449,7 @@ class Expected {
   comesFromText(construct: Construct): boolean {
     const { key, part, node, place, trail } = construct
     if (place.inCell && this.split.has(key)) return false
-    if (part === 'code') return this.quoted.has(key) && !this.codeEnds.has(trail)
+    if (part === 'code') return (this.quoted.has(shownOf(node)) || this.quotedLetters.has(shownOf(node))) && !this.codeEnds.has(trail)
     if (part === 'comment') return this.commented && !isFiller(construct)
     if (node.type === 'definition_term') return part !== 'node' || this.count(key) === 0
     if (node.type === 'div') return part !== 'node' || this.fenced
@@ -733,9 +763,9 @@ export function escapeLiveText(document: DocumentNode, source: string, losses: L
   return withoutLive(document, source, losses, spelling).source
 }
 
-function withoutLive(document: DocumentNode, source: string, losses: CopyLosses, spelling: BlockSpelling): Reading {
+function withoutLive(document: DocumentNode, source: string, losses: CopyLosses, spelling: BlockSpelling, crossesMarks = false): Reading {
   const read = buildSource(source, true).document
-  const expected = new Expected(document, losses, spelling, source, read)
+  const expected = new Expected(document, losses, spelling, source, read, crossesMarks)
   return safestReading(readingOf(source, expected, read), expected)
 }
 
@@ -746,14 +776,15 @@ interface LossyWrite {
 
 /**
  * `written` with a source where no text or value reads back as a construct that `document` does not hold. A write
- * without a loss reads back as its tree and stays as it is.
+ * without a loss reads back as its tree and stays as it is. With `crossesMarks`, a code span that runs over the marks
+ * between the texts counts too. A block with one is first written again (write-stray-code.ts), which renews its reports.
  */
 export function withoutLiveText<Write extends LossyWrite>(
-  document: DocumentNode, written: Write, spelling: BlockSpelling): Write & { read?: DocumentNode } {
+  document: DocumentNode, written: Write, spelling: BlockSpelling, crossesMarks = false): Write & { read?: DocumentNode } {
   const { output, stats } = written
   const hasMore = (stats.droppedLosses ?? 0) > 0
   if (output.diagnostics.length === 0 && !hasMore) return written
   const losses = { ...lossesOf(document, output.diagnostics, hasMore), leftOut: leftOutOf(document, stats.leftOut) }
-  const { source, read } = withoutLive(document, output.source, losses, spelling)
+  const { source, read } = withoutLive(document, output.source, losses, spelling, crossesMarks)
   return source === output.source ? { ...written, read } : { ...written, output: { ...output, source }, read }
 }

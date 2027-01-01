@@ -84,6 +84,14 @@ function emptyLosses(w: Writer, parent: Node, block: Node): Node[] {
   return isHidden ? [block] : lost
 }
 
+/** Whether a wrapper in `children` did not read back, or lost a text in it. */
+function harmsWrapper(w: Writer, children: readonly Node[]): boolean {
+  return children.some((node) => {
+    const content = childNodes(node)
+    return content.length > 0 && (isLostWhole(w, node) || content.some((each) => each.type === 'text' && w.lost.has(each)))
+  })
+}
+
 /** The edits that take out the lost children of `parent` that stand for no line, so that the others read back without them. */
 function linelessParts(w: Writer, parent: Node): LostPart[] {
   const children = childNodes(parent)
@@ -92,9 +100,13 @@ function linelessParts(w: Writer, parent: Node): LostPart[] {
   // One report stands for a run of breaks. The report of a block that they break gives way to one of the run.
   const holdsText = !children.every(standsForNoText)
   const isGone = (node: Node): boolean => holdsText ? w.lost.has(node) : isLostWhole(w, node)
+  const isHarmed = isLeaf && holdsText && harmsWrapper(w, children)
   const [leading, trailing] = isLeaf
-    ? edgeBreaks(children).map((run) => isLostWhole(w, parent) || run.some(isGone) ? run : []) : []
-  const empty = isLeaf ? [] : children.filter((node) => emptyLosses(w, parent, node).length > 0)
+    // No source gives a break at the end, also where its own report is still to come.
+    ? edgeBreaks(children).map((run, side) => (side === 1 && isHarmed) || isLostWhole(w, parent) || run.some(isGone) ? run : []) : []
+  // An empty text that stays apart from any other one gives nothing (C2-A-161).
+  const hollow = isHarmed ? children.filter(isEmptyText) : []
+  const empty = isLeaf ? hollow : children.filter((node) => emptyLosses(w, parent, node).length > 0)
   const gone = new Set([...leading ?? [], ...trailing ?? [], ...empty])
   const front = new Set(leading)
   const named = (run: Breaks = []): Breaks => {
@@ -102,7 +114,7 @@ function linelessParts(w: Writer, parent: Node): LostPart[] {
     return lost.length > 0 || run.some((node) => w.lost.has(node)) ? lost : run.slice(0, 1)
   }
   const holder = parent as Node & { children: Node[] }
-  const reported = isLeaf ? [...named(leading), ...named(trailing)] : empty.flatMap((node) => emptyLosses(w, parent, node))
+  const reported = isLeaf ? [...named(leading), ...hollow, ...named(trailing)] : empty.flatMap((node) => emptyLosses(w, parent, node))
   // A break without a report of its own can have lost a field, which has one.
   const places = [...reported.map((node) => ({ node, field: null })),
     ...[...gone].flatMap((node) =>

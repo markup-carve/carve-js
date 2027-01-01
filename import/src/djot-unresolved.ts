@@ -3,6 +3,7 @@
 import type { HTMLRenderer, Image, Link } from '@markup-carve/djot-importer'
 import { foldLabel } from '../../src/ast-attributes.ts'
 import { referenceHeadingKey } from '../../src/resolve.ts'
+import { escaped } from '../../src/pair-marks.ts'
 import { isAsciiPunctuation } from '../../src/unicode.ts'
 import { holdsComment, unspellableKey } from './html-inline.ts'
 import type { ImportDiagnostic } from './kit.ts'
@@ -150,7 +151,7 @@ export function needsSourcePositions(root: object, input: string): boolean {
 function spelling(node: DjotNode, input: string): Reference | undefined {
   if (node.pos === undefined) return ambiguous(node) ? undefined : { key: node.reference!, collapsed: false }
   const { start, end } = node.pos
-  const collapsed = input[end.offset - 1] === '['
+  const collapsed = input[end.offset - 1] === '[' && !escaped(input, end.offset - 1)
   // Carve keys a collapsed link by its label as written and a collapsed image by its alt text.
   const label = node.tag === 'image' ? plainText(node) : input.slice(start.offset + 1, end.offset - 2)
   const key = collapsed ? foldLabel(label) : node.reference!

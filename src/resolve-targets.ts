@@ -176,7 +176,7 @@ export function generateLabelIds(walk: Walk, taken: Set<string>): void {
   const resolution = walk.resolution
   let count = 0
   for (const node of walk.titled) {
-    if (node.type === 'directive' && (node !== walk.notesDirective || resolution.notes.length === 0)) continue
+    if (node.type === 'directive' && resolution.notes.length === 0) continue
     const base = `adm-${++count}`
     let id = base
     for (let suffix = 2; taken.has(id); suffix++) id = `${base}-${suffix}`

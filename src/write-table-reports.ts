@@ -97,10 +97,13 @@ export class TableReports {
     // Where a row left the table, the report of the columns can be the only one of that loss.
     const columns = new Map(wanted.flatMap(({ table, rows: own }, at) =>
       own.length === now[at]?.rows.length && sameColumns(table, now[at].table) ? [[table, at]] : []))
+    const groupOf = groupsIn(uneven, wanted, now)
     const outside = this.outsideRows(document)
     const taken = this.takeBack((node, field) => {
       if (outside.has(node)) return undefined
       if (field === 'columns') return node.type === 'table' ? columns.get(node) : undefined
+      const group = field === null ? undefined : groupOf(node, field)
+      if (group !== undefined) return group
       const cell = this.cells.get(node)
       // The source gives a cut count back as it is written, and not as the tree supplies it (C2-W-145).
       if (field === 'colspan' && this.w.spanCuts?.has(node) === true) return undefined
@@ -789,6 +792,24 @@ function pairs(table: TableNode, back: TableNode): [TablePart, TablePart | undef
     next++
     return [child, other]
   })
+}
+
+/**
+ * For a field that the source gives back at a group of the tables `places`, the index of its table. The compare pairs the
+ * parts of a table by place, and a comment that the source lacks moves the groups behind it.
+ */
+function groupsIn(places: readonly number[], wanted: readonly FormTable[],
+  now: readonly FormTable[]): (node: Node, field: string) => number | undefined {
+  const groups = new Map<Node, { readonly at: number, readonly back: Node }>()
+  for (const at of places) {
+    const [own, back] = [wanted[at]?.table, now[at]?.table]
+    if (own === undefined || back === undefined) continue
+    for (const [part, other] of pairs(own, back)) if (isGroup(part) && other !== undefined) groups.set(part, { at, back: other })
+  }
+  return (node, field) => {
+    const group = groups.get(node)
+    return group !== undefined && sameField(node, group.back, field) ? group.at : undefined
+  }
 }
 
 /** The places of the groups of `parts` by their kind, the last one first. */

@@ -86,6 +86,10 @@ function flatBlock(block: Block, hosts: Block[]): Inline[] | undefined {
     if (items.some(item => item === undefined)) return undefined
     return items.flatMap((item, index) => index === 0 ? item! : [{ type: 'text', value: ' ' }, ...item!])
   }
+  if (block.type === 'block_extension') {
+    const rows = listTableRows(block)
+    return rows === undefined ? undefined : flatBlock(rows, hosts)
+  }
   if (block.type === 'block_quote' || block.type === 'div' || block.type === 'section') return flatBlocks(block.children, hosts)
   return undefined
 }

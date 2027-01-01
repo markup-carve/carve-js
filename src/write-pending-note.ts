@@ -17,7 +17,7 @@ const NOT_SPELLED: ReadonlySet<string> = new Set(['type', 'children', 'pairs', '
 const LINE_COMMENT = '%%'
 
 /** Whether `spelling` holds a bare `]`, or the start of a line comment, which leaves the label without a closer (C2-I-077). */
-function endsLabel(spelling: string): boolean {
+export function endsLabel(spelling: string): boolean {
   for (let at = 0; at < spelling.length; at++) {
     if (spelling[at] === ESCAPE_MARK) at++
     else if (spelling[at] === BRACKET_CLOSE) return true

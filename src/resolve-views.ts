@@ -1,7 +1,8 @@
 // The view of a tree that resolution visits (C2-X-032): which nodes hold anchors, and their document order.
 import { pushAll, pushReversed } from './arrays.ts'
 import {
-  type BlockExtensionNode, captionedFence, childNodes, forEachSlot, type InlineExtensionNode, type Node, SOURCE_ORDER,
+  type BlockExtensionNode, captionedFence, childNodes, type DirectiveNode, forEachSlot, type InlineExtensionNode, type Node,
+  SOURCE_ORDER,
 } from './ast.ts'
 import type { Walk } from './resolve.ts'
 
@@ -21,6 +22,19 @@ export function rendersSlots(node: BlockExtensionNode | InlineExtensionNode, wal
 
 function isExtension(node: Node): node is BlockExtensionNode | InlineExtensionNode {
   return node.type === 'block_extension' || node.type === 'inline_extension'
+}
+
+export function isNotesDirective(node: Node): node is DirectiveNode {
+  return node.type === 'directive' && node.kind === 'footnotes'
+}
+
+/** C2-H-093: the directive that places the notes, among `blocks` or the ones an expanded include holds there. */
+export function firstNotesDirective(blocks: readonly Node[]): DirectiveNode | undefined {
+  for (const block of blocks) {
+    const found = isNotesDirective(block) ? block : block.type === 'include' ? firstNotesDirective(block.children ?? []) : undefined
+    if (found !== undefined) return found
+  }
+  return undefined
 }
 
 /** A note, whose body the walk visits behind the document. */

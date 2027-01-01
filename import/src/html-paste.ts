@@ -1,6 +1,6 @@
 // Producer-specific HTML cleanup before the generic importer reads semantic elements.
 import { defaultTreeAdapter, html, type DefaultTreeAdapterTypes as Html } from 'parse5'
-import { stylePieces, type StylePiece } from './html-css.ts'
+import { stylePieces, trimCss, type StylePiece } from './html-css.ts'
 import { attr, content, isBlank, isComment, isElement, isText } from './html-dom.ts'
 import { isBlockElement } from './html-elements.ts'
 
@@ -49,21 +49,21 @@ function commentedText({ text, runs }: StylePiece, colon: number): string {
   for (const [at, run] of runs.entries()) {
     const comment = at % 2 === 1
     if (!comment && run.length > left) {
-      return `${(name + run.slice(0, left).toLowerCase()).trim()}: ${text.slice(from + left + 1).trim()}`
+      return `${trimCss(name + run.slice(0, left).toLowerCase())}: ${trimCss(text.slice(from + left + 1))}`
     }
     name += comment ? run : run.toLowerCase()
     from += run.length
     if (!comment) left -= run.length
   }
-  return text.trim()
+  return trimCss(text)
 }
 
 function declaration(piece: StylePiece): Declaration[] {
   const { text, bare, runs } = piece
   const colon = bare.indexOf(':')
-  if (colon < 0) return runs.length > 1 ? [{ name: '', value: '', text: text.trim() }] : []
-  const name = bare.slice(0, colon).trim().toLowerCase()
-  const value = bare.slice(colon + 1).trim()
+  if (colon < 0) return runs.length > 1 ? [{ name: '', value: '', text: trimCss(text) }] : []
+  const name = trimCss(bare.slice(0, colon)).toLowerCase()
+  const value = trimCss(bare.slice(colon + 1))
   return [{ name, value, text: runs.length > 1 ? commentedText(piece, colon) : `${name}: ${value}` }]
 }
 

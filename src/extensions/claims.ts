@@ -11,6 +11,7 @@ import { readOpenerInfo } from '../opener.ts'
 import { NO_SCOPE, type SourceScope } from '../source-scope.ts'
 import type { AuthoredSource } from '../write-state.ts'
 import { extensionSpan } from './core-fallback.ts'
+import { declarationOf } from './declaration.ts'
 import { ClaimLines } from './claim-lines.ts'
 import { type ClaimLink, EndlessClaim, isClaimedAround, linkClaim, refuseBuilt, repeatsClaim, sameClaim } from './claim-chain.ts'
 import type { ExtensionClaim, ExtensionDefinition, ExtensionSource } from './types.ts'
@@ -552,8 +553,7 @@ export function declareExtensions(document: DocumentNode, definitions: readonly 
     pushReversed(pending, below)
   }
   if (used.size > 0) document.extensions = [...used].sort(([a], [b]) => a.localeCompare(b))
-    .map(([name, version]) => ({ name, version, required: false,
-      slots: Object.keys(definitions.find((entry) => entry.name === name)?.slots ?? {}) }))
+    .map(([name, version]) => declarationOf(name, version, definitions.find((entry) => entry.name === name)))
 }
 
 /** C2-X-005: a separate pass claims core nodes after the core parse. */

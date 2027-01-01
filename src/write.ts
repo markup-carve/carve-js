@@ -10,7 +10,7 @@ export {
 } from './write-repair-group.ts'
 export { refuseRepair, resetLines } from './write-repair-state.ts'
 import { pushAll } from './arrays.ts'
-import { BLANK_IN_CONTAINERS, NEXT_LINE_CONTROL, QUOTE_CHAIN } from './write-tables.ts'
+import { BLANK_IN_CONTAINERS, CODE_MARK, NEXT_LINE_CONTROL, QUOTE_CHAIN } from './write-tables.ts'
 import { CarveError } from './error.ts'
 import { treesEqual } from './ast-json.ts'
 import { buildSource } from './ast-blocks.ts'
@@ -44,7 +44,7 @@ import { groupNodes, refused, repairBudget, resetLines, WORK_FACTOR, WORK_FLOOR,
 import { referenceHrefLosses, withSourceAlts } from './write-source-links.ts'
 import { coreReadback, sourceSpelling } from './write-extension-source.ts'
 import { PlacedFallbacks, refusePlaces } from './write-source-places.ts'
-import { isInlineSourceAt, unreadSources } from './write-source-readback.ts'
+import { isInlineSourceAt, type SourceForms, unreadSources, withoutShiftedSources } from './write-source-readback.ts'
 import { loseSpanCuts, SpanCuts } from './write-span-limit.ts'
 import { addSpanMarks } from './write-spans.ts'
 import { withoutLineComments } from './write-line-block-comments.ts'
@@ -561,7 +561,7 @@ type WriteArguments = [document: DocumentNode, options: WriteOptions | undefined
 export function writeTreeWithStats(...[document, options, ...rest]: WriteArguments): Written {
   const written = withEmptyHeadings(document, options, (tree, settings) => writeWithHeadings(tree, settings, ...rest))
   // The fields of the root stand in front of its blocks (C2-W-158).
-  written.output.diagnostics.unshift(...declarationLosses(document))
+  written.output.diagnostics.unshift(...declarationLosses(document, options?.extensions))
   return written
 }
 
@@ -570,7 +570,8 @@ function writeWithHeadings(...args: WriteArguments): Written {
   const repairTables = args[11] !== false
   const write = (tree: DocumentNode, settings: WriteOptions | undefined) =>
     withoutStrayCode(tree, repairTables, (copy) => writeEscaped(copy, settings, path, check, ...rest))
-  const written = write(document, options)
+  const first = write(document, options)
+  const written = check && first.output.source.includes(CODE_MARK) ? withoutLiveText(document, first, sourceSpelling, true) : first
   return check && repairTables && written.output.diagnostics.length > 0 ? withLossReports(document, options, written, write) : written
 }
 
@@ -606,7 +607,11 @@ function writeInRounds(unwritten: Unwritten, [document, options, ...rest]: Write
     const { output, stats, kept } = writeRound(unwritten, failed, [document, options, ...rest])
     // C2-X-049: an extension that does not read back is written as its fallback, which is core source.
     const refused = lostPlaces(output.diagnostics).filter((path) => kept.includes(path) && !isInlineSourceAt(document, path))
-    if (unwritten.places) pushAll(refused, unreadAfter(round, document, output, failed, documentScope(document, rest[2], rest[6])))
+    if (unwritten.places) {
+      const scope = documentScope(document, rest[2], rest[6])
+      pushAll(refused, unreadAfter(round, document, output, failed, scope))
+      output.diagnostics = withoutShiftedSources(document, output, failed, aloneIn(scope))
+    }
     if (refused.length === 0) {
       if (unwritten.fields) output.diagnostics = withUnhostedLosses(document, output.diagnostics, kept)
       return { output, stats: { ...stats, leftOut: failed } }
@@ -615,14 +620,17 @@ function writeInRounds(unwritten: Unwritten, [document, options, ...rest]: Write
   }
 }
 
+function aloneIn(scope: SourceScope): SourceForms {
+  return { read: (node) => coreReadback(node, scope), write: writeInlineAlone }
+}
+
 /** The places of the sources that the write number `round` does not give back. */
 function unreadAfter(round: number, document: DocumentNode, output: WriteOutput, failed: ReadonlySet<string>,
   scope: SourceScope): string[] {
   const last = Math.max(SOURCE_ROUNDS, SOURCE_CHARACTERS / output.source.length)
   if (round >= last + 2 * SOURCE_ROUNDS) return []
   const late = round < last + SOURCE_ROUNDS ? 'form' : 'all'
-  const alone = { read: (node: InlineExtensionNode) => coreReadback(node, scope), write: writeInlineAlone }
-  return unreadSources(document, output, failed, alone, round < last ? 'first' : late)
+  return unreadSources(document, output, failed, aloneIn(scope), round < last ? 'first' : late)
 }
 
 function writeInlineAlone(node: InlineExtensionNode): string {

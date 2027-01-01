@@ -1,3 +1,4 @@
+import { pushReversed } from '../src/arrays.ts'
 import { foldLabel } from '../src/ast-attributes.ts'
 import { type ExtensionDeclaration } from '../src/ast.ts'
 import { type Diagnostic } from '../src/diagnostics.ts'
@@ -106,16 +107,17 @@ function entry(state: MigrationState, node: Fields, path: string): NodeLayout | 
 export function makeLayout(state: MigrationState, document: unknown): SourceLayout {
   const source = state.source ?? ''
   const nodes: NodeLayout[] = []
-  const visit = (node: Fields, path: string): void => {
+  const pending: [Fields, string][] = object(document) ? [[document, '']] : []
+  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+    const [node, path] = next
     const value = entry(state, node, path)
     if (value !== undefined) nodes.push(value)
+    const below: [Fields, string][] = []
     for (const key of ['children', 'columns', 'pairs', 'prefix', 'suffix', 'base', 'annotation', 'title', 'short']) {
-      nodeList(node[key]).forEach((child, index) => visit(child, `${path}/${key}/${index}`))
+      nodeList(node[key]).forEach((child, index) => below.push([child, `${path}/${key}/${index}`]))
     }
-    for (const key of ['caption']) {
-      if (object(node[key])) visit(node[key], `${path}/${key}`)
-    }
+    if (object(node['caption'])) below.push([node['caption'], `${path}/caption`])
+    pushReversed(pending, below)
   }
-  if (object(document)) visit(document, '')
   return { version: 2, encoding: 'utf-8', source, lineEndings: lineEndings(source), bom: source.startsWith('\uFEFF'), nodes }
 }

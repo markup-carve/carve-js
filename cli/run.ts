@@ -9,7 +9,7 @@ import { readOptions, type Settings } from '../src/options.ts'
 import { writerHasLoss } from '../src/write.ts'
 import { forEachSlot, type Node } from '../src/ast.ts'
 import { pushAll } from '../src/arrays.ts'
-import { encodeRenderView } from '../src/ast-json.ts'
+import { encodeJson, encodeRenderView } from '../src/ast-json.ts'
 import { canWriteUpgrade, ENGINE_01_VERSION, formatRecord, HOST_OPTIONS_NOTICE, needsAttention, recordsInBytes,
   REPORT_SCHEMA_VERSION, type ReportRecord } from '../upgrade/src/index.ts'
 import { previewUpgrade as upgrade } from '../upgrade/src/preview.ts'
@@ -602,7 +602,7 @@ function migrateFile(path: string, display: string, bytes: Uint8Array): FileResu
   try { result = migrateTree(JSON.parse(text) as unknown) }
   catch (error) { throw new CliError('ast-json-invalid', error instanceof Error ? error.message : String(error)) }
   process.stderr.write(lines(display, text, result.diagnostics))
-  emit(`${result.envelope === undefined ? encodeTree(result.tree) : JSON.stringify(result.envelope)}\n`)
+  emit(`${result.envelope === undefined ? encodeTree(result.tree) : encodeJson(result.envelope)}\n`)
   return { status: 0 }
 }
 

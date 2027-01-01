@@ -7,7 +7,7 @@ import {
   renamedKeys, report, withoutClasses, withoutKeys, isRawFormat, isRawSpan, type HtmlContext, type NoteEntry,
 } from './html-dom.ts'
 import { isRangeEnd, rangedComment } from './html-ranged-comment.ts'
-import { isAuthoredMarkup, isBacklink, isNoteRef } from './html-notes.ts'
+import { isAuthoredMarkup, isBacklink, isNoteRef, noteHref } from './html-notes.ts'
 import { codeValue, dropElement, isBlockElement, isOrphan, keepsRaw, rawValue, treatment } from './html-elements.ts'
 import {
   coalesce, ImportLimitError, isKey, lineEdges, softText,
@@ -270,7 +270,7 @@ function noteSup(node: Html.Element, context: HtmlContext): Inline[] | undefined
   const anchor = elements(node).find(child => child.tagName === 'a')
   if (anchor === undefined) return undefined
   return isNoteRef(anchor) ? footnoteInline(anchor, context)
-    : [{ type: 'footnote_ref', key: footnoteKey(attr(anchor, 'href') ?? ''), namespace: 'footnote' }]
+    : [{ type: 'footnote_ref', key: footnoteKey(noteHref(anchor, context) ?? ''), namespace: 'footnote' }]
 }
 
 export function footnoteKey(fragment: string): string {
@@ -284,7 +284,7 @@ function footnoteInline(node: Html.Element, context: HtmlContext): Inline[] | un
   // C2-M-063: a backlink is dropped without a report.
   if (isBacklink(node)) return []
   if (!isNoteRef(node)) return undefined
-  const href = attr(node, 'href') ?? ''
+  const href = noteHref(node, context) ?? ''
   const note = context.notes.get(href.startsWith('#') ? href.slice(1) : href)
   // C2-M-062: naming no note, with no fragment or one that is empty once the prefixes are cut, it is a link.
   const hash = href.indexOf('#')

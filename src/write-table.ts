@@ -29,7 +29,7 @@ import { trimSpaces } from './source.ts'
 import { lineEndOf } from './layout-lines.ts'
 import { continuationRows, tableRows } from './layout-table.ts'
 import type { BlockNode } from './tree.ts'
-import { attributeBlocksEnd, continuationClosingPipe, rowClosingPipe, separatorPipes, skipSpaces } from './lines.ts'
+import { attributeBlocksEnd, continuationClosingPipe, countValue, rowClosingPipe, separatorPipes, skipSpaces } from './lines.ts'
 
 const ALIGN_MARKS = new Map([['left', '<'], ['right', '>'], ['center', '~']])
 const VALIGN_MARKS = new Map([['top', '^'], ['middle', '~'], ['bottom', 'v']])
@@ -83,7 +83,8 @@ function tableKeys(w: RepairWriter | null, table: TableNode, leadingKeys: readon
   if (valigns !== null) keys.push(['valigns', valigns])
   if (widths !== null) keys.push(['widths', widths])
   if (header !== undefined) keys.push(['header-rows', String(header)])
-  if (footRows > 0) keys.push(['footer-rows', String(footRows)])
+  // A count in `attrs` would take a row of the body.
+  if (footRows > 0 || countValue(keptValue(table, 'footer-rows') ?? null) > 0) keys.push(['footer-rows', String(footRows)])
   pushAll(keys, plan.keys)
   const skipKeys: string[] = []
   table.attrs?.keyValues?.forEach(([key], index) => {
@@ -244,7 +245,9 @@ function cellContent(w: Writer, cell: TableCellNode, flags: number): string {
 export function cellSpelling(children: readonly Node[], content: string): string {
   // C2-W-063: a cell whose content is only a span mark and that is no span takes an escape.
   // A cell holding only a hard break has no first line to break from. Write the joined form on the first pass.
-  const stable = children.length === 1 && children[0]?.type === 'hard_break' ? '\\ ' : breakAtEnd(children, content)
+  // The space in front of it stands for a soft break (C2-W-067).
+  const stable = children.length === 1 && children[0]?.type === 'hard_break' ? `${content.startsWith(' ') ? ' ' : ''}\\ `
+    : breakAtEnd(children, content)
   return isSpanMark(stable) ? `\\${stable}` : stable
 }
 
@@ -755,17 +758,18 @@ function delimitedRow(row: TableRowNode, separator: string): string {
 
 function delimitedBody(table: TableNode, separator: string): string[] {
   const body: string[] = []
-  let last: RowEntry | undefined
+  let last: TableRowNode | undefined
   for (const group of table.children) {
     if (group.type === 'comment') continue
     for (const row of group.children) {
-      body.push(row.type === 'table_row' ? delimitedRow(row, separator) : '')
+      if (row.type !== 'table_row') continue
+      body.push(delimitedRow(row, separator))
       last = row
     }
   }
   // C2-B-226, C2-W-005: an empty last line is dropped, so a last row of one empty cell takes the quoted spelling,
   // whichever group holds it.
-  if (body[body.length - 1] === '' && last?.type === 'table_row' && last.children.length === 1) body[body.length - 1] = '""'
+  if (body[body.length - 1] === '' && last?.children.length === 1) body[body.length - 1] = '""'
   return body
 }
 

@@ -164,7 +164,7 @@ function childSpans(owner: Node, source: SourceRanges): (readonly [number, numbe
   const visit = (children: readonly Node[]): void => {
     for (const child of children) {
       const { pos } = child
-      if (pos === undefined || pos.file !== undefined) continue
+      if (pos === undefined || pos.file !== source.file) continue
       if (child.type === 'code_block' && owner.type === 'block_extension' && pos.endOffset === owner.pos?.endOffset) {
         forEachSlot(child, visit)
       } else spans.push([source.offsets[pos.startOffset]! - base, source.offsets[pos.endOffset]! - base])
@@ -196,15 +196,15 @@ function droppedSpan(owner: Node, source: SourceRanges, name: string, value: str
  * inline node or in the opener of a block. False where its source does not hold it as an attribute of its own.
  */
 export function droppedAttributeRange(r: Render, node: Node, name: string, value: string): boolean {
-  if (typeof r.source !== 'string') return false
-  const source = index(r, r.source)
   const owner = attributeOwner(r, node, name)
+  const source = holderSource(r, node, owner)
+  if (source === undefined) return false
   const key = `${name}=${value}`
   let found = source.dropped.get(owner)
   if (found === undefined) source.dropped.set(owner, found = new Map<string, ByteRange | undefined>())
   if (!found.has(key)) found.set(key, droppedSpan(owner, source, name, value))
   const range = found.get(key)
-  if (range !== undefined) report(r, range)
+  if (range !== undefined) report(r, range, source.file)
   return range !== undefined
 }
 

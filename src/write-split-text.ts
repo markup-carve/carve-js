@@ -18,7 +18,7 @@ import { combineStats } from './write-code-line-feed.ts'
 import { hasInlineSource } from './write-source-places.ts'
 import { isUnmarked } from './write-split-lines.ts'
 import { withKeptLinks } from './write-lost-links.ts'
-import { unreportedLineEnds } from './write-lost-breaks.ts'
+import { unreportedLineEnds, withoutFieldsOfLostBreaks } from './write-lost-breaks.ts'
 import { unreportedParts } from './write-lost-parts.ts'
 import { unreportedNames } from './write-lost-names.ts'
 import { lossOf } from './write-state.ts'
@@ -660,8 +660,8 @@ export function withLossReports(...args: Parameters<typeof withKeptLinks>): Writ
   const names = unreportedNames(document, written, rewrite, authored)
   const added = new Map([...names, ...unreportedParts(document, output.diagnostics),
     ...unreportedLineEnds(document, output.diagnostics)])
-  return added.size === 0 ? { ...written, stats }
-    : { ...written, stats, output: { ...output, diagnostics: withLosses(document, output.diagnostics, added) } }
+  const all = added.size === 0 ? output.diagnostics : withLosses(document, output.diagnostics, added)
+  return { ...written, stats, output: { ...output, diagnostics: withoutFieldsOfLostBreaks(document, all) } }
 }
 
 /** Two steps of the write can name the same loss. */

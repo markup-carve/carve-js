@@ -1,7 +1,10 @@
 // C2-W-005, C2-W-097: beside an open `^[` an alt text can read back in a form that does not read back in the image alone,
 // so `imageAlt` wrote a later one of its forms. Here the earlier ones are tested where the image stands (carve#8700).
 import { treesEqual } from './ast-json.ts'
-import { childNodes, type DocumentNode, type ImageNode, isInlineParent, type Node, withoutCaption, writtenCaption } from './ast.ts'
+import { pushAll } from './arrays.ts'
+import {
+  childNodes, type DocumentNode, type ImageNode, inlineTitleOf, isInlineParent, type Node, withoutCaption, writtenCaption,
+} from './ast.ts'
 import { ByteCursor } from './positions.ts'
 import { parseChunk } from './write-readback.ts'
 import type { Writer } from './write-state.ts'
@@ -52,7 +55,7 @@ class NoteAlts {
     this.leaves = this.leavesOf(this.tree)
     const places = new AltPlaces(source, note, spelling)
     for (const [index, leaf] of this.leaves.entries()) {
-      const alts = imagesBelow(leaf).flatMap((image) => places.candidates(image))
+      const alts = imagesBelow(leaf, w.facts !== null).flatMap((image) => places.candidates(image))
       if (alts.length > 0) this.trials.set(index, new LeafTrials(leaf, alts))
     }
   }
@@ -73,13 +76,15 @@ class NoteAlts {
     return result === this.source || treesEqual(parseChunk(this.w, result), this.tree) ? result : this.source
   }
 
-  /** The leaf blocks below `node`. The columns of an aligned table are padded for the forms that stand. */
+  /** The leaf blocks below `node`, with a title as a paragraph. The columns of an aligned table are padded for the forms that stand. */
   private leavesOf(node: Node): Node[] {
-    if (node.type === 'table' && this.w.alignTables) return []
     const caption = writtenCaption(node)
-    const leaves = isInlineParent(node) ? [caption === undefined ? node : withoutCaption(node)]
-      : childNodes(node).flatMap((child) => this.leavesOf(child))
-    return caption === undefined ? leaves : [...leaves, ...this.leavesOf(caption)]
+    const title = inlineTitleOf(node)
+    const leaves: Node[] = title === undefined ? [] : [{ type: 'paragraph', children: title }]
+    if (isInlineParent(node)) leaves.push(caption === undefined ? node : withoutCaption(node))
+    else if (node.type !== 'table' || !this.w.alignTables) for (const child of childNodes(node)) pushAll(leaves, this.leavesOf(child))
+    if (caption !== undefined) pushAll(leaves, this.leavesOf(caption))
+    return leaves
   }
 
   private edited(editsOf: (leaf: LeafTrials) => Edits): string {
@@ -133,11 +138,11 @@ class LeafTrials {
   }
 }
 
-/** The images below `leaf`, but none in a reference, which keeps its raw text (C2-W-075). */
-function imagesBelow(leaf: Node): ImageNode[] {
+/** The images below `leaf`. With `isRaw` none in a reference, which then keeps its raw text (C2-W-075). */
+function imagesBelow(leaf: Node, isRaw: boolean): ImageNode[] {
   return childNodes(leaf).flatMap((node) => {
-    if ('refForm' in node && node.refForm !== undefined) return []
-    return node.type === 'image' ? [node] : imagesBelow(node)
+    if (isRaw && 'refForm' in node && node.refForm !== undefined) return []
+    return node.type === 'image' ? [node] : imagesBelow(node, isRaw)
   })
 }
 

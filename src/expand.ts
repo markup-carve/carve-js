@@ -16,6 +16,7 @@ import { INCLUDE_CAUSES, INCLUDE_CONFLICTS, INCLUDE_MESSAGES, INCLUDE_OPTION_MES
 import { type HeadingIds } from './options.ts'
 import { utf8Length } from './positions.ts'
 import { leadingIncludedFrontmatter } from './frontmatter-origin.ts'
+import { hasUnpairedSurrogate } from './unicode.ts'
 
 /** Parses the text of one file with the parse options of the top-level document (C2-N-015). */
 /** Parses the text of a file; `positions` asks for positions where the expansion would not keep them. */
@@ -152,7 +153,7 @@ function textOf(content: string | Uint8Array): string | null {
       return null
     }
   }
-  return text.includes('\0') || !text.isWellFormed() ? null : text
+  return text.includes('\0') || hasUnpairedSurrogate(text) ? null : text
 }
 
 function isAnswer(value: unknown): value is IncludeAnswer {

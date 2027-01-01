@@ -1,5 +1,19 @@
 // The pieces of a `style` attribute between its semicolons.
 
+const isSpace = (code: number): boolean => code === 32 || code === 9 || code === 10 || code === 12 || code === 13
+
+/**
+ * Without the ASCII whitespace around it, the only whitespace of CSS. Scans from both ends, since an anchored pattern
+ * is quadratic in a run of spaces inside the value.
+ */
+export function trimCss(value: string): string {
+  let start = 0
+  let end = value.length
+  while (start < end && isSpace(value.charCodeAt(start))) start++
+  while (end > start && isSpace(value.charCodeAt(end - 1))) end--
+  return value.slice(start, end)
+}
+
 /** A piece as written, without its comments, and cut at them: text and comments in turn, text first. */
 export interface StylePiece { text: string, bare: string, runs: string[] }
 
