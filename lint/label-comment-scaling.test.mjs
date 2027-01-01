@@ -21,4 +21,18 @@ describe('comments in labels in linear time', () => {
     const measured = growth((work) => work(source), [parse, lint], 7)
     expect(measured.ratio, describeGrowth(measured)).toBeLessThan(7)
   }, 120_000)
+
+  // carve-js#7071: no label can start behind the last `]` of these lines, so none of the comments needs a read.
+  it.each([200, 800])('lints %i lines of a comment in open notes and images in a small multiple of the parse time', (lines) => {
+    const source = '![^[ %% ]\n'.repeat(lines)
+    const measured = growth((work) => work(source), [parse, lint], 7)
+    expect(measured.ratio, describeGrowth(measured)).toBeLessThan(7)
+  }, 120_000)
+
+  // Reduced from a property test case: every pair of lines leaves an image and a note open around a comment.
+  it('lints open images and notes over many short lines in a small multiple of the parse time', () => {
+    const source = '![x\n*^[[=\n %% a[ ]\n'.repeat(24)
+    const measured = growth((work) => work(source), [parse, lint], 7)
+    expect(measured.ratio, describeGrowth(measured)).toBeLessThan(7)
+  }, 120_000)
 })
