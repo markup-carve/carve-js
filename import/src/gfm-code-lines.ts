@@ -58,7 +58,7 @@ function hasTwoIndentedCodes(events: readonly Event[]): boolean {
 
 function sameCodeRun(previous: Token, next: Token, between: string, gap: string): boolean {
   return previous.type === 'codeIndented' && next.type === 'codeIndented' &&
-    /^(?:\r\n|\r|\n)*$/u.test(between) && /^(?:(?:\r\n|\r|\n)[ \t]*)+$/u.test(gap)
+    /^[\r\n]*$/u.test(between) && /^[\r\n][\r\n \t]*$/u.test(gap)
 }
 
 /** GFM renders footnote definitions after the main body, in first-reference order. */

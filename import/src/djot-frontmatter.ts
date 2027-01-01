@@ -1,5 +1,5 @@
 /** A leading Djot site envelope is source metadata, outside the HTML bridge. Mask it to keep source offsets. */
-const ENVELOPE = /^\uFEFF?---(?:[ \t]+yaml)?[ \t]*(?:\r\n?|\n)(?:[^\r\n]*(?:\r\n?|\n))*?---[ \t]*(?:\r\n?|\n|$)/iu
+const ENVELOPE = /^\uFEFF?---(?:[ \t]+yaml)?[ \t]*(?:\r\n?|\n)(?:[^\r\n]*(?:\r?\n|\r(?!\n)))*?---[ \t]*(?:\r\n?|\n|$)/iu
 const YAML_KEY = /^(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^\s\-[{"'#][^:\r\n]*):(?:[ \t]|$)/u
 const YAML_COLLECTION = /^(?:[-?](?:[ \t].*|$)|\{(?:.*:.*)?\}|\[.*\])(?:[ \t]*#.*)?$/u
 

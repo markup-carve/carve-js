@@ -4,12 +4,13 @@
 /**
  * micromark-extension-frontmatter 2.0.0 tries an opening fence as a concrete construct up to the end of the input, so an
  * unclosed `---` on the first line kept the document from opening any list or quote. It runs only on a closed one.
+ * In the repeat a line end must match in one way only. `\r\n?|\n` splits a CRLF in two ways: exponential time.
  */
-const CLOSED_FRONTMATTER = /^\uFEFF?(---|\+\+\+)[ \t]*(?:\r\n?|\n)(?:[^\n\r]*(?:\r\n?|\n))*?\1[ \t]*(?:\r\n?|\n|$)/u
+const CLOSED_FRONTMATTER = /^\uFEFF?(---|\+\+\+)[ \t]*(?:\r\n?|\n)(?:[^\n\r]*(?:\r?\n|\r(?!\n)))*?\1[ \t]*(?:\r\n?|\n|$)/u
 const YAML_MAPPING_KEY = /^(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^\s\-[{"'#][^:\r\n]*):(?:[ \t]|$)/u
 
 /** The three typed openers supported by 0.1 Markdown import, closed by a bare `---`. */
-export const TYPED_FRONTMATTER = /^\uFEFF?(--- ?(yaml|toml|json))[ \t]*(?:\r\n?|\n)(?:[^\n\r]*(?:\r\n?|\n))*?---[ \t]*(?:\r\n?|\n|$)/u
+export const TYPED_FRONTMATTER = /^\uFEFF?(--- ?(yaml|toml|json))[ \t]*(?:\r\n?|\n)(?:[^\n\r]*(?:\r?\n|\r(?!\n)))*?---[ \t]*(?:\r\n?|\n|$)/u
 
 function frontmatterBodyStart(input: string): number {
   let at = (input.charCodeAt(0) === 0xFEFF ? 1 : 0) + 3
