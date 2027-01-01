@@ -413,6 +413,8 @@ function reportDegraded(filter: Filter, node: Node, block: boolean, left: Left):
 function filterUnwritten(filter: Filter, node: Node, block: boolean, depth: number): void {
   const outside = isOutside(filter, node, block, depth)
   if (node.type === 'footnote' && !outside) filterNote(filter, node, depth + containerLevel(node))
+  // C2-H-177: a heading in a note that is not written is no target either.
+  if (node.type === 'footnote' && outside) noteGone(filter, node)
   // C2-H-163, C2-H-165: a definition, comment or frontmatter outside the profile is still reported; C2-H-178 exempts `abbreviation_def`.
   if (outside && node.type !== 'abbreviation_def') {
     reportDegraded(filter, node, block, { owner: node, nodes: [node], visit: filter.losses.reached })
@@ -554,28 +556,18 @@ function outermost(view: ExtensionView, outer: ExtensionView | null): ExtensionV
 class ReferenceTargets {
   private readonly headings = new Set<string>()
   private readonly definedKeys = new Set<string>()
-  /** The nodes in the note bodies that the profile leaves unwritten. */
-  private readonly unwritten = new Set<Node>()
   private readonly keepsHeadings: boolean
-  private readonly keepsNotes: boolean
-  private readonly declarations: readonly ExtensionDeclaration[]
 
-  constructor(rule: ProfileRule, declarations: readonly ExtensionDeclaration[]) {
+  constructor(rule: ProfileRule) {
     this.keepsHeadings = admitsType(rule, 'heading', true)
-    this.keepsNotes = admitsType(rule, 'footnote', true)
-    this.declarations = declarations
   }
 
-  /** Takes every node of the document, a parent before its children. */
+  /** Takes every node of the document. */
   meet(node: Node): void {
     if (node.type === 'link_reference_definition') this.definedKeys.add(node.key)
-    if (this.keepsHeadings) return
-    if (this.unwritten.has(node) || (!this.keepsNotes && node.type === 'footnote')) {
-      forEachSlot(node, (nodes) => { for (const child of nodes) this.unwritten.add(child) }, undefined, this.declarations)
-    } else if (node.type === 'heading') {
-      const id = node.attrs?.id ?? node.generatedId
-      if (id !== undefined) this.headings.add(`#${id}`)
-    }
+    if (this.keepsHeadings || node.type !== 'heading') return
+    const id = node.attrs?.id ?? node.generatedId
+    if (id !== undefined) this.headings.add(`#${id}`)
   }
 
   loses(node: LinkNode, href: string): boolean {
@@ -748,7 +740,7 @@ export function applyProfile(
   { captureRootOwners = false, output = 'html', titleLast = () => undefined, charge, degradeInline = degradedInline }: ProfileOptions = {},
 ): ProfileRun {
   const taskLabels = new Map<ListItemNode, string>()
-  const references = new ReferenceTargets(rule, document.extensions ?? [])
+  const references = new ReferenceTargets(rule)
   let describes = false
   walkPlaces(document, ({ node }) => {
     references.meet(node)
