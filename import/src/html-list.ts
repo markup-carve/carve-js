@@ -2,7 +2,7 @@
 import type { ListItemNode, ListNode, Task } from '../../src/index.ts'
 import { type DefaultTreeAdapterTypes as Html } from 'parse5'
 import {
-  attr, attrs, content, elements, has, ignoredCarrier, isBlank, isCheckbox, isComment, isElement, isText, report,
+  attr, attrs, content, elements, has, ignoredCarrier, isBlank, isCheckbox, isComment, isElement, isRawSpan, isText, report,
   withoutClasses, type HtmlContext,
 } from './html-dom.ts'
 import { TASK_NO_STATE } from '../../src/tree-tables.ts'
@@ -64,7 +64,7 @@ function hasLooseItem(node: Html.Element): boolean {
  */
 function isKeptParagraph(item: Html.Element, paragraph: Html.Element): boolean {
   const solid = content(paragraph).filter(entry => !isBlank(entry))
-  if (isImageRun(solid) || solid.length > 0 && solid.every(isRaw)) return true
+  if (isImageRun(solid) || solid.length > 0 && solid.every(entry => isRaw(entry) || isElement(entry) && isRawSpan(entry))) return true
   const siblings = content(item)
   // A comment is part of a run (C2-M-012), so it does not stand between the paragraph and the image.
   const next = siblings.slice(siblings.indexOf(paragraph) + 1).find(entry => !isBlank(entry) && !isComment(entry))
