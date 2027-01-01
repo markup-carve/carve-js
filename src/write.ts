@@ -51,7 +51,7 @@ import { withoutLineComments } from './write-line-block-comments.ts'
 import { hasNestedBracketText } from './write-pairs.ts'
 import { splitLineBlocks } from './write-split-lines.ts'
 import { type AuthoredSource, createWriter, lose, markLosses, type ReadbackWriter, type Writer, type WriterFacts } from './write-state.ts'
-import { tableFormat } from './write-table.ts'
+import { realignedTables, tableFormat } from './write-table.ts'
 import { TableRepair, writtenChildren } from './write-table-repair.ts'
 import { declarationLosses, joinOf, loseChangedTexts, loseLineEnds, losePartsAsOne, placesNamed } from './write-text-losses.ts'
 import { spaceSnippetBreaks } from './write-snippet-lines.ts'
@@ -560,6 +560,9 @@ type WriteArguments = [document: DocumentNode, options: WriteOptions | undefined
 /** Writes a tree that is known to be valid. A field of a text that source has no place for never reaches the writer. */
 export function writeTreeWithStats(...[document, options, ...rest]: WriteArguments): Written {
   const written = withEmptyHeadings(document, options, (tree, settings) => writeWithHeadings(tree, settings, ...rest))
+  const { output } = written
+  const mayShift = options?.alignTables === true && options.check !== false && output.diagnostics.length > 0
+  if (mayShift) output.source = realignedTables(output.source)
   // The fields of the root stand in front of its blocks (C2-W-158).
   written.output.diagnostics.unshift(...declarationLosses(document, options?.extensions))
   return written

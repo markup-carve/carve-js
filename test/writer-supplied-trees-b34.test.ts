@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { DocumentNode } from '../src/ast.ts'
-import { parseWithLayout, render, writeWithDiagnostics } from '../src/index.ts'
+import { parse, parseWithLayout, render, writeWithDiagnostics } from '../src/index.ts'
 
 type Fields = Record<string, unknown>
 
@@ -46,5 +46,22 @@ describe('a table that keeps a valid header-rows in attrs', () => {
     const { source, diagnostics } = writeWithDiagnostics(document, { layout })
     expect(source).toBe('{table header-rows=1}\n```csv\na\nb\n```\n')
     expect(diagnostics.map(({ path }) => path)).toEqual(['/children/0/attrs/keyValues/0'])
+  })
+})
+
+describe('a lossy table with alignTables', () => {
+  const table = (...cells: Fields[]): DocumentNode => ({ type: 'document', astVersion: '3.0', extensions: [], children: [
+    node('table', [node('table_body', cells.map((entry) => row(entry)))], { columns: [node('table_column')] })] }) as unknown as DocumentNode
+  const soft = node('soft_break')
+  const symbol = node('symbol', undefined, { name: 'a b' })
+
+  it('C2-W-118: pads the columns to the cells as the repair leaves them', () => {
+    const { source } = writeWithDiagnostics(table(cell(soft), cell(soft, symbol), cell(text('q'))), { alignTables: true })
+    expect(source).toBe('|        |\n|  :a b: |\n| q      |\n')
+    expect(writeWithDiagnostics(parse(source), { alignTables: true }).source).toBe('|       |\n| :a b: |\n| q     |\n')
+  })
+
+  it('C2-W-118: leaves the table alone without the option', () => {
+    expect(writeWithDiagnostics(table(cell(soft), cell(soft, symbol))).source).toBe('| |\n|  :a b: |\n')
   })
 })

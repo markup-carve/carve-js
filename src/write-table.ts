@@ -20,7 +20,7 @@ import { AFTER_MARK, AS_INLINES, planLeaf } from './write-plan.ts'
 import {
   emit, lose, loseKey, markLosses, rollBackLosses, trimEnd, type PlanWriter, type RepairWriter, type Writer,
 } from './write-state.ts'
-import type { Wrap } from './layout.ts'
+import { createLayoutTrace, type Wrap } from './layout.ts'
 import type { LayoutTrace } from './ast-inline.ts'
 import { longestBareRun } from './write-fences.ts'
 import { displayWidth } from './width.ts'
@@ -29,6 +29,8 @@ import { trimSpaces } from './source.ts'
 import { lineEndOf } from './layout-lines.ts'
 import { continuationRows, tableRows } from './layout-table.ts'
 import type { BlockNode } from './tree.ts'
+import { buildSource } from './ast-blocks.ts'
+import { TABLE } from './kinds.ts'
 import { attributeBlocksEnd, continuationClosingPipe, countValue, rowClosingPipe, separatorPipes, skipSpaces } from './lines.ts'
 
 const ALIGN_MARKS = new Map([['left', '<'], ['right', '>'], ['center', '~']])
@@ -516,12 +518,15 @@ function alignColumns(rows: readonly WrittenRow[]): void {
  * original container prefix, trailing attributes and placement among comments. */
 export class RecoveredTables {
   private readonly source: string
+  /** Whether the blanks in front of a content stand: each is a break with no spelling (C2-W-067), not padding. */
+  private readonly leading: boolean
   private readonly rows = new Map<number, { prefix: string, cells: string[], tail: string }>()
 
   private readonly terminalBreaks = new Set<number>()
 
-  constructor(source: string, trace: LayoutTrace) {
+  constructor(source: string, trace: LayoutTrace, leading = false) {
     this.source = source
+    this.leading = leading
     for (const [node, block] of trace.blocks) {
       if (node.type !== 'table_cell') continue
       const paragraph = node.children[0]
@@ -578,7 +583,7 @@ export class RecoveredTables {
       if (source[at] === '=' && (at + 1 === end || /[ \t{<>?~]/.test(source.charAt(at + 1)))) at++
       at = attributeBlocksEnd(source, at, end, true)
     }
-    const start = skipSpaces(source, at, end)
+    const start = this.leading && skipSpaces(source, at, end) < end ? at + Number(source[at] === ' ') : skipSpaces(source, at, end)
     const text = trimEnd(source.slice(start, end))
     return segment(source.slice(from, at), this.terminalBreaks.has(start + text.length) ? text + ' ' : text)
   }
@@ -591,6 +596,16 @@ export class RecoveredTables {
       return row ? row.prefix + row.cells.join('|') + '|' + row.tail : line
     }).join('\n')
   }
+}
+
+/** C2-W-118: `source` with its columns padded again, where the repair of a loss changed a cell behind the padding. */
+export function realignedTables(source: string): string {
+  if (!source.includes('|')) return source
+  const trace = createLayoutTrace()
+  buildSource(source, true, null, trace)
+  const tables = new RecoveredTables(source, trace, true)
+  for (const [node, block] of trace.blocks) if (node.type === 'table' && block.kind === TABLE) tables.add(block, true)
+  return tables.aligned()
 }
 
 function emitRow(w: PlanWriter, prefix: string, row: WrittenRow): void {
