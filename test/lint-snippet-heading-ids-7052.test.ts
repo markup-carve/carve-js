@@ -52,3 +52,18 @@ describe('references to a heading with a snippet value', () => {
     }
   })
 })
+
+describe('an id that only a snippet value has', () => {
+  const messages = (source: string): string[] => lint(source).filter((entry) => entry.code !== 'unused-snippet').map((entry) => entry.message)
+  const MISSING = 'Cross-reference </#A> has no matching heading id; it renders as the literal text "</#A>".'
+
+  // C2-A-039: a copy drops the id, so no element carries it.
+  it('is no target that the message may name', () => {
+    expect(messages('{$v}: [x]{#A}\n\n{{ $v }} </#A>\n')).toEqual([MISSING])
+    expect(messages('{$v}: *b [x]{#A}*\n\n{{ $v }} </#A>\n')).toEqual([MISSING])
+  })
+
+  it('leaves the message for the same id outside the value', () => {
+    expect(messages('{$v}: [x]{#A}\n\n[y]{#A} </#A>\n')).toEqual([expect.stringContaining('names the id "A", which is on a span')])
+  })
+})

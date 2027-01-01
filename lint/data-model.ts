@@ -729,6 +729,8 @@ export class DataWalk {
   private fallbackIdsCollected = false
   private readonly raws: Node[] = []
   private idCache: ModelId[] | undefined = undefined
+  /** The path of the last snippet definition of the walk. */
+  private snippet = ''
   private holder: { path: string, type: string, inline: boolean } | undefined = undefined
   // C2-B-120: the title of a block is inline content of one line; the walk visits it before the other slots.
   private title: { path: string, type: string } | undefined = undefined
@@ -784,8 +786,9 @@ export class DataWalk {
     this.treeIds.push(record)
   }
 
-  private idsOf(node: Node): void {
-    if (node.attrs?.id !== undefined || node.type === 'heading') this.id(node)
+  /** C2-A-039: a copy drops the ids of a snippet value, so they anchor nothing. */
+  private idsOf(node: Node, inSnippet: boolean): void {
+    if (!inSnippet && (node.attrs?.id !== undefined || node.type === 'heading')) this.id(node)
     if ((node.type === 'raw_inline' || node.type === 'raw_block') && node.format === 'html') this.raws.push(node)
   }
 
@@ -933,7 +936,8 @@ export class DataWalk {
     const title = this.titleOf(node, path, parentPath)
     if (this.attributes) this.attribute(node, path, parent, title?.direct === true)
     if (!this.model) return
-    this.idsOf(node)
+    if (node.type === 'snippet_definition') this.snippet = path
+    this.idsOf(node, underRow(path, this.snippet))
     if (title !== undefined) {
       this.inlineChild(node, path, parent, parentPath, index, title.type, title.direct)
       return
