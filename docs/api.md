@@ -682,6 +682,7 @@ Inserted and deleted blocks or inline runs receive `<ins class="carve-diff">` an
 `<del class="carve-diff">`. It uses the same render options as `render`, including profiles and URL
 filtering. An unchanged pair returns the ordinary `render(after, options)` output. Deleted content
 cannot retain an `id` or `name` that would conflict with the live document.
+The blocks of an expanded include are compared in its place, so a change in an included file is marked.
 Alignment is bounded (C2-H-220): when the changed middle of two sibling lists or two texts holds more
 than 4,000,000 old by new pairs, that middle renders as one deletion followed by one insertion.
 
