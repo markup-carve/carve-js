@@ -103,3 +103,25 @@ describe('an empty text at the end of a title', () => {
     expect(written(paragraph(node('strong', [text('b')]), empty, text('')))[1]).toEqual(['structure /children/0/children/1'])
   })
 })
+
+describe('a link that only a source without another link holds', () => {
+  const reference = (key: string, refForm: string, child: unknown): Fields => node('link', [child], { key, namespace: 'link', refForm })
+
+  it('C2-W-117: stays in the source and has no report', () => {
+    const image = { type: 'image', key: 'ref', namespace: 'link', refForm: 'full', alt: 'i' }
+    const [source, losses] = written(
+      paragraph({ type: 'code', value: 'a' }, { type: 'code', value: 'b' }, text('![[x][a b][^Q]'),
+        reference('ab', 'shortcut', text('ab')), reference('ref', 'full', image)),
+      definition('ref'), definition('ab'), node('footnote', [paragraph(text('n'))], { key: 'q', namespace: 'footnote' }))
+    expect(source.split('\n')[0]).toBe('`ab`!\\[[x][a b][^Q]\\[ab][![i][ref]][ref]')
+    expect(losses).toEqual([
+      'structure /children/0/children/1', 'field /children/0/children/2/value', 'field /children/0/children/3/key',
+      'field /children/0/children/3/refForm'])
+  })
+
+  it('C2-W-117: is not taken where the link repair keeps both', () => {
+    const [source, losses] = written(paragraph(text('[[x][TWO]'), reference('two', 'shortcut', text('two'))), definition('two'))
+    expect(source).toBe('\\[\\[x]\\[TWO][two]\n\n[two]: u\n')
+    expect(losses).toEqual([])
+  })
+})

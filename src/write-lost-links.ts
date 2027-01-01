@@ -8,6 +8,7 @@ import { holdsBlankLine } from './write-check-placed.ts'
 import { combineStats } from './write-code-line-feed.ts'
 import { withJoinedCode, writesSlotOf } from './write-code-runs.ts'
 import { withEscapedCitations } from './write-cited-links.ts'
+import type { FullerSource } from './write-live-text.ts'
 import { NO_COPIES, type Origins, originsOf, targetsOf } from './write-copied-ranges.ts'
 import { CODE_LIKE } from './write-tables.ts'
 import { CONTEXT, INLINE_TYPES, lettersOf, pointerKey, shownOf } from './write-live-constructs.ts'
@@ -218,6 +219,7 @@ interface Written {
   stats: WriterStats
   /** The parse of the source, where a step before has it. */
   read?: DocumentNode
+  fuller?: FullerSource
 }
 
 interface Covered {
@@ -508,6 +510,26 @@ class FreedLinks {
   }
 }
 
+/** `best`, or its write with the fuller source that the escapes of its texts left aside, where that one keeps more links. */
+function withFullerSource(document: DocumentNode, best: Attempt): Attempt {
+  const { written, lost } = best
+  const { fuller, output } = written
+  if (fuller === undefined || fuller.of !== output.source || lost.count === 0) return best
+  const other = { ...written, output: { ...output, source: fuller.source }, read: fuller.read }
+  const left = lostLinks(document, other)
+  if (left.count >= lost.count || [...left.paths].some((path) => !lost.paths.has(path))) return best
+  const isBack = (path: string): boolean => lost.paths.has(path) && !left.paths.has(path)
+  const found = pointersOf(fuller.read, false)
+  const isFull = (node: Node | null): boolean => node !== null && isFullReference(node) &&
+    (found.byKey.get(pointerKey(node) ?? '') ?? []).every((pointer) => pointer.isFull)
+  other.output.diagnostics = output.diagnostics.filter(({ code, path = '' }) => {
+    if (code === 'structure-unspellable') return !isBack(path)
+    const place = path.slice(0, path.lastIndexOf('/'))
+    return !(path.endsWith('/refForm') && isBack(place) && isFull(nodeAt(document, place)))
+  })
+  return { written: other, lost: left }
+}
+
 /**
  * `written`, or the write with joined code spans or escaped citations where that one keeps more links, with a report for
  * each link, image, reference and definition of `document` that is lost.
@@ -525,6 +547,7 @@ export function withKeptLinks(document: DocumentNode, options: WriteOptions | un
     } else best = { written: withStats(written, joined), lost: best.lost }
   }
   best = new FreedLinks(document, best, (tree) => writeBest(tree, options)).find()
+  best = withFullerSource(document, best)
   return withReports(document, best.written, best.lost.silent)
 }
 

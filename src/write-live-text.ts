@@ -734,26 +734,37 @@ function repeated(first: Reading, next: (reading: Reading) => Reading | undefine
   return best
 }
 
-function safestReading(first: Reading, expected: Expected): Reading {
+function safestReading(first: Reading, expected: Expected): Reading & { fuller?: FullerSource } {
   const best = repeated(first, (reading) => nextReading(reading, expected))
   return withoutUndefined(first, repeated(best, (reading) => blanketReading(reading, expected)), expected)
+}
+
+/** A source that lacks a link but gives more of the tree than `of`. It counts where the link repair frees none in `of`. */
+export interface FullerSource {
+  of: string
+  source: string
+  read: DocumentNode
 }
 
 /**
  * `best`, or `first` with an escape of only what does not act on the page, where that gives more of the tree: a reference
  * without a definition can take in the start of a link of the tree, which is back once that one is escaped.
  */
-function withoutUndefined({ source, live }: Reading, best: Reading, expected: Expected): Reading {
+function withoutUndefined({ source, live }: Reading, best: Reading, expected: Expected): Reading & { fuller?: FullerSource } {
   if (best.missing === 0) return best
   const inactive = live.filter((construct) => !construct.active)
   if (inactive.length === 0 || inactive.length === live.length) return best
   let fullest = best
+  let fuller = best
   for (const mark of marksFor(live)) {
     const next = escapedReading(source, inactive, expected, mark)
+    if (next?.live.length !== 0 || next.missing >= fullest.missing) continue
     // One that lacks a link can have escaped it. It would also keep the link repair behind this one from a better source.
-    if (next?.live.length === 0 && next.missing < fullest.missing && !expected.lacksPointer(next.read)) fullest = next
+    if (!expected.lacksPointer(next.read)) fullest = next
+    else if (next.missing < fuller.missing) fuller = next
   }
-  return fullest
+  return fullest !== best || fuller === best ? fullest
+    : { ...best, fuller: { of: best.source, source: fuller.source, read: fuller.read } }
 }
 
 /**
@@ -766,7 +777,7 @@ export function escapeLiveText(document: DocumentNode, source: string, losses: L
 
 /** `read` is the parse of `source`. */
 function withoutLive(document: DocumentNode, source: string, read: DocumentNode, losses: CopyLosses, spelling: BlockSpelling,
-  crossesMarks = false): Pick<Reading, 'source' | 'read'> {
+  crossesMarks = false): Pick<Reading, 'source' | 'read'> & { fuller?: FullerSource } {
   if (holdsNoOther(document, read)) return { source, read }
   const expected = new Expected(document, losses, spelling, source, read, crossesMarks)
   return safestReading(readingOf(source, expected, read), expected)
@@ -777,6 +788,7 @@ interface LossyWrite {
   stats: { droppedLosses?: number, leftOut?: ReadonlySet<string> }
   /** The parse of the source, where a step before has it. */
   read?: DocumentNode
+  fuller?: FullerSource
 }
 
 /**
@@ -785,12 +797,13 @@ interface LossyWrite {
  * between the texts counts too. A block with one is first written again (write-stray-code.ts), which renews its reports.
  */
 export function withoutLiveText<Write extends LossyWrite>(
-  document: DocumentNode, written: Write, spelling: BlockSpelling, crossesMarks = false): Write & { read?: DocumentNode } {
+  document: DocumentNode, written: Write, spelling: BlockSpelling, crossesMarks = false): Write & Pick<LossyWrite, 'read' | 'fuller'> {
   const { output, stats } = written
   const hasMore = (stats.droppedLosses ?? 0) > 0
   if (output.diagnostics.length === 0 && !hasMore) return written
   const losses = { ...lossesOf(document, output.diagnostics, hasMore), leftOut: leftOutOf(document, stats.leftOut) }
   const parsed = written.read ?? buildSource(output.source, true).document
-  const { source, read } = withoutLive(document, output.source, parsed, losses, spelling, crossesMarks)
-  return source === output.source ? { ...written, read } : { ...written, output: { ...output, source }, read }
+  const { source, read, fuller } = withoutLive(document, output.source, parsed, losses, spelling, crossesMarks)
+  const settled = { ...written, read, ...fuller === undefined ? {} : { fuller } }
+  return source === output.source ? settled : { ...settled, output: { ...output, source } }
 }
