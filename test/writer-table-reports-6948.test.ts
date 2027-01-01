@@ -91,7 +91,7 @@ describe('carve-js#6948: escapes beside a span', () => {
 it('carve-js#6948: takes back the report of a node that a loss beside it does not touch', () => {
   const blank: Json = { type: 'non_breaking_space' }
   expect(written(2, [body(row(cell([text('`c` ^[n]'), blank]), cell([code('v')])))])).toEqual({
-    source: '| \\`c\\` ^\\[n]\\  | `v` |\n', losses: ['structure /0/0/0/0/1'] })
+    source: '| \\`c\\` ^\\[n]\u00a0 | `v` |\n', losses: ['structure /0/0/0/0/1'] })
 })
 
 describe('carve-js#6948: a loss that no report names before the repair', () => {
