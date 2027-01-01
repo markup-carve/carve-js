@@ -208,7 +208,7 @@ function snippetUse(w: PlanWriter, node: SnippetUseNode, prefix: string): void {
 
 /** An odd backslash run in a final line comment would consume the closing quote or bracket. */
 function beforeDelimiter(nodes: readonly Node[], text: string): string {
-  const last = nodes.at(-1)
+  const last = nodes.filter((node) => node.type !== 'text' || node.value !== '').at(-1)
   if (last?.type !== 'comment' || last.form !== 'line') return text
   let at = text.length
   while (at > 0 && text[at - 1] === ESCAPE_MARK) at--

@@ -84,8 +84,9 @@ function destination(node: Node): string | undefined {
   return node.type === 'image' ? node.refForm && node.src : undefined
 }
 
-/** The heading id a cross-reference or a link without a label names. */
+/** The heading id a cross-reference, a link without a label or a link definition names. */
 function namedId(node: Node): string | undefined {
+  if (node.type === 'link_reference_definition') return fragment(node.href)
   if (node.type === 'xref') return node.namespace === 'heading' ? node.key : undefined
   return node.type === 'link' && node.refForm === undefined ? fragment(node.href) : undefined
 }

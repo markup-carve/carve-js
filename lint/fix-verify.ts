@@ -80,7 +80,8 @@ interface Positioned { type?: string, pos?: { startOffset: number, endOffset: nu
 function spans(bytes: Uint8Array): Span[] {
   const result: Span[] = []
   const pending: unknown[] = [parse(bytes, { positions: true })]
-  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+  while (pending.length > 0) {
+    const node = pending.pop()
     if (typeof node !== 'object' || node === null) continue
     const { type, pos, caption } = node as Positioned
     if (type !== undefined && pos !== undefined) {
@@ -88,7 +89,8 @@ function spans(bytes: Uint8Array): Span[] {
       const end = type === 'code_block' ? caption?.pos?.startOffset : undefined
       result.push({ type, start: pos.startOffset, end: end ?? pos.endOffset })
     }
-    for (const value of Object.values(node)) if (Array.isArray(value)) pending.push(...(value as unknown[]))
+    // `caption` is the only slot that holds one node.
+    pending.push(caption, ...Object.values(node).filter(Array.isArray).flat() as unknown[])
   }
   return result
 }

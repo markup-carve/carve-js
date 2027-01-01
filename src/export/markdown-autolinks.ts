@@ -6,7 +6,7 @@ import type { Inline } from '../ast.ts'
 const COLON = /:(?:\/\/|\/?$)/u
 const SPOT = /[:.@]/gu
 const EMAIL_LOCAL_CHARACTER = /[A-Za-z0-9._+-]/u
-const EMAIL_DOMAIN_CHARACTER = /[A-Za-z0-9_-]/u
+const EMAIL_DOMAIN = /[A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+)*?\.[A-Za-z0-9_-]*?[A-Za-z0-9](?![A-Za-z0-9-])/uy
 /** The delimiter runs the writer spells as Markdown; their characters stand in the line between their text and the rest. */
 const DELIMITED = new Set(['emphasis', 'strong', 'strike', 'delete'])
 /** GFM links nothing in link text, so a link's text is one boundary of the line. */
@@ -134,24 +134,12 @@ function opensWwwAutolink(line: string, offset: number): boolean {
 }
 
 /**
- * E1: a local part of `[A-Za-z0-9._+-]`, then labels of `[A-Za-z0-9_-]` joined by periods, at least one period, and a
- * last character that is neither `-` nor `_`. Walked character by character: the line can hold many addresses.
+ * E1: a local part of `[A-Za-z0-9._+-]`, then labels of `[A-Za-z0-9_-]` joined by periods. An address that any reader could
+ * link is split: Micromark takes an empty first label and ends in front of an escaped underscore, so each underscore counts
+ * as a possible end, and Marked goes back over a last label of `_` and `-` only.
  */
 function opensEmailAutolink(line: string, offset: number): boolean {
   if (!EMAIL_LOCAL_CHARACTER.test(line[offset - 1] ?? '')) return false
-  let at = offset + 1
-  let periods = 0
-  while (at < line.length) {
-    if (EMAIL_DOMAIN_CHARACTER.test(line[at]!)) {
-      at++
-      continue
-    }
-    if (line[at] === '.' && at > offset + 1 && EMAIL_DOMAIN_CHARACTER.test(line[at + 1] ?? '')) {
-      periods++
-      at++
-      continue
-    }
-    break
-  }
-  return periods > 0 && !/[_-]/u.test(line[at - 1]!)
+  EMAIL_DOMAIN.lastIndex = offset + 1
+  return EMAIL_DOMAIN.test(line)
 }

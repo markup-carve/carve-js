@@ -120,12 +120,12 @@ function referenceEdit(input: string, reference: Reference, pipe: Pipe): Edit[] 
  * Micromark matches a cell label before the cell decodes `\|`, so a label with a pipe gets one spelling in the cells,
  * the definition and the references outside tables.
  */
-export function gfmTableLinks(input: string, codeLines: ReadonlySet<number>, parse: () => readonly Event[]): TableLinks {
+export function gfmTableLinks(input: string, codeLines: ReadonlySet<number>, parse: (source: string) => readonly Event[]): TableLinks {
   const unchanged: TableLinks = { input, originalOffset: at => at, rows: [] }
-  const rows = gfmTableRows(input, codeLines)
+  const rows = gfmTableRows(input, codeLines, parse, found => cellLabels(input, found).length > 0)
   const labels = cellLabels(input, rows)
   if (labels.length === 0) return unchanged
-  const scan = scanEvents(parse())
+  const scan = scanEvents(parse(input))
   const pipe = freePipe(input)
   const keys = new Set(labels.map(({ key }) => key))
   const used = scan.definitions.filter(({ token, raw }) => keys.has(normalizeIdentifier(raw))

@@ -9,11 +9,11 @@ it('C2-I-049 C45: a repeated closing slash remains text under the current clause
   expect(render('/a//')).toContain('/a//')
 })
 
-it('C2-B-166, C2-B-169: the closing pipe is the last pipe of the line, not one quoted in a row attribute, and an escaped one is no closer', () => {
+it('C2-B-166, C2-B-169: the closing pipe is the last pipe of the line, not one quoted in a row attribute, escaped or not', () => {
   expect(render('||{d="|"}')).toMatch(/^<table>/)
   expect(render('| a |{title="x|y"}')).toContain('<tr title="x|y">')
-  expect(render('||{d="\\|"}')).toMatch(/^<p>/)
-  expect(render('| a |{title="x\\|y"}')).toMatch(/^<p>/)
+  expect(render('||{d="\\|"}')).toMatch(/^<table>/)
+  expect(render('| a |{title="x\\|y"}')).toContain('<tr title="x|y">')
   expect(render('| a |{title="x"}')).toMatch(/^<table>/)
   expect(render('||{!}')).toMatch(/^<p>/)
 })

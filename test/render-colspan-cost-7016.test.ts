@@ -127,8 +127,8 @@ describe('the columns of a row span', () => {
   it('stay apart behind a count of the largest safe integer', () => {
     const wide = { colspan: Number.MAX_SAFE_INTEGER }
     const head = [cell('h', wide), cell('i', { valign: 'top' }), cell('j', { valign: 'bottom' })]
+    // C2-A-089: the table declares one column, so the two behind it take no mark from the head.
     const html = render(doc([{}], group('table_head', [head]), group('table_body', [[cell('a', wide), cell('b'), cell('c')]])))
-    expect(lines(html)[1]).toBe(`<tr><td colspan="${wide.colspan}">a</td><td style="vertical-align: top;">b</td>`
-      + '<td style="vertical-align: bottom;">c</td></tr>')
+    expect(lines(html)[1]).toBe(`<tr><td colspan="${wide.colspan}">a</td><td>b</td><td>c</td></tr>`)
   })
 })

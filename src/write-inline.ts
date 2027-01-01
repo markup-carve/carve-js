@@ -722,10 +722,20 @@ function unspelledTail(nodes: readonly Node[], flags: number): number {
   return losesLastCr(nodes, nodes.length - 2, flags) ? 2 : 0
 }
 
+/** C2-W-151: the number of `nodes` before the blanks at their end, also in small caps, which are not written there. */
+function visibleEnd(nodes: readonly Node[]): number {
+  const isBlank = (node: Node): boolean =>
+    node.type === 'small_caps' ? node.children.every(isBlank) : node.type === 'text' && trimEnd(node.value) === ''
+  let end = nodes.length
+  for (let node = nodes[end - 1]; node !== undefined && isBlank(node); node = nodes[end - 1]) end--
+  return end
+}
+
 /** The content of a leaf with the U+00A0 that is written for a no-break space at its end. C2-W-097 doubles no backslash before it. */
 export function withSpelledEnd(nodes: readonly Node[], flags: number): readonly Node[] {
-  const tail = unspelledTail(nodes, flags)
-  return tail === 0 ? nodes : [...nodes.slice(0, -tail), UNSPELLED_SPACE]
+  const written = nodes.slice(0, visibleEnd(nodes))
+  const tail = unspelledTail(written, flags)
+  return tail === 0 ? nodes : [...written.slice(0, -tail), UNSPELLED_SPACE]
 }
 
 /** Adds the U+00A0 of a line end to `read`: it joins the text before it. */
@@ -760,10 +770,11 @@ export function readLineEnds(nodes: readonly Node[], lost: Set<Node>, leaf = tru
 /** The source of the content of a text leaf: no space or tab of text stands at its end (C2-W-022). */
 export function writeContent(w: Writer, nodes: readonly Node[], flags: number): string {
   const last = nodes[nodes.length - 1]
-  const tail = unspelledTail(nodes, flags)
+  const end = visibleEnd(nodes)
+  const tail = unspelledTail(nodes.slice(0, end), flags)
   if (tail > 0) {
     const out = writeInlines(w, withSpelledEnd(nodes, flags), flags)
-    const [space, cr] = nodes.slice(-tail)
+    const [space, cr] = nodes.slice(end - tail, end)
     if (space !== undefined) lose(w, space, null)
     if (cr !== undefined) lose(w, cr, 'value')
     return out

@@ -306,10 +306,12 @@ function tablePrepared(input: string, format: 'markdown' | 'gfm', options: Optio
   let parsed = /`{3}|~{3}| {4}|\t/u.test(input) ? parsedEvents(input, options) : undefined
   // Every pass keeps the lines, so all read the same code lines.
   const codeLines = codeBlockLines(parsed ?? [])
+  const parse = (source: string): Event[] =>
+    source === input ? parsed ??= parsedEvents(input, options) : parsedEvents(source, options)
   const definitions = input.includes(']:')
-  const links = definitions ? gfmTableLinks(input, codeLines, () => parsed ??= parsedEvents(input, options))
+  const links = definitions ? gfmTableLinks(input, codeLines, parse)
     : { ...unchanged, rows: [] }
-  const split = gfmTablePipeEscapes(links.input, codeLines)
+  const split = gfmTablePipeEscapes(links.input, codeLines, parse)
   const labels = definitions && split.input.includes('\\|')
     ? gfmTableLabels(split.input, codeLines, () => parsedEvents(split.input, options)) : undefined
   return { source: labels?.input ?? split.input, links, split: split.input !== links.input, footnotes: labels?.footnotes, parsed,

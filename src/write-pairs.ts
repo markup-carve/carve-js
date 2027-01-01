@@ -324,6 +324,7 @@ export function writesFallback(node: InlineExtensionNode): boolean {
 /** Whether `node` is an empty text, or small caps, a pair or the written fallback of an extension around nothing else. */
 export function holdsNothing(node: Node): boolean {
   if (node.type === 'text') return node.value === ''
+  if (node.type === 'ruby') return node.pairs.length === 0
   if (node.type === 'inline_extension') return writesFallback(node) && (node.fallback ?? node.children).every(holdsNothing)
   return node.type === 'small_caps' ? node.children.every(holdsNothing) : omittedPair(node)
 }
@@ -344,7 +345,8 @@ function startsWritten(node: Node): boolean {
     else if (EMPTY_FORMS.has(first.type)) first = childNodes(first)[0]
     else break
   }
-  return first !== undefined && (first.type !== 'text' || first.value !== '')
+  if (first === undefined || (first.type === 'ruby' && first.pairs.length === 0)) return false
+  return first.type !== 'text' || first.value !== ''
 }
 
 /** C2-X-023: a source-less inline fallback continues the surrounding text run. */

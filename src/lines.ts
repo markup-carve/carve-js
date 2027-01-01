@@ -802,16 +802,23 @@ export function rowClosingPipe(src: string, pos: number, end: number): number {
   if (src.charCodeAt(pos) !== PIPE) return -1
   const last = lastPipe(src, pos + 1, end)
   if (last < 0) return -1
-  // C2-B-166: a pipe in a quoted value of the row attribute does not count, but an escaped one there ends no row.
   if (rowTailValid(src, last, end)) return holdsEscapedPipe(src, last + 1, end) ? -1 : last
   return quotedPipeRowEnd(src, pos + 1, last, end)
 }
 
+/** C2-B-166: whether an escaped pipe outside a quoted value stands behind the closing pipe; it is the last pipe of the line. */
 function holdsEscapedPipe(src: string, pos: number, end: number): boolean {
+  const attribute = rowAttributeStart(src, pos - 1, end)
+  const blocksEnd = attribute < 0 ? pos : attributeBlocksEnd(src, attribute, end)
   for (let p = pos; p < end - 1; p++) {
-    if (src.charCodeAt(p) !== BACKSLASH) continue
-    p++
-    if (src.charCodeAt(p) === PIPE) return true
+    const code = src.charCodeAt(p)
+    const next = src.charCodeAt(p + 1)
+    if (code === EQUALS && p < blocksEnd && (next === QUOTE_MARK || next === APOSTROPHE)) {
+      p = Math.max(p, quotedEnd(src, p + 1, blocksEnd, next) - 1)
+    } else if (code === BACKSLASH) {
+      if (next === PIPE) return true
+      p++
+    }
   }
   return false
 }

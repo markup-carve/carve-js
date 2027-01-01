@@ -1,6 +1,7 @@
 // C2-B-067, C2-W-088: a description list that no term opens is read as the lines of other blocks. Where these blocks
 // depend on more than its paragraphs, each line of the tree is found in the written source and compared with what the
 // parse holds there. What stands between these lines, as the marker of a list or a quote, is taken as the parse has it.
+import { CLOSING_MARKS } from './write-closing-marks.ts'
 import { pushAll, pushReversed } from './arrays.ts'
 import {
   captionedFence, type CellParagraphNode, childNodes, type Inline, inlineTitleOf, isBreak, isInlineParent, type Node, type ParagraphNode,
@@ -137,7 +138,9 @@ const BLANK_LINE = /\n[ \t\r]*\n/
 /** Whether the source of `node` holds a blank line, which ends the block there. A code span has none (C2-W-016). */
 export function holdsBlankLine(node: Node): boolean {
   if ('value' in node && node.type !== 'text' && node.type !== 'code' && BLANK_LINE.test(node.value)) return true
-  return isInlineParent(node) && node.children.some(holdsBlankLine)
+  // A text of the leaf itself has its own report. One in a mark takes the closer of the mark into the next block.
+  return isInlineParent(node) && node.children.some((child) => holdsBlankLine(child) ||
+    (child.type === 'text' && CLOSING_MARKS.has(node.type) && BLANK_LINE.test(child.value)))
 }
 
 /**

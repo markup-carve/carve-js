@@ -11,7 +11,7 @@ import { trimEndLine, trimLine } from './markdown-line.ts'
 import { trimSpaceTabEnd } from '../source.ts'
 
 import {
-  type Block, type BlockExtensionNode, type CaptionNode, type CodeBlockNode, type DocumentNode, type FrontmatterNode, type HeadingNode,
+  type Block, type BlockExtensionNode, type CaptionNode, type CodeBlockNode, type FrontmatterNode, type HeadingNode,
   type Inline,
   type InlineFootnoteNode, type ListNode, type Node, type NodeHandlers, SOURCE_ORDER, type TableCellNode, type TableNode,
   type TableRowNode, forEachSlot
@@ -755,7 +755,7 @@ function frontmatter(x: Exporter): string {
   return `---${node.format === 'yaml' ? '' : node.format}\n${value}\n---\n\n`
 }
 
-function collectKeys(document: DocumentNode): {
+function collectKeys(x: Exporter): {
   footnotes: Set<string>, reservedFootnoteKeys: Set<string>, referenced: Set<string>
   autolinkCandidates: boolean, includes: boolean, numbered: boolean, extensions: BlockExtensionNode[]
 } {
@@ -777,23 +777,23 @@ function collectKeys(document: DocumentNode): {
       if (listTableRows(node) !== undefined) for (const inline of listTableCaption(node)) eachNode(inline, visit)
     } else if (node.type === 'caption_number') numbered = true
     else if ((node.type === 'link' || node.type === 'image') && node.key !== undefined && !isUnresolved(node)) referenced.add(node.key)
-    else if (!autolinkCandidates) autolinkCandidates = mayAutolink(node as Inline)
+    else if (!autolinkCandidates) autolinkCandidates = mayAutolink(x, node as Inline)
   }
-  eachNode(document, visit)
+  eachNode(x.document, visit)
   return { footnotes, reservedFootnoteKeys, referenced, autolinkCandidates, includes, numbered, extensions }
 }
 
 /** Whether a node's text could take part in a bare autolink; an inline extension's fallback is no child of the walk. */
-function mayAutolink(node: Inline): boolean {
+function mayAutolink(x: Exporter, node: Inline): boolean {
   if (node.type === 'text' || node.type === 'literal_inline') return isCandidate(node.value)
   if (node.type === 'inline_extension') return true
-  const value = inlineLiteral(node)
+  const value = inlineLiteral(x, node)
   return value !== undefined && isCandidate(value)
 }
 
 /** The Markdown of a resolved tree. */
 export function exportMarkdown(x: Exporter, roundtrip = false): string {
-  const { includes, numbered, extensions, ...keys } = collectKeys(x.document)
+  const { includes, numbered, extensions, ...keys } = collectKeys(x)
   if (numbered || includes) extensions.forEach(fillRows)
   if (includes || slotsHoldInclude(extensions)) {
     x.notes = collectNoteLabels(x)

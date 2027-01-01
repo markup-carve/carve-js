@@ -127,9 +127,13 @@ export function* writeBody(r: Render, nodes: readonly Node[], level: number): Bl
   if (r.count === before) rawLine(r, '')
 }
 
-export function paragraphHtml(r: Render, node: ParagraphNode, inner = inlineHtml(r, node.children)): string {
+/** The start tag of a paragraph. A caller writes it before the content, whose losses stand behind its own (C2-H-205). */
+export function paragraphOpen(r: Render, node: ParagraphNode): string {
+  return isPlain(r, node) ? '<p>' : `<p${tag(r, node, { alignStyle: true })}>`
+}
+
+export function paragraphHtml(r: Render, node: ParagraphNode, open = paragraphOpen(r, node), inner = inlineHtml(r, node.children)): string {
   const tail = r.backlinkHost === node ? r.backlinks : ''
-  const open = isPlain(r, node) ? '<p>' : `<p${tag(r, node, { alignStyle: true })}>`
   return `${open}${inner}${tail}</p>`
 }
 
@@ -181,14 +185,14 @@ export function bareParagraph(r: Render, node: ParagraphNode, html: string): str
   if (r.settings.roundtrip && !r.settings.rawHtml && node.children.some(child => child.type === 'raw_inline') &&
       node.children.every(child => child.type === 'raw_inline' && child.format === 'html' ||
         child.type === 'text' && /^[\t\n\f\r ]*$/u.test(child.value) || child.type === 'soft_break')) {
-    return paragraphHtml(r, node, html)
+    return paragraphHtml(r, node, paragraphOpen(r, node), html)
   }
   if (!html.includes('<img')) return html
   // Exception C2-M-013: a run of only `<img>` elements, whitespace and comments imports as one image paragraph per image.
   const solid = html.replace(HTML_COMMENT, '')
   const rest = solid.replace(IMG_TAG, '')
   if (rest.length === solid.length || rest.replaceAll('&nbsp;', ' ').trim() !== '') return html
-  return paragraphHtml(r, node, html)
+  return paragraphHtml(r, node, paragraphOpen(r, node), html)
 }
 
 /** C2-H-154: the title of the opener and then its label, each only when the author wrote it. */

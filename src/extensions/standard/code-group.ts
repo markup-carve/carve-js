@@ -5,7 +5,7 @@ import type { ExtensionClaim, ExtensionRenderer, ExtensionRenderHost } from '../
 import type { ExtensionBundle } from './bundle.ts'
 import { type TabsMode } from '../tabs.ts'
 import { CarveOptionError } from '../../options.ts'
-import { restyled } from '../restyled.ts'
+import { restyled, withGenerated } from '../restyled.ts'
 
 export interface CodeGroupOptions {
   /** `css` (default): radio inputs, no script. `aria`: tab roles, needs a script to switch panels. */
@@ -94,12 +94,12 @@ class CodeGroupRendering {
   private wrapper(node: Node, host: ExtensionRenderHost, role: string, children: readonly OutputNode[]): OutputNode {
     const attrs = node.attrs
     const name = this.options.groupLabel ?? host.labels['codeGroup'] ?? 'Code examples'
-    const keyValues: [string, string][] = [...(attrs?.keyValues ?? [])]
-    if (!authored(attrs, 'role')) keyValues.push(['role', role])
-    if (name !== '' && !authored(attrs, 'aria-label') && !authored(attrs, 'aria-labelledby')) keyValues.push(['aria-label', name])
+    const generated: [string, string][] = []
+    if (!authored(attrs, 'role')) generated.push(['role', role])
+    if (name !== '' && !authored(attrs, 'aria-label') && !authored(attrs, 'aria-labelledby')) generated.push(['aria-label', name])
     const classes = [this.wrapperClass, ...(attrs?.classes ?? []).filter((name) => name !== this.wrapperClass)]
-    return element('div', host.attributes(restyled(node, { ...(attrs?.id === undefined ? {} : { id: attrs.id }), classes,
-      keyValues }), { block: true }), children)
+    return element('div', withGenerated(host, node, { ...(attrs?.id === undefined ? {} : { id: attrs.id }), classes,
+      keyValues: attrs?.keyValues ?? [] }, generated), children)
   }
 
   private code(panel: Panel, host: ExtensionRenderHost): OutputNode {
