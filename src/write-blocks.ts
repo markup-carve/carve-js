@@ -216,16 +216,23 @@ function beforeDelimiter(nodes: readonly Node[], text: string): string {
   return (text.length - at) % 2 === 0 ? text : text + ' '
 }
 
+/** C2-I-102, C2-W-160: no line ending stands behind a hard break that ends the label. */
+function leafLabel(w: Writer, { children }: LeafExtensionNode, flags: number): string {
+  // C2-W-080: the bare line ending of a hard-break block is no spelling in a label.
+  const label = beforeDelimiter(children, writeInlines(w, children, flags & ~BARE_BREAKS))
+  return children.at(-1)?.type === 'hard_break' && label.endsWith('\\\n') ? `${label.slice(0, -1)} ` : label
+}
+
 function leafExtension(w: Writer, node: LeafExtensionNode, prefix: string, flags: number): void {
   const authored = w.authoredLeaves.get(node)
   if (authored !== undefined) return emit(w, prefix, `::${node.name}[${beforeDelimiter(node.children, authored)}]${braceBlock(node)}`)
   escapeLabelBackticks(w, node.children)
   if (!w.directSpelling) escapeUnpairedBrackets(w, node.children, flags)
-  let label = beforeDelimiter(node.children, writeInlines(w, node.children, flags))
+  let label = leafLabel(w, node, flags)
   // Another escape rule can take one bracket of a pair, as in `[a](b)`; then every text bracket takes one.
   if (!w.directSpelling && !closesLeafLabel(node.name, label)) {
     escapeTextBrackets(w, node.children)
-    label = beforeDelimiter(node.children, writeInlines(w, node.children, flags))
+    label = leafLabel(w, node, flags)
   }
   w.trialSpellings?.set(node, label)
   if (label.includes('\n')) lose(w, node, 'field-unspellable')
