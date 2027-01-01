@@ -24,9 +24,10 @@ import { abbreviationParagraphs } from './hub-abbreviations.ts'
 import { codeLineEndings, codeTextContinuations, pairedSemanticTags, rawHtmlCarrier } from './hub-raw.ts'
 import {
   ALERT_CONTAINERS, authoredAlertMarker, compiledGfmEvents, gfmCompileExtensions, gfmHtml, hasGfmLiteralUrlStart, hasGfmTableMarker,
-  markDeniedDefinition, markdownSyntax, parsedEvents, recoverNativeDestinations, tableUrlOriginal, terminalListBlanks, TYPED_FRONTMATTER,
+  markDeniedDefinition, markdownSyntax, parsedEvents, recoverNativeDestinations, tableUrlOriginal, terminalListBlanks,
   unclosedFenceLineEndings,
 } from './hub-markdown-patches.ts'
+import { TYPED_FRONTMATTER } from '../../src/markdown-frontmatter.ts'
 import { directiveHandlers } from './hub-node-fixes.ts'
 import { fenceMetaLosses, fenceLineOptionsHtml } from './fence-meta.ts'
 
