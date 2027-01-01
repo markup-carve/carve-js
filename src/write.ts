@@ -33,7 +33,7 @@ import { writerDiagnostics } from './write-diagnostics.ts'
 import { combineStats, repairCodeLineFeeds } from './write-code-line-feed.ts'
 import type { SplitMarks } from './write-cell-marks.ts'
 import { holdsUnreadable } from './write-unreadable.ts'
-import { flattenSlots } from './write-flatten.ts'
+import { flattenSlots, losesCellBlocks } from './write-flatten.ts'
 import { groupEnd } from './write-group-shape.ts'
 import { validateLayout } from './layout-validate.ts'
 import { readAbbreviations, readLayout, SourceTableRows } from './write-layout-sidecar.ts'
@@ -713,10 +713,16 @@ function writeOnce(document: DocumentNode, options: WriteOptions | undefined, pa
   const retryCode = (tree: DocumentNode) => writeOnce(tree, options, path, check, linkKeys, original,
     verifiedSourceBytes, budget, abbreviations, authoredSource, false, repairTables, apart)
   const result = repairCodeLineFeeds(document, first, repairCode, check, retryCode)
+  if (losesOnEachPath(w, run, document, result)) return result
   return recoverStructuralLoss(result, {
     document: inputDocument, options, path, check, linkKeys, original, verifiedSourceBytes, budget, abbreviations,
     authoredSource, repairCode, repairTables, apart,
   })
+}
+
+/** Whether the other path surely loses something too. Joined texts and dropped line-feed losses are counted over both paths. */
+function losesOnEachPath(w: Writer, { joined }: WriterRun, document: DocumentNode, { output }: Written): boolean {
+  return joined === undefined && !w.lineFeedValues && losesCellBlocks(document, output.diagnostics)
 }
 
 interface RecoveryRequest {

@@ -2,10 +2,11 @@
 // holds that text as one paragraph while the writer runs, so it gets the escapes of any other content, and its own
 // blocks after it.
 import {
-  type CaptionNode, childNodes, forEachSlot, type Inline, INLINE_PARENTS, isBreak, isInlineParent, isQualifiedExtension, type Node,
-  type ParagraphNode, type TableCellNode, type TableNode, type TextNode,
+  type CaptionNode, childNodes, type DocumentNode, forEachSlot, type Inline, INLINE_PARENTS, isBreak, isInlineParent,
+  isQualifiedExtension, type Node, nodeAt, type ParagraphNode, type TableCellNode, type TableNode, type TextNode,
 } from './ast.ts'
 import { pushAll } from './arrays.ts'
+import type { Diagnostic } from './diagnostics.ts'
 import { isLostWhole, lose, markJoinedCaption, type RepairWriter, type Writer } from './write-state.ts'
 import { omittedPair, writesFallback } from './write-pairs.ts'
 import { isWrittenSlot } from './write-source-places.ts'
@@ -112,6 +113,17 @@ function isSpelled(slot: Slot): boolean {
   const block = slot.children[0]!
   if (slot.type === 'table_cell') return block.type === 'cell_paragraph'
   return block.type === 'paragraph' && block.caption === undefined && !block.children.every(isBlank)
+}
+
+/**
+ * Whether `diagnostics` report a cell whose blocks are written as their text. Each write of `document` does that, by any
+ * path, so none is free of losses.
+ */
+export function losesCellBlocks(document: DocumentNode, diagnostics: readonly Diagnostic[]): boolean {
+  return diagnostics.some(({ code, path }) => {
+    const node = code === 'structure-unspellable' && path !== undefined ? nodeAt(document, path) : null
+    return node?.type === 'table_cell' && !isSpelled(node)
+  })
 }
 
 function flatten(run: Run, slot: Slot): Inline[] {
