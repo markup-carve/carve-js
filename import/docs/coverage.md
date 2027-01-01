@@ -31,6 +31,7 @@ importer. The conformance counts and individual divergent examples are in [confo
 | A loose Markdown or Djot list of one item, a Djot definition list with paragraphs | Tight, and a bare description: C2-B-062 and C2-M-033; `definition_list` has no spacing. |
 | Djot filter test commands | The importer reads the parser's resulting AST. A test harness filter command is outside the document language and has no AST node. |
 | HTML `details` and `summary` interaction | `import-element-mapped`: a div whose first paragraph is the summary (C2-M-059); Carve has no disclosure node. |
+| Text of an HTML `<pre>` beside its `<code>` children | Dropped with one `import-structure-repaired` for the `<pre>`, so `--strict-losses` fails. Whitespace alone is not reported. The value is the text of all `<code>` children with the whitespace between them (C2-M-030). |
 | HTML `head`, `meta`, document `link`, standalone form controls, unexpected table or list children | `import-element-dropped` for the head and the treatment `drop`, the treatment `raw` with `rawHtml` off, and `import-structure-repaired` for children a list, table or description list cannot hold (C2-M-005, C2-M-034, C2-M-036, C2-M-041). |
 | HTML event attributes, `srcdoc`, `formaction`, names that are no key and invalid direction | `import-attribute-dropped` at the element position (C2-M-052, C2-M-054). |
 | HTML `colgroup` and `col` | A `<col>` of the first `<colgroup>` whose style is exactly `width: N%;` gives its column's width (C2-M-041); other column group facts are not read. |

@@ -208,22 +208,51 @@ function blockElement(node: Html.Element, context: HtmlContext): Block[] {
   }
 }
 
-/** C2-H-047, C2-H-048: the title of the opener on `<pre>`, and its label (C2-H-114). */
-function htmlPre(node: Html.Element, context: HtmlContext): Block[] {
-  const code = elements(node).find(child => child.nodeName === 'code')
-  const classes = code ? classList(code) : []
-  const languageClass = classes.find(name => name.startsWith('language-'))
-  const language = languageClass?.slice(9)
-  if (code && (code.attrs.some(entry => entry.name !== 'class') || classes.some(name => name !== languageClass))) {
+/** C2-M-030: the language of a `<pre>`, the first one that a `<code>` of it names. Any other attribute of a `<code>` is reported. */
+function codeLanguage(codes: readonly Html.Element[], context: HtmlContext): string | undefined {
+  const isLanguage = (name: string): boolean => name.startsWith('language-')
+  const classes = codes.map(classList)
+  const language = classes.flat().find(isLanguage)
+  for (const [at, code] of codes.entries()) {
+    if (code.attrs.every(entry => entry.name === 'class') && classes[at]!.every(name => name === language)) continue
     report(context, code, 'import-attribute-dropped', 'Code element attributes other than language dropped')
   }
+  return language?.slice(9)
+}
+
+/**
+ * C2-M-030: the text of a `<pre>`, or of its `<code>` children with the whitespace between them. Its other text is
+ * dropped, with one report where it is not whitespace alone.
+ */
+function preValue(node: Html.Element, codes: ReadonlySet<Html.ChildNode>, context: HtmlContext): string {
   let value = ''
+  let between = ''
+  let left = codes.size
+  let isTextLost = false
   for (const child of content(node)) {
     const text = codeValue(child, context, '\n')
-    if (!code || child === code) value += text
+    if (codes.size === 0) value += text
+    else if (codes.has(child)) {
+      value += left === codes.size ? text : between + text
+      between = ''
+      left--
+    } else {
+      const blank = text.replace(/[^ \t\n\f\r]+/gu, '')
+      isTextLost ||= blank !== text
+      between += blank
+    }
   }
+  if (isTextLost) report(context, node, 'import-structure-repaired', 'Text beside the code element of a pre dropped')
+  return value
+}
+
+/** C2-H-047, C2-H-048: the title of the opener on `<pre>`, and its label (C2-H-114). */
+function htmlPre(node: Html.Element, context: HtmlContext): Block[] {
+  const codes = elements(node).filter(child => child.nodeName === 'code')
+  const language = codeLanguage(codes, context)
+  const value = preValue(node, new Set(codes), context)
   const title = attr(node, 'title')
-  const label = codeLabel(node, code, context)
+  const label = codeLabel(node, codes[0], context)
   return [{ type: 'code_block', value: value && !value.endsWith('\n') ? `${value}\n` : value,
     ...(language ? { syntax: language } : {}),
     ...(title !== undefined ? { title: [{ type: 'text' as const, value: oneLine(context, node, 'title', title) }] } : {}),
