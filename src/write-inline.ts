@@ -189,6 +189,11 @@ function hardBreak(_w: Writer, _node: Node, flags: number): string {
   return (flags & BARE_BREAKS) !== 0 ? '\n' : '\\\n'
 }
 
+/** C2-I-089: a caret pair in an inline footnote is text at every depth, so a note there never reads back. */
+function loseInNote(w: RepairWriter, node: Node, flags: number): void {
+  if ((flags & IN_NOTE) !== 0) lose(w, node, null)
+}
+
 function citationGroup(w: RepairWriter, node: CitationGroupNode): string {
   lose(w, node, null)
   return node.raw
@@ -259,9 +264,15 @@ const WRITERS: InlineWriters = {
   span: (w, node, flags) => `[${writeEnclosed(w, node.children, flags)}]`,
   link: linkNode,
   image: imageNode,
-  inline_footnote: (w, node, flags) => `^[${writeEnclosed(w, node.children, flags | IN_NOTE)}]`,
+  inline_footnote: (w, node, flags) => {
+    loseInNote(w, node, flags)
+    return `^[${writeEnclosed(w, node.children, flags | IN_NOTE)}]`
+  },
   inline_extension: inlineExtension,
-  footnote_ref: (_w, node) => `[^${labelText(node.key)}]`,
+  footnote_ref: (w, node, flags) => {
+    loseInNote(w, node, flags)
+    return `[^${labelText(node.key)}]`
+  },
   code: (w, node, flags) => spanValue(w, node, codeValue(w, node), flags),
   literal_inline: (w, node, flags) => `!${spanValue(w, node, node.value, flags)}`,
   math: (w, node, flags) => `${node.display ? '$$' : '$'}${spanValue(w, node, node.value, flags)}`,
