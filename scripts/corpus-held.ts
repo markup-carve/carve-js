@@ -18,10 +18,8 @@ export const HELD: ReadonlyMap<string, { fields: readonly string[], fix: string 
     fix: 'carve-js#6847: one of the texts behind a line comment of a cell has no report' }],
   ...['CC-9379', 'CC-9435'].map((id) =>
     [id, { fields: ['diagnosticsComplete', 'diagnosticsOrdered'], fix: 'carve-js#6847: a kept node is reported as lost' }] as const),
-  ...['CC-9340', 'CC-9341', 'CC-9402', 'CC-9404', 'CC-9405', 'CC-9406'].map((id) =>
-    [id, { fields: ['carve'], fix: 'carve#8736: a span beside a loss keeps too few escapes' }] as const),
-  ['CC-9401', { fields: ['carve', 'diagnosticsComplete', 'diagnosticsOrdered'],
-    fix: 'carve#8736: a span beside a loss keeps too few escapes' }],
+  ['CC-9402', { fields: ['carve'],
+    fix: 'carve#8736: the case keeps the blank line of a leading soft break, which CC-9502 leaves out' }],
   ['CC-9403', { fields: ['carve', 'diagnosticsComplete'], fix: 'carve#8736: a span beside a loss keeps too few escapes' }],
   ['CC-9390', { fields: ['carve'], fix: 'carve#8736: a percent comment in a span takes the longer spelling' }],
 ])

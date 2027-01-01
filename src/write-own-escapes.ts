@@ -170,6 +170,13 @@ const ATTRIBUTE_TEXT = /^(?:\{[^{}]*\})+$/u
 /** Nested brackets, which it escapes too, with the text of a link that they take. */
 const NESTED_BRACKETS = /\[[^[\]]*\[/u
 
+/** C2-W-088: whether `nodes` lost only breaks and blanks, which end no comparison of what stands beside them. */
+function losesOnlyBlanks(w: Writer, nodes: readonly Node[]): boolean {
+  const lost = nodes.filter((node) => w.lost.has(node))
+  return lost.length > 0 && lost.every((node) => node.type === 'soft_break' ||
+    (node.type === 'text' && (node.value === '' || /^[ \t]|\n/u.test(node.value))))
+}
+
 /**
  * The line blocks with a changed text and no report. A later step escapes the constructs of a live text and of one whose
  * backticks form a span, and reports a line, but none of them escapes smart punctuation. A text can also take a character
@@ -184,7 +191,8 @@ function changedLeaves(w: Writer, blocks: readonly Node[], { texts, smart, lostS
     if (below.some((each) => smart.has(each)) || (below.length > 0 && nodes.some((each) => lostSigns.has(each)))) return true
     if (node.type === 'line' || (isStray && below.some(({ value }) => value.includes(CODE_MARK)))) return false
     const changed = below.filter((each) => texts.has(each))
-    return changed.some(({ value }) => !ATTRIBUTE_TEXT.test(value)) && !changed.some(({ value }) => NESTED_BRACKETS.test(value))
+    return changed.some(({ value }) => !ATTRIBUTE_TEXT.test(value)) &&
+      (losesOnlyBlanks(w, nodes) || !changed.some(({ value }) => NESTED_BRACKETS.test(value)))
   })
 }
 
