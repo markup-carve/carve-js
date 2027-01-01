@@ -88,7 +88,8 @@ export function createImgFence(options: ImgFenceOptions = {}, reportFailure = fa
       reportReserved(node, host)
       // The sanitizer removes `lang` and `dir` and reads a label such as `Data: sales` as a URL, so they go on its result.
       const direction = authored.filter(([name]) => name === 'lang' || name === 'dir')
-      return raw(mergeRoot(merged.svg, [...direction, ...altAttrs(alt, authored), ...host.attributes(node, { block: !host.captioned, bare: true })]))
+      const line = host.attributes(node, { block: !host.captioned, bare: true })
+      return raw(mergeRoot(merged.svg, [...direction, ...altAttrs(alt, authored), ...line]))
     }
     const src = `data:image/svg+xml,${encodeURIComponent(sanitized.svg)}`
     if (src.length > 8 * 1024 * 1024) return failure(node, host, reportFailure, 'the sanitized SVG URL is above 8 MiB')
