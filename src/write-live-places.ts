@@ -18,6 +18,7 @@ export function spelledKeys(text: string): Spelled[] {
   }
   for (const match of text.matchAll(/[`{]=([^}\s]+)/gu)) add(['raw'], match)
   for (const match of text.matchAll(/(?:\]\(|<)([^)>\s]*)/gu)) add(['target', 'image'], match)
+  for (const match of text.matchAll(/:([\w-]+)\[/gu)) add(['inline_extension'], match)
   return found.sort((a, b) => a.at - b.at)
 }
 

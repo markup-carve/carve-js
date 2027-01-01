@@ -2,7 +2,7 @@
 // that the tree does not hold. Such a construct takes a backslash. Only a write with a loss is read here.
 import { buildSource } from './ast-blocks.ts'
 import {
-  type BlockExtensionNode, type DocumentNode, forEachSlot, type InlineExtensionNode, type Node, SOURCE_ORDER, SPEC_ORDER,
+  type BlockExtensionNode, childNodes, type DocumentNode, forEachSlot, type InlineExtensionNode, type Node, SOURCE_ORDER, SPEC_ORDER,
 } from './ast.ts'
 import { pushAll } from './arrays.ts'
 import type { Diagnostic } from './diagnostics.ts'
@@ -38,7 +38,7 @@ function markSplit(place: Place): void {
 
 /** What a walk of the written tree also gives. */
 interface Watch {
-  list: (nodes: readonly Node[]) => void
+  list: (nodes: readonly Node[], parent: Node) => void
   sources: CopiedSources
   /** The nodes of the tree whose source stands in the written one. */
   copies: Copies
@@ -89,15 +89,21 @@ function isSpelled({ isInSource }: Place, only: string | undefined): boolean {
   return !isInSource && (only === undefined || only === NO_SLOT)
 }
 
-function isSpellable({ part }: Construct): boolean {
-  return part === 'attribute' || part === 'raw' || part === 'target'
+function isSpellable(construct: Construct): boolean {
+  const { part } = construct
+  return part === 'attribute' || part === 'raw' || part === 'target' || isNamed(construct)
+}
+
+/** Whether `construct` is an inline extension, whose name stands in front of its content. */
+function isNamed({ node, part }: Construct): boolean {
+  return part === 'node' && node.type === 'inline_extension'
 }
 
 /** Stands in a run of texts for a construct that it spells: read as markup it has no letters. */
 const SPELLED = '\uE000'
 
 /** What each spelled construct holds. */
-const MAY_SPELL = /[<{]|\]\(|`=/u
+const MAY_SPELL = /[<{]|\]\(|`=|:[\w-]+\[/u
 
 /** The letters of a tree in document order, and where those of each node start and end. */
 class Letters {
@@ -116,7 +122,7 @@ class Letters {
     const isGone = taken === Infinity
     this.open.push({ place, before: this.tail, found, isGone })
     const { node } = place
-    if (!INLINE_TYPES.has(node.type) && !isGone) this.mark(found)
+    if (!isGone) this.mark(INLINE_TYPES.has(node.type) ? found.filter(isNamed) : found)
     if (isGone && node.type !== 'text') return
     this.tail = (this.tail + this.show(place, found, taken).slice(-CONTEXT)).slice(-CONTEXT)
   }
@@ -148,12 +154,12 @@ class Letters {
       this.open.pop()
       const isInline = INLINE_TYPES.has(last.place.node.type)
       for (const construct of last.found) construct.trail = isInline ? this.tail : last.before
-      if (isInline && !last.isGone) this.mark(last.found)
+      if (isInline && !last.isGone) this.mark(last.found.filter((construct) => !isNamed(construct)))
       if (last.place.slot !== undefined) this.order.leaveSlot(last.place.slot)
     }
   }
 
-  /** Attributes stand behind an inline node and before a block. */
+  /** Attributes stand behind an inline node and before a block, the name of an extension before its content. */
   private mark(found: readonly Construct[]): void {
     for (const construct of found) {
       const isText = construct.part === 'attribute' && construct.place.isBlank
@@ -260,7 +266,7 @@ function placesBelow(place: Place, { root, order, watch, reported }: Walk, only:
   const below: Place[] = []
   forEachSlot(node, (children, name) => {
     if (children.length === 0 || (only !== undefined && name !== only)) return
-    watch?.list(children)
+    watch?.list(children, node)
     const runs = runsOf(children)
     const slot = isApart(place, name) ? order.startSlot(isReported || reported?.hasField(node, name) === true) : undefined
     for (const [at, child] of children.entries()) {
@@ -315,6 +321,30 @@ function constructs(root: DocumentNode, watch?: Watch, reported?: Reported, read
 /** The losses with the extensions whose fallback is written for their source. */
 type CopyLosses = Losses & { leftOut?: ReadonlySet<Node> }
 
+/** What stands between each backtick run of `text` and the next one of its length. */
+function betweenTicks(text: string): string[] {
+  const nextOfLength = new Map<number, number>()
+  return [...text.matchAll(/`+/gu)].reverse().flatMap(({ 0: { length }, index }) => {
+    const closer = nextOfLength.get(length)
+    nextOfLength.set(length, index)
+    return closer === undefined ? [] : [text.slice(index + length, closer)]
+  })
+}
+
+/** Stands behind each text in `textBelow`. */
+const TEXT_END = '\uE000'
+
+/** The texts in `nodes` and below them, as one. */
+function textBelow(nodes: readonly Node[]): string {
+  let text = ''
+  const pending = [...nodes].reverse()
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (node.type === 'text') text += node.value + TEXT_END
+    else pushAll(pending, [...childNodes(node)].reverse())
+  }
+  return text
+}
+
 /** How often the tree holds each construct. */
 class Expected {
   private readonly counts = new Map<string, number>()
@@ -327,6 +357,8 @@ class Expected {
   private readonly codeEnds = new Set<string>()
   /** The code spans that the texts would read as. */
   private readonly quoted = new Set<string>()
+  /** The letters of those that run over the marks between the texts. */
+  private readonly quotedLetters = new Set<string>()
   private fenced = false
   /** Whether a text holds a code fence, and whether a value of several lines does, as a math span or a data cell. */
   private readonly codeFence = { text: false, value: false }
@@ -374,7 +406,7 @@ class Expected {
   private add(root: DocumentNode, reported?: Reported, read?: DocumentNode, isApart = false):
   { sources: readonly SourceRun[], order: Order<Construct>, nodes: TreeNodes } {
     const sources = new CopiedSources(this.spelling)
-    const watch = { list: (nodes: readonly Node[]) => { this.quote(nodes) }, sources, copies: this.copies }
+    const watch = { list: (nodes: readonly Node[], parent: Node) => { this.quote(nodes, parent) }, sources, copies: this.copies }
     const { all, order, nodes } = constructs(root, watch, reported, read)
     for (const construct of all) {
       const { key, part, node, place, context, trail } = construct
@@ -392,7 +424,10 @@ class Expected {
   }
 
   /** Notes what stands between two backtick runs of one length in the texts of `nodes`, and which marks they hold. */
-  private quote(nodes: readonly Node[]): void {
+  private quote(nodes: readonly Node[], parent: Node): void {
+    if (!INLINE_TYPES.has(parent.type) && nodes.some((node) => INLINE_TYPES.has(node.type) && childNodes(node).length > 0)) {
+      for (const value of betweenTicks(textBelow(nodes))) if (value.includes(TEXT_END)) this.quotedLetters.add(lettersOf(value))
+    }
     const text = nodes.map((node) => node.type === 'text' ? node.value : '').join('')
     const values = nodes.map((node) => node.type !== 'text' && 'value' in node ? String(node.value) : '')
     this.fenced ||= [text, ...values].some((value) => value.includes(DIV_FENCE))
@@ -401,10 +436,7 @@ class Expected {
     this.codeFence.text ||= text.includes(CODE_FENCE)
     this.codeFence.value ||= values.some((value) => value.includes(CODE_FENCE))
     if (!text.includes(CODE_MARK)) return
-    const parts = text.split(/(`+)/u)
-    for (let at = 1; at + 2 < parts.length; at += 2) {
-      if (parts[at] === parts[at + 2]) this.quoted.add(verbatimKey('code', parts[at + 1] ?? ''))
-    }
+    for (const value of betweenTicks(text)) this.quoted.add(verbatimKey('code', value))
   }
 
   count(key: string): number {
@@ -419,11 +451,15 @@ class Expected {
   comesFromText(construct: Construct): boolean {
     const { key, part, node, place, trail } = construct
     if (place.inCell && this.split.has(key)) return false
-    if (part === 'code') return this.quoted.has(key) && !this.codeEnds.has(trail)
+    if (part === 'code') return (this.quoted.has(key) || this.isQuoted(node)) && !this.codeEnds.has(trail)
     if (part === 'comment') return this.commented && !isFiller(construct)
     if (node.type === 'definition_term') return part !== 'node' || this.count(key) === 0
     if (node.type === 'div') return part !== 'node' || this.fenced
     return node.type !== 'footnote_ref' || part !== 'node' || this.noted || !this.hasFootnote
+  }
+
+  private isQuoted(node: Node): boolean {
+    return this.quotedLetters.size > 0 && this.quotedLetters.has(lettersOf(shownOf(node)))
   }
 
   /** Whether the element at `spelling` is known: it stands in a reported value, or in the place of a node with its attributes. */
