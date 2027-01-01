@@ -90,4 +90,14 @@ describe('a supplied tree with a loss', () => {
     expect(source).toBe('a\n\nb and \\`c\\`:wiki[`c`]\n')
     expect(diagnostics.map(({ path }) => path)).toEqual(['/children/0/children/0/value'])
   })
+
+  it('C2-W-117: keeps the block of an extension whose class holds a line end', () => {
+    const extension = node('block_extension', [], { name: 'foo.x', version: '1', fallback: [], attrs: { classes: ['a\r\nb'] },
+      source: { form: 'leaf', name: 'foo', body: 'q' } })
+    const document = { type: 'document', astVersion: '3.0', extensions: [{ name: 'foo.x', version: '1', required: false, slots: [] }],
+      children: [extension] } as unknown as DocumentNode
+    const { source, diagnostics } = writeWithDiagnostics(document)
+    expect(source).toBe('::foo[q]{class="a\r b"}\n')
+    expect(diagnostics.map(({ path }) => path)).toEqual(['/children/0/attrs'])
+  })
 })
