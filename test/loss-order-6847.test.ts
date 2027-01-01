@@ -1,9 +1,10 @@
 // C2-H-205: the losses of a render stand in the order in which it reaches their constructs, the outer one first.
-import { expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import type { DocumentNode } from '../src/ast.ts'
 import { parse, render, renderWithDiagnostics } from '../public/index.ts'
 import { codeGroup, fencedRender, imgFence, tableChart, tabs, tocPlacement } from '../public/extensions.ts'
 import { toMarkdown } from '../public/export.ts'
+import { importDocument } from '../import/src/index.ts'
 
 const paths = (source: string): (string | undefined)[] => renderWithDiagnostics(parse(source)).diagnostics.map(({ path }) => path)
 
@@ -94,4 +95,42 @@ it('C2-H-161: a generated name passes no filter of authored values', () => {
   const image = imgFence({ allowInline: true })
   expect(render(parse(`{inline alt="Data: C"}\n${fence}img\n${svg}\n${fence}\n`, { extensions: image.extensions }), image)).toContain(
     'aria-label="Data: C"')
+})
+
+describe('C2-H-163: a refused link beside other text', () => {
+  type Tree = { type: string, children?: Tree[], [field: string]: unknown }
+  const text = (value: string): Tree => ({ type: 'text', value })
+  const mail = (address: string): Tree => ({ type: 'autolink', href: `mailto:${address}`, text: address })
+  const link = (label: string): Tree => ({ type: 'link', href: 'javascript:1', children: [text(label)] })
+  const markdown = (children: Tree[]): string => toMarkdown(
+    { type: 'document', astVersion: '3.0', extensions: [], children: [{ type: 'paragraph', children }] } as unknown as DocumentNode,
+    { profile: 'comment', urlPolicy: { deny: ['mailto', 'javascript'] } }).output
+  const linked = (tree: Tree): boolean => tree.type === 'link' || tree.type === 'autolink' || (tree.children ?? []).some(linked)
+  const shown = (tree: Tree): string => tree.type === 'text' ? String(tree['value'])
+    : tree.type === 'autolink' ? String(tree['text']) : (tree.children ?? []).map(shown).join('')
+
+  it('splits an address in front of an escaped underscore', () => {
+    expect(markdown([text('Contact: '), mail('name@example.org'), text('_v2_')])).toBe('Contact: name<!---->@example.org\\_v2\\_\n')
+    expect(markdown([mail('name@example.org'), text('._')])).toBe('name<!---->@example.org._\n')
+    expect(markdown([mail('name@example.org'), text('-_')])).toBe('name@example.org-_\n')
+  })
+
+  const sides = ['', '_', '_v2_', 'x', '_x', '.', '.org', '._', '.a_', '@e.org_v_', 'www.', '://e.org', '-_', '@']
+  const marks: [string, (inner: Tree[]) => Tree[]][] = [
+    ['a paragraph', (inner) => inner],
+    ['a strong', (inner) => [{ type: 'strong', children: inner }]],
+    ['a span between underscores', (inner) => [text('_'), { type: 'span', attrs: { classes: ['s'] }, children: inner }, text('b_')]],
+    ['an emphasis between underscores', (inner) => [text('_'), { type: 'emphasis', children: inner }, text('_')]],
+  ]
+  it.each(marks)('reads back as the same text without a link in %s', (_name, around) => {
+    const labels = [mail('name@example.org'), mail('_n@e_x.org'), link('www'), link('www.e.org'), link('http'), link('n@e'), link('_b')]
+    const wrong = labels.flatMap((label) => sides.flatMap((front) => sides.flatMap((back) => ['', '_'].flatMap((end) => {
+      const children = around([text(front), label, text(back), text(end)].filter((node) => node['value'] !== ''))
+      const written = markdown(children)
+      const read = importDocument(written, { from: 'gfm' }).tree as unknown as Tree
+      const expected = children.map(shown).join('')
+      return linked(read) || shown(read) !== expected ? [written] : []
+    }))))
+    expect(wrong).toEqual([])
+  })
 })

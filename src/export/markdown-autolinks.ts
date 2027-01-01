@@ -18,6 +18,9 @@ export function isCandidate(value: string): boolean {
 }
 
 
+/** Gives the underscores of a literal that the writer escapes. */
+type Underscores = () => (node: Inline, value: string) => ReadonlySet<number>
+
 /** The inlines a node writes with no markup of its own around them, or undefined. */
 type Flattened = (node: Inline) => readonly Inline[] | undefined
 
@@ -26,6 +29,8 @@ interface Spot { node: Inline, local: number, global: number }
 interface LineView {
   view: string
   spots: Spot[]
+  /** The literals with an underscore, and where each one starts. */
+  underscored: { node: Inline, value: string, start: number }[]
   literal: (node: Inline) => string | undefined
   flattened: Flattened
 }
@@ -53,6 +58,7 @@ function addLiteral(line: LineView, node: Inline, value: string): void {
   if (node.type !== 'symbol' && isCandidate(value)) {
     for (const match of value.matchAll(SPOT)) line.spots.push({ node, local: match.index, global: line.view.length + match.index })
   }
+  if (value.includes('_')) line.underscored.push({ node, value, start: line.view.length })
   line.view += value
 }
 
@@ -92,18 +98,24 @@ export function autolinkEscapes(
   list: readonly Inline[],
   literal: (node: Inline) => string | undefined,
   flattened: Flattened,
+  underscores: Underscores,
 ): Map<Inline, ReadonlySet<number>> | undefined {
   if (!hasCandidate(list, literal, flattened)) return undefined
-  const line: LineView = { view: '', spots: [], literal, flattened }
+  const line: LineView = { view: '', spots: [], underscored: [], literal, flattened }
   const pending: (Inline | string)[] = []
   pushReversed(pending, list)
   for (let part = pending.pop(); part !== undefined; part = pending.pop()) {
     if (typeof part === 'string') line.view += part
     else addInline(line, part, pending)
   }
+  const escaped = new Set<number>()
+  if (line.view.includes('@') && line.underscored.length > 0) {
+    const escapedIn = underscores()
+    for (const { node, value, start } of line.underscored) for (const at of escapedIn(node, value)) escaped.add(start + at)
+  }
   let escapes: Map<Inline, Set<number>> | undefined
   for (const spot of line.spots) {
-    if (!opensAutolink(line.view, spot.global)) continue
+    if (!opensAutolink(line.view, spot.global, escaped)) continue
     escapes ??= new Map()
     const positions = escapes.get(spot.node) ?? new Set<number>()
     positions.add(spot.local)
@@ -112,11 +124,11 @@ export function autolinkEscapes(
   return escapes
 }
 
-function opensAutolink(line: string, offset: number): boolean {
+function opensAutolink(line: string, offset: number, escaped: ReadonlySet<number>): boolean {
   const ch = line[offset]
   if (ch === ':') return opensSchemeAutolink(line, offset)
   if (ch === '.') return opensWwwAutolink(line, offset)
-  return opensEmailAutolink(line, offset)
+  return opensEmailAutolink(line, offset, escaped)
 }
 
 /** U1: the `:` of `http://`, `https://` or `ftp://` not after an ASCII letter. */
@@ -134,24 +146,31 @@ function opensWwwAutolink(line: string, offset: number): boolean {
 }
 
 /**
- * E1: a local part of `[A-Za-z0-9._+-]`, then labels of `[A-Za-z0-9_-]` joined by periods, at least one period, and a
- * last character that is neither `-` nor `_`. Walked character by character: the line can hold many addresses.
+ * E1: a local part of `[A-Za-z0-9._+-]`, then labels of `[A-Za-z0-9_-]` joined by periods, each in front of a letter or
+ * digit, at least one period, and a last character that is neither `-` nor `_`. One reader ends the address in front of an
+ * escaped underscore, and another one reads on. Walked character by character: the line can hold many addresses.
  */
-function opensEmailAutolink(line: string, offset: number): boolean {
+function opensEmailAutolink(line: string, offset: number, escaped: ReadonlySet<number>): boolean {
   if (!EMAIL_LOCAL_CHARACTER.test(line[offset - 1] ?? '')) return false
   let at = offset + 1
   let periods = 0
   while (at < line.length) {
+    if (escaped.has(at) && endsAddress(line, at, periods)) return true
     if (EMAIL_DOMAIN_CHARACTER.test(line[at]!)) {
       at++
       continue
     }
-    if (line[at] === '.' && at > offset + 1 && EMAIL_DOMAIN_CHARACTER.test(line[at + 1] ?? '')) {
+    if (line[at] === '.' && at > offset + 1 && /[A-Za-z0-9]/u.test(line[at + 1] ?? '')) {
       periods++
       at++
       continue
     }
     break
   }
+  return endsAddress(line, at, periods)
+}
+
+/** Whether a domain with `periods` can end in front of `at`. */
+function endsAddress(line: string, at: number, periods: number): boolean {
   return periods > 0 && !/[_-]/u.test(line[at - 1]!)
 }
