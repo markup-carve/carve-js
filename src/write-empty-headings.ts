@@ -1,6 +1,7 @@
-// C2-W-057: a heading with no content is left out and reported. What it holds can write nothing in more ways than having no
-// child, so such a heading is emptied before the write. Its report stands for what it held, but an extension in it and what
-// the fallback of that holds have reports of their own, as have the fields that no text can carry (C2-W-117).
+// C2-W-057: a heading with no content is left out and reported, as is a section that holds nothing else. What it holds can
+// write nothing in more ways than having no child, so such a heading is emptied before the write. Its report stands for what
+// it held, but an extension in it and what the fallback of that holds have reports of their own, as have the fields that no
+// text can carry (C2-W-117).
 import { pushAll, spliceAll } from './arrays.ts'
 import {
   childNodes, type DocumentNode, forEachSlot, type HeadingNode, isInlineParent, isQualifiedExtension, type Node, nodeAt,
@@ -29,13 +30,19 @@ function writesNothing(node: Node): boolean {
   return omittedPair(node)
 }
 
-/** The paths of the headings of `document` without content, also those without children. */
+/** Whether `node` is a heading without content, or a section that holds only those. */
+function isBare(node: Node): boolean {
+  return (node.type === 'heading' && node.children.every(writesNothing)) ||
+    (node.type === 'section' && node.children.every(isBare))
+}
+
+/** The paths of the headings of `document` without content, also those without children, and of the sections of only those. */
 function emptyHeadings(document: DocumentNode): string[] {
   const found: string[] = []
   const pending: [node: Node, path: string][] = [[document, '']]
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
     const [node, path] = next
-    if (node.type === 'heading' && node.children.every(writesNothing)) found.push(path)
+    if (isBare(node)) found.push(path)
     if (isInlineParent(node)) continue
     forEachSlot(node, (children, step) => {
       if (step === 'caption' || !isWritten(node, step)) return
@@ -105,6 +112,8 @@ class WithoutEmptyHeadings {
     }
     const slots = [...bySlot].map(([slot, places]) => ({ slot, places, list: this.listAt(slot) }))
     for (const { slot, places, list } of slots) if (list !== null) this.takeOut(list, slot, new Set(places))
+    // A section stands in front of what it holds here. That is lost with it.
+    for (const path of headings) if (this.lost.has(path.split('/').slice(0, -2).join('/'))) this.lost.add(path)
   }
 
   private listAt(slot: string): Node[] | null {
