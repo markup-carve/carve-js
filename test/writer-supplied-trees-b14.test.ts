@@ -9,6 +9,9 @@ const node = (type: string, children?: unknown[], more: Fields = {}): Fields =>
 const text = (value: string): Fields => node('text', undefined, { value })
 const paragraph = (...children: unknown[]): Fields => node('paragraph', children)
 
+const cell = (...children: unknown[]): Fields => node('table_cell', [node('cell_paragraph', children)], { header: false })
+const body = (...cells: unknown[]): Fields => node('table_body', [node('table_row', cells)])
+
 /** The source of a document of `children`, and what each report names. */
 function written(...children: unknown[]): [source: string, losses: string[]] {
   const document = { type: 'document', astVersion: '3.0', extensions: [], children } as unknown as DocumentNode
@@ -34,5 +37,31 @@ describe('a supplied tree with a loss', () => {
     const list = node('definition_list', [term, node('definition_description', [paragraph(text('a\n\nb '))])])
     expect(written(list)).toEqual([
       ':: \\`c\\`é 1. *%% note\\{% xy %} \\`c`*\n: a\n\n  b\n', ['field /children/0/children/1/children/0/children/0/value']])
+  })
+
+  it('C2-B-161, C2-W-018: takes a section that writes nothing for no block in front of the next one', () => {
+    const front = node('frontmatter', undefined, { format: 'yaml', value: 'a: b\n' })
+    const heading = node('heading', [], { level: 2 })
+    expect(written(node('section', []), front, paragraph(text('d')))).toEqual(
+      ['---\na: b\n---\n\nd\n', ['structure /children/0']])
+    expect(written(node('section', [heading]), front, paragraph(text('d')))).toEqual(
+      ['---\na: b\n---\n\nd\n', ['structure /children/0', 'structure /children/0/children/0']])
+    const bullets = { marker: { kind: 'bullet', char: '-' }, spacing: 'tight' }
+    const nested = node('list', [node('list_item', [paragraph(text('x'))])], bullets)
+    const item = node('list_item', [paragraph(text('d')), node('section', []), nested])
+    expect(written(node('list', [item], bullets))).toEqual(['- d\n  - x\n', ['structure /children/0/children/0/children/1']])
+  })
+
+  it('C2-W-136: writes the foot of a table over a count in its attributes', () => {
+    const table = (value: string): Fields => node('table', [body(cell(text('b'))), node('table_foot', [])],
+      { columns: [node('table_column')], attrs: { keyValues: [['footer-rows', value]] } })
+    expect(written(table('1'))).toEqual(
+      ['{footer-rows=0}\n| b |\n', ['field /children/0/attrs/keyValues/0', 'structure /children/0/children/1']])
+    expect(written(table('x'))[0]).toBe('{footer-rows=x}\n| b |\n')
+  })
+
+  it('C2-W-067: keeps the space of a soft break in front of a hard break that ends the cell', () => {
+    const table = node('table', [body(cell(node('soft_break'), node('hard_break')))], { columns: [node('table_column')] })
+    expect(written(table)).toEqual(['|  \\  |\n', ['structure /children/0/children/0/children/0/children/0/children/0/children/0']])
   })
 })
