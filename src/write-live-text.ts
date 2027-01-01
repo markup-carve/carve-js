@@ -387,8 +387,11 @@ class Expected {
   private readonly copies: Copies
   private readonly nodes: TreeNodes
 
+  private readonly crossesMarks: boolean
+
   constructor(document: DocumentNode, { texts, reported, leftOut = new Set() }: CopyLosses, spelling: BlockSpelling,
-    source: string, read: DocumentNode) {
+    source: string, read: DocumentNode, crossesMarks: boolean) {
+    this.crossesMarks = crossesMarks
     this.lost = texts.join('\n')
     this.document = document
     this.spelling = spelling
@@ -430,7 +433,7 @@ class Expected {
 
   /** Notes what stands between two backtick runs of one length in the texts of `nodes`, and which marks they hold. */
   private quote(nodes: readonly Node[], parent: Node): void {
-    if (!INLINE_TYPES.has(parent.type) && nodes.some(holdsInlines)) {
+    if (this.crossesMarks && !INLINE_TYPES.has(parent.type) && nodes.some(holdsInlines)) {
       for (const value of betweenTicks(textBelow(nodes))) if (value.includes(TEXT_END)) this.quotedLetters.add(lettersOf(value))
     }
     const text = nodes.map((node) => node.type === 'text' ? node.value : '').join('')
@@ -774,9 +777,9 @@ export function escapeLiveText(document: DocumentNode, source: string, losses: L
   return withoutLive(document, source, losses, spelling).source
 }
 
-function withoutLive(document: DocumentNode, source: string, losses: CopyLosses, spelling: BlockSpelling): Reading {
+function withoutLive(document: DocumentNode, source: string, losses: CopyLosses, spelling: BlockSpelling, crossesMarks = false): Reading {
   const read = buildSource(source, true).document
-  const expected = new Expected(document, losses, spelling, source, read)
+  const expected = new Expected(document, losses, spelling, source, read, crossesMarks)
   return safestReading(readingOf(source, expected, read), expected)
 }
 
@@ -787,14 +790,15 @@ interface LossyWrite {
 
 /**
  * `written` with a source where no text or value reads back as a construct that `document` does not hold. A write
- * without a loss reads back as its tree and stays as it is.
+ * without a loss reads back as its tree and stays as it is. With `crossesMarks`, a code span that runs over the marks
+ * between the texts counts too. A block with one is first written again (write-stray-code.ts), which renews its reports.
  */
 export function withoutLiveText<Write extends LossyWrite>(
-  document: DocumentNode, written: Write, spelling: BlockSpelling): Write & { read?: DocumentNode } {
+  document: DocumentNode, written: Write, spelling: BlockSpelling, crossesMarks = false): Write & { read?: DocumentNode } {
   const { output, stats } = written
   const hasMore = (stats.droppedLosses ?? 0) > 0
   if (output.diagnostics.length === 0 && !hasMore) return written
   const losses = { ...lossesOf(document, output.diagnostics, hasMore), leftOut: leftOutOf(document, stats.leftOut) }
-  const { source, read } = withoutLive(document, output.source, losses, spelling)
+  const { source, read } = withoutLive(document, output.source, losses, spelling, crossesMarks)
   return source === output.source ? { ...written, read } : { ...written, output: { ...output, source }, read }
 }

@@ -147,4 +147,12 @@ describe('a supplied tree with a loss', () => {
     expect(written(table)).toEqual(['{table body-rows=0,0 body-header-cols=1,2}\n```csv\n```\n',
       ['field /children/0/columns', 'structure /children/0/children/0']])
   })
+
+  it('C2-W-117: reports only the changed text where a block with stray backticks is written again', () => {
+    const key = node('inline_extension', [text('c')], { name: 'k' })
+    const comment = node('comment', undefined, { form: 'braced', value: 'c' })
+    const block = paragraph(text('!['), node('span', [key, text('``'), key, comment], { attrs: { classes: ['x'] } }),
+      node('superscript', [comment, key, text('`c`')]), text('`\0'))
+    expect(written(block)[1]).toEqual(['field /children/0/children/3/value'])
+  })
 })

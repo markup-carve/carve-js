@@ -10,7 +10,7 @@ export {
 } from './write-repair-group.ts'
 export { refuseRepair, resetLines } from './write-repair-state.ts'
 import { pushAll } from './arrays.ts'
-import { BLANK_IN_CONTAINERS, NEXT_LINE_CONTROL, QUOTE_CHAIN } from './write-tables.ts'
+import { BLANK_IN_CONTAINERS, CODE_MARK, NEXT_LINE_CONTROL, QUOTE_CHAIN } from './write-tables.ts'
 import { CarveError } from './error.ts'
 import { treesEqual } from './ast-json.ts'
 import { buildSource } from './ast-blocks.ts'
@@ -570,7 +570,8 @@ function writeWithHeadings(...args: WriteArguments): Written {
   const repairTables = args[11] !== false
   const write = (tree: DocumentNode, settings: WriteOptions | undefined) =>
     withoutStrayCode(tree, repairTables, (copy) => writeEscaped(copy, settings, path, check, ...rest))
-  const written = write(document, options)
+  const first = write(document, options)
+  const written = check && first.output.source.includes(CODE_MARK) ? withoutLiveText(document, first, sourceSpelling, true) : first
   return check && repairTables && written.output.diagnostics.length > 0 ? withLossReports(document, options, written, write) : written
 }
 
