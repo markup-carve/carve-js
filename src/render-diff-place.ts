@@ -73,7 +73,8 @@ export function placedFragment(document: PlacedTree, node: Node, depth: number):
   if (isIncludedDefinition(node, document.included)) return ''
   // Another place matters to renderers alone, and raw HTML would lose its columns on the way back.
   const base = hasRenderers(document) && holds(document, node, part => rendered(document, part)) ? document.base ?? 0 : 0
-  const input: ResolvedTree = { ...document, document: { ...document.document, children: [node] } as DocumentNode,
+  const children = node.type === 'document' ? node.children : [node]
+  const input: ResolvedTree = { ...document, document: { ...document.document, children } as DocumentNode,
     resolution: { ...document.resolution, notes: [] } }
   carrySnippetBudget(document.document, input.document)
   if (depth + base > 0) FRAGMENT_DEPTHS.set(input.document, depth + base)

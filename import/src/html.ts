@@ -40,7 +40,7 @@ import { table } from './html-table.ts'
 
 import { figure } from './html-figure.ts'
 import { divElement, lineBlock, lineBlockFault } from './html-lines.ts'
-import { ADMONITION_KINDS, isKind, titled } from './html-constructs.ts'
+import { ADMONITION_KINDS, isKind, titled, titleNodes } from './html-constructs.ts'
 import { definitionList } from './html-definitions.ts'
 
 export { flattenCellBreaks } from './html-table.ts'
@@ -418,8 +418,14 @@ function footnoteSection(node: Html.Element, context: HtmlContext): Block[] {
   }
   append(context.footnotes, notes.filter(note => note.type === 'footnote'))
   const parts = titled(node, context)
-  const index = parts.rest.indexOf(ordered)
-  const before = parts.rest.slice(0, index)
+  const { visible, behind } = besideNotes(ordered, parts.rest)
+  return [...flow(visible, node, context), ...notesDirective(node, context, parts), ...flow(behind, node, context)]
+}
+
+/** The nodes of a footnote section that are written at its place: those before its list and those behind it. */
+function besideNotes(ordered: Html.Element, rest: Html.ChildNode[]): { visible: Html.ChildNode[], behind: Html.ChildNode[] } {
+  const index = rest.indexOf(ordered)
+  const before = rest.slice(0, index)
   // The renderer's rule immediately before the list is structural. Check the original order before discarding
   // pre-list headings, so a break separated from the list by a heading remains ordinary content.
   let separator = before.length - 1
@@ -428,9 +434,18 @@ function footnoteSection(node: Html.Element, context: HtmlContext): Block[] {
   if (adjacent !== undefined && isElement(adjacent) && adjacent.tagName === 'hr' && adjacent.attrs.length === 0) {
     before.splice(separator, 1)
   }
-  const visible = before.filter(child => !isElement(child) || headingLevel(child) === undefined)
-  return [...flow(visible, node, context), ...notesDirective(node, context, parts),
-    ...flow(parts.rest.slice(index + 1), node, context)]
+  return { visible: before.filter(child => !isElement(child) || headingLevel(child) === undefined), behind: rest.slice(index + 1) }
+}
+
+/** Whether `node` gives a block at its place. A footnote section gives one for its title, its label and what stands beside its notes. */
+function givesBlock(node: Html.ChildNode): boolean {
+  if (isBlank(node)) return false
+  if (!isElement(node) || !isFootnoteSection(node)) return true
+  const ordered = elements(node).find(child => child.tagName === 'ol')
+  const { title, label, rest } = titleNodes(node)
+  if (ordered === undefined) return true
+  const { visible, behind } = besideNotes(ordered, rest)
+  return title !== undefined || label !== undefined || [...visible, ...behind].some(child => !isBlank(child))
 }
 
 /**
@@ -460,8 +475,7 @@ function placement(node: Html.Element): { behind: boolean } | undefined {
     const parent: Html.ParentNode | null = current.parentNode
     if (parent === null) return { behind }
     const siblings = parent.childNodes
-    behind ||= siblings.slice(siblings.indexOf(current) + 1).some(child =>
-      !isBlank(child) && !(isElement(child) && isFootnoteSection(child)))
+    behind ||= siblings.slice(siblings.indexOf(current) + 1).some(givesBlock)
     if (parent.nodeName === '#document-fragment' || parent.nodeName === 'body') return { behind }
     if (parent.nodeName !== 'section') return undefined
     const outer = parent as Html.Element

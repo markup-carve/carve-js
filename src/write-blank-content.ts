@@ -1,6 +1,7 @@
 // What the writer writes nothing for: blank content, the item, description or term that holds only such content (C2-W-057),
-// and the blank blocks and line breaks that open a body or a heading with content behind them (C2-W-117). With `crs`, a line of one CR is
-// blank too: the line ending takes that CR (C2-W-016). It is off where the writer writes back the parse of a source.
+// and the blank blocks and line breaks that open a body, a heading or a term with content behind them (C2-W-117). With
+// `crs`, a line of one CR is blank too: the line ending takes that CR (C2-W-016). It is off where the writer writes back
+// the parse of a source.
 import {
   type Block, type DefinitionDescriptionNode, type DefinitionTermNode, type HeadingNode, type Inline, isQualifiedExtension,
   type ListItemNode, type Node, type ParagraphNode, type TextNode,
@@ -50,7 +51,7 @@ function lineBehindAll(nodes: readonly Node[], line: Line, crs: boolean): Line {
 }
 
 /** Whether the inline `nodes` leave each of their lines empty. */
-function isBlank(nodes: readonly Node[], crs: boolean): boolean {
+export function isBlank(nodes: readonly Node[], crs: boolean): boolean {
   return lineBehindAll(nodes, 'blank', crs) !== 'content'
 }
 
@@ -292,18 +293,32 @@ function openingBreaks(nodes: readonly Inline[], step: string, { inCaps, line, i
   return cr === null || isBroken ? leads : leadsUpTo(cr, nodes, step, inCaps, crs)
 }
 
-/** The line breaks that open the heading `node` in front of its content: a marker alone on its line is text (C2-W-117). */
-function headingLeads({ children }: HeadingNode, crs: boolean): BlankLead[] {
+/** Whether the inline `nodes` hold nothing but no-break spaces, blanks and line breaks. */
+function isSpaces(nodes: readonly Inline[]): boolean {
+  return nodes.every((node) => {
+    if (node.type === 'text') return /^[\u00a0 \t\r\n]*$/.test(node.value)
+    const held = inner(node)
+    return node.type === 'non_breaking_space' || node.type === 'soft_break' || (held !== null && isSpaces(held.nodes))
+  })
+}
+
+/**
+ * The line breaks that open the heading or term `node` in front of its content: a marker alone on its line is text (C2-W-117).
+ * No-break spaces alone are no content that a term could open with, as its line cannot end in them (C2-W-022, case CC-9342).
+ */
+function markerLeads(node: HeadingNode | DefinitionTermNode, crs: boolean): BlankLead[] {
+  const { children } = node
   if (startsPlain(children) || isBlank(children, crs)) return []
+  if (node.type === 'definition_term' && isSpaces(children)) return []
   return openingBreaks(children, 'children', { inCaps: false, line: 'blank', isCr: false }, crs)
 }
 
 /**
  * What stands before the first content of the item, description or footnote `node`: the bare blocks, also those in a section or an
- * extension that gives that content, and the line breaks that open it. Of a heading, the line breaks. None where the body is empty.
+ * extension that gives that content, and the line breaks that open it. Of a heading or term, the line breaks. None where the body is empty.
  */
 export function blankLeads(node: Node, crs: boolean): BlankLead[] {
-  if (node.type === 'heading') return headingLeads(node, crs)
+  if (node.type === 'heading' || node.type === 'definition_term') return markerLeads(node, crs)
   if (node.type !== 'list_item' && node.type !== 'definition_description' && node.type !== 'footnote') return []
   const lines = crLinesIn(node, crs)
   const leads: BlankLead[] = []

@@ -13,6 +13,15 @@ export function isKind<T extends string>(kinds: readonly T[], value: string | un
 
 /** C2-H-154: `<p class="admonition-title">` and `<p class="div-label">` lead the body of a div or admonition. */
 export function titled(node: Html.Element, context: HtmlContext): { title?: Inline[], groupLabel?: string, rest: Html.ChildNode[] } {
+  const { title, label, rest } = titleNodes(node)
+  return { ...(title ? { title: inlineChildren(title, context) } : {}),
+    ...(label ? { groupLabel: plain(label).replace(/[ \t]*(?:\r\n?|\n)[ \t]*/gu, ' ')
+      .replace(/ {2,}/gu, ' ').replace(/^ +| +$/gu, '') } : {}),
+    rest }
+}
+
+/** The paragraphs that `titled` reads, and the nodes behind them. */
+export function titleNodes(node: Html.Element): { title?: Html.Element, label?: Html.Element, rest: Html.ChildNode[] } {
   const nodes = content(node)
   let index = 0
   const next = (name: string): Html.Element | undefined => {
@@ -24,8 +33,5 @@ export function titled(node: Html.Element, context: HtmlContext): { title?: Inli
   }
   const title = next('admonition-title')
   const label = next('div-label')
-  return { ...(title ? { title: inlineChildren(title, context) } : {}),
-    ...(label ? { groupLabel: plain(label).replace(/[ \t]*(?:\r\n?|\n)[ \t]*/gu, ' ')
-      .replace(/ {2,}/gu, ' ').replace(/^ +| +$/gu, '') } : {}),
-    rest: nodes.slice(index) }
+  return { ...(title ? { title } : {}), ...(label ? { label } : {}), rest: nodes.slice(index) }
 }

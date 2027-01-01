@@ -747,7 +747,8 @@ function placementBody(step: Step<Node>, oldHost: Node | undefined, oldDoc: Diff
 
 function documentSteps(old: readonly Node[], next: readonly Node[], oldDoc: DiffView, nextDoc: DiffView,
   options: RenderOptions | undefined): string {
-  const steps = definitionRuns(align(old, next, NODES), nextDoc.included)
+  const aligned = align(old, next, NODES)
+  const steps = nextDoc.settings.roundtrip ? definitionRuns(aligned, nextDoc.included) : aligned
   const noteHost = oldDoc.noteSection || nextDoc.noteSection
     ? next.find(notesDirective) : undefined
   const oldHost = oldDoc.noteSection ? old.find(notesDirective) : undefined
@@ -763,6 +764,7 @@ function documentSteps(old: readonly Node[], next: readonly Node[], oldDoc: Diff
     if (oldHost && step.old === oldHost && !step.next) {
       return indentHtml(blockMarker('old', inert(oldDoc.deletedNotes?.().noteBody ?? '')), depth)
     }
+    if (step.next?.type === 'document' && step.kind === 'same') return placedFragment(nextDoc, step.next, depth)
     return renderBlockStep(step, { ...oldDoc, depth: oldDepth }, { ...nextDoc, depth }, options)
   }
   if (!nextDoc.settings.sections) return steps.map(step => writeStep(step, 0, 0)).filter(Boolean).join('\n')

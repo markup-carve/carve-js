@@ -4,6 +4,7 @@ import { foldLabel } from '../../src/index.ts'
 import {
   attr, classList, content, elements, has, ignoredCarrier, isBlank, isElement, isRawSpan, isText, type HtmlContext, type NoteEntry,
 } from './html-dom.ts'
+import { treatment } from './html-elements.ts'
 import { append } from '../../src/append.ts'
 
 /**
@@ -63,6 +64,26 @@ function withoutTrailingSpaces(node: Html.ChildNode | undefined): void {
   let end = node.value.length
   while (end > 0 && (node.value[end - 1] === ' ' || node.value[end - 1] === '\t')) end--
   node.value = node.value.slice(0, end)
+}
+
+/** C2-M-063: takes the spaces before each backlink in the note `item`. A nested section has notes of its own. */
+function trimBeforeBacklinks(item: Html.Element): void {
+  const pending = [item]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    const nodes = content(node)
+    let isBefore = false
+    for (let at = nodes.length - 1; at >= 0; at--) {
+      const child = nodes[at]!
+      if (isBefore) withoutTrailingSpaces(child)
+      // Spaces between two backlinks do not hide the text before the first.
+      isBefore = isBacklink(child) || (isBefore && isText(child) && child.value === '')
+      if (isElement(child) && !isLiteral(child) && !isFootnoteSection(child)) pending.push(child)
+    }
+  }
+}
+
+function isLiteral(node: Html.Element): boolean {
+  return node.tagName === 'pre' || node.tagName === 'code' || isRawSpan(node) || treatment(node) === 'raw'
 }
 
 /** C2-H-091: the backlinks a render adds to the last paragraph of a note, or as a paragraph of their own. */
@@ -178,6 +199,7 @@ function collectSection(node: Html.Element, referenced: Map<string, Set<string |
   for (const item of list === undefined ? [] : elements(list).filter(child => child.tagName === 'li')) {
     const id = attr(item, 'id')
     dropBacklinks(item)
+    trimBeforeBacklinks(item)
     if (id !== undefined && id !== '') context.notes.set(id, noteEntry(item, referenced.get(id), context))
   }
 }

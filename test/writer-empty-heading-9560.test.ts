@@ -135,10 +135,11 @@ describe('a heading without content', () => {
     })
   })
 
+  // C2-W-124: the marker in front of a CR alone reads back as text, so the heading is lost as well, but not left out.
   it('is not one with a ruby beside a text, a comment or a CR', () => {
     expect(write(heading(ruby(), text('a')), d())).toEqual(['= a\n\nd\n', lost('/0/0')])
     expect(write(heading(ruby(), { type: 'comment', form: 'braced', value: 'c' }), d())).toEqual(['= {% c %}\n\nd\n', lost('/0/0')])
-    expect(write(heading(ruby(), text('\r')), d())).toEqual(['= \r\n\nd\n', ['structure /0/0', 'field /0/1/value']])
+    expect(write(heading(ruby(), text('\r')), d())).toEqual(['= \r\n\nd\n', ['structure /0', 'structure /0/0', 'field /0/1/value']])
   })
 })
 
