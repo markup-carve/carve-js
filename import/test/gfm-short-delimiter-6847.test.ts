@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
 import { gfmTableRows } from '../src/gfm-table-labels.ts'
 import { importDocument } from '../src/index.ts'
+import { fewLines, misreadEndings } from './table-line-endings.ts'
 
 const gfm = (source: string) => importDocument(source, { from: 'gfm' })
 
@@ -52,11 +53,5 @@ it('takes a lone carriage return as a line ending in front of a table', () => {
 })
 
 it('reads a table the same with each kind of line ending', () => {
-  const lines = ['p', '', 'a\\\\|b', '|-|', '- | -', '> a\\\\|b', '> |-|', '[r\\|s]|z']
-  const endings = [['\r', '\r', '\r'], ['\r\n', '\r', '\n'], ['\n', '\r', '\r\n']]
-  const wrong = lines.flatMap(one => lines.flatMap(two => lines.flatMap(three => endings.flatMap(([a, b, c]) => {
-    const source = `${one}${a}${two}${b}${three}${c}z\n\n[r\\|s]: /u\n`
-    return gfm(source).source === gfm(source.replace(/\r\n?/gu, '\n')).source ? [] : [source]
-  }))))
-  expect(wrong).toEqual([])
+  expect(misreadEndings(fewLines)).toEqual([])
 })
