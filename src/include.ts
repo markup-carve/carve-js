@@ -11,6 +11,7 @@ import { isAsciiDigit, isAsciiLetter, isAsciiNameCharacter } from './unicode.ts'
 
 const LEFT_CURLY_QUOTE = 0x201c
 const RIGHT_CURLY_QUOTE = '\u201d'
+const ASCII_END = 0x80
 const NONE = -1
 
 /** The parts of a directive as offsets into the source. */
@@ -94,7 +95,7 @@ function endsBarePath(code: number): boolean {
   return code === SPACE || code === HASH || code === AT_SIGN || code === BRACE_CLOSE || code === QUOTE_MARK || code === LEFT_CURLY_QUOTE
 }
 
-/** The offset behind the name at `pos`, whose first character passes `first`, or NONE. */
+/** The offset behind the ASCII name at `pos`, whose first character passes `first`, or NONE. */
 function nameEnd(src: string, pos: number, end: number, first: (code: number) => boolean): number {
   if (pos >= end || !first(src.charCodeAt(pos))) return NONE
   let p = pos + 1
@@ -102,8 +103,9 @@ function nameEnd(src: string, pos: number, end: number, first: (code: number) =>
   return p
 }
 
-function startsSection(code: number): boolean {
-  return isAsciiLetter(code) || isAsciiDigit(code) || code === UNDERSCORE
+/** C2-B-203: a character of a section name. Any one outside ASCII is, since a generated heading id keeps it (C2-H-146). */
+function isSectionCharacter(code: number): boolean {
+  return code >= ASCII_END || isAsciiNameCharacter(code)
 }
 
 function startsKey(code: number): boolean {
@@ -141,8 +143,10 @@ function readOption(src: string, pos: number, end: number, shape: Shape): number
 
 /** C2-B-203: reads the section whose `#` is at `pos` and returns the offset behind it, or NONE. */
 function readSection(src: string, pos: number, end: number, shape: Shape): number {
-  const after = nameEnd(src, pos + 1, end, startsSection)
-  if (after === NONE) return NONE
+  let after = pos + 1
+  if (src.charCodeAt(after) === HYPHEN) return NONE
+  while (after < end && isSectionCharacter(src.charCodeAt(after))) after++
+  if (after === pos + 1) return NONE
   if (shape.sectionStart !== NONE) shape.twoSections = true
   shape.sectionStart = pos + 1
   shape.sectionEnd = after
