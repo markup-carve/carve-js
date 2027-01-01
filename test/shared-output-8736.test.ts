@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { toAnsi, toMarkdown, toPlainText } from '../src/export/index.ts'
 import { parse, render, renderDiff } from '../src/index.ts'
 
 describe('the caption of a table in the change view', () => {
@@ -24,5 +25,21 @@ describe('a heading in a note that the profile leaves out', () => {
 
   it('stays a target where a definition names its id', () => {
     expect(render(parse('q[^f] [a][h]\n\n[^f]: = h\n\n[h]: #h'), { profile: 'comment' })).toContain('<a href="#h"')
+  })
+})
+
+describe('a denied autolink under the comment profile', () => {
+  it('is its text in the exports', () => {
+    const document = parse('<javascript:1>')
+    const markdown = toMarkdown(document, { profile: 'comment' })
+    expect(markdown.output).toBe('javascript:1\n')
+    expect(markdown.diagnostics.map(({ code }) => code)).toEqual(['destination-denied'])
+    expect(toAnsi(document, { profile: 'comment' }).output).toBe('javascript:1\n')
+    expect(toPlainText(document, { profile: 'comment' }).output).toBe('javascript:1\n')
+  })
+
+  it('keeps its link elsewhere', () => {
+    expect(toMarkdown(parse('<javascript:1>')).output).toBe('[javascript:1]()\n')
+    expect(toMarkdown(parse('<https://a.b>'), { profile: 'comment' }).output).toBe('<https://a.b>\n')
   })
 })

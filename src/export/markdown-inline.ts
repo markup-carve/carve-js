@@ -14,8 +14,8 @@ import { verseLeadTextIndex, verseSpacing } from '../verse.ts'
 import { autolinkEscapes, pushReversed } from './markdown-autolinks.ts'
 
 import {
-  allowedDestination, commentDeniedLink, commentLinkText, descend, dispatch, drawDerived, expansionKey, isSkippedBreak, isUnresolved,
-  loss, noteLabel, rawDropped, referenceLabel, smartText, stripBidi, xrefText
+  allowedDestination, commentDeniedAutolink, commentDeniedLink, commentLinkText, descend, dispatch, drawDerived, expansionKey,
+  isSkippedBreak, isUnresolved, loss, noteLabel, rawDropped, referenceLabel, smartText, stripBidi, xrefText
 } from './common.ts'
 
 import { type NestedWriter, writeNested } from '../nested-writer.ts'
@@ -765,6 +765,7 @@ export function autolink(m: MarkdownState, node: Node & { type: 'autolink', href
   const label = clean(node.text ?? node.href)
   if (m.x.linkDepth > 0) return escapeText(label)
   const href = allowedDestination(m.x, stripBidi(clean(node.href)), node)
+  if (commentDeniedAutolink(m.x, node)) return escapeText(label)
   const title = node.attrs?.keyValues?.find(([name]) => name === 'title')?.[1]
   if (title !== undefined) return `[${linkText(escapeText(label))}]${targetText(destinationText(href), title)}`
   if (href === label && /^[A-Za-z][A-Za-z0-9+.-]{1,31}:[^<>\s\\]+$/u.test(label)) return `<${label}>`

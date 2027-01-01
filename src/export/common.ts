@@ -475,6 +475,11 @@ export function commentDeniedLink(x: Exporter, node: LinkNode): boolean {
   return !isUrlAllowed(node.href ?? '', x.urlPolicy)
 }
 
+/** C2-H-163: a denied autolink under the comment profile keeps only its visible text. */
+export function commentDeniedAutolink(x: Exporter, node: Node & { href: string }): boolean {
+  return x.profile === 'comment' && !isUrlAllowed(node.href, x.urlPolicy)
+}
+
 /** The same degraded child text the HTML comment profile writes for a denied link. */
 export function commentLinkText(x: Exporter, node: LinkNode): string {
   return inlinesText(node.children, true, x.resolution.xrefText, x.smartTypography)
