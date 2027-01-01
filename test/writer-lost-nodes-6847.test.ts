@@ -99,3 +99,43 @@ describe('a table without a row behind a lost comment', () => {
     expect(written(quote(comment(), table(0, { children: [] })))[1]).toEqual([`${NODE}0/children/0`])
   })
 })
+
+describe('a line comment in a cell', () => {
+  const comment = (value: string): Inline => ({ type: 'comment', form: 'line', value })
+  const link = (href: string, ...children: Inline[]): Inline => ({ type: 'link', href, children })
+  const table = (...cells: Inline[][]): Block => ({ type: 'table', columns: cells.map(() => ({ type: 'table_column' })),
+    children: [{ type: 'table_body', children: [{ type: 'table_row', children: cells.map((children) => ({
+      type: 'table_cell', header: false, children: [{ type: 'cell_paragraph', children }] })) }] }] }) as Block
+  const list = (...children: Block[]): Block =>
+    ({ type: 'definition_list', children: [{ type: 'definition_description', children }] }) as Block
+
+  it('takes in each text behind it, and all of them are named', () => {
+    const cell = [text('%% z'), mark('emphasis', comment('c'), soft), text('^[n]'), text('q')]
+    const [source, reports] = written(list(table(cell)))
+    expect(source).toBe(': | \\%% z{/ %% c /}^[n]q |\n')
+    const place = `${FIELD}0/children/0/children/0/children/0/children/0/children/0/children/0/children`
+    expect(reports).toContain(`${place}/2/value`)
+    expect(reports).toContain(`${place}/3/value`)
+  })
+
+  it('takes in no text behind a hard break', () => {
+    expect(written(table([comment('c'), { type: 'hard_break' }, text('q')]))[1].filter((report) => report.endsWith('/2/value')))
+      .toEqual([])
+  })
+
+  it('is named where it takes in the next cell', () => {
+    const [source, reports] = written(table([link('a`b', link('a`b'), text('`w`')), comment(' k')], [link('u', soft, text('z`'))]))
+    expect(source).toBe('| [[](a`b)\\`w\\`](a`b) %%  k | [ z`](u) |\n')
+    expect(reports).toContain(`${FIELD}0/children/0/children/0/children/0/children/0/children/1/value`)
+  })
+
+  it('has no report where its value stands', () => {
+    expect(written(table([comment('k')]), paragraph(text('a\n\nb')))[1]).toEqual([`${FIELD}1/children/0/value`])
+  })
+})
+
+it('names a code span behind a raw inline that a blank line splits', () => {
+  expect(written(paragraph(raw, { type: 'code', value: 'c' }))).toEqual(['`a\n\nb`{=html}`c`\n',
+    [`${NODE}0/children/0`, `${NODE}0/children/1`]])
+  expect(written(paragraph({ type: 'code', value: 'c' }, text('x'), raw))[1]).toEqual([`${NODE}0/children/2`])
+})

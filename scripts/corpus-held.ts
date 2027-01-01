@@ -12,8 +12,6 @@ export const HELD: ReadonlyMap<string, { fields: readonly string[], fix: string 
   new Map<string, { fields: readonly string[], fix: string }>([
   ...['CC-9087', 'CC-9088', 'CC-9089'].map((id) =>
     [id, { fields: ['html'], fix: 'carve#8723, carve#8743: images behind notes and delimiters that stay open' }] as const),
-  ['CC-9308', { fields: ['diagnostics:field-unspellable'],
-    fix: 'carve-js#6847: one of the texts behind a line comment of a cell has no report' }],
   ...['CC-9379', 'CC-9435'].map((id) =>
     [id, { fields: ['diagnosticsComplete', 'diagnosticsOrdered'], fix: 'carve-js#6847: a kept node is reported as lost' }] as const),
   ['CC-9402', { fields: ['carve'],

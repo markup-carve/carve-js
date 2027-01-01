@@ -19,6 +19,7 @@ import { hasInlineSource } from './write-source-places.ts'
 import { isUnmarked } from './write-split-lines.ts'
 import { withKeptLinks } from './write-lost-links.ts'
 import { unreportedLineEnds, withoutFieldsOfLostBreaks } from './write-lost-breaks.ts'
+import { unreportedComments } from './write-lost-comments.ts'
 import { unreportedParts } from './write-lost-parts.ts'
 import { unreportedNames } from './write-lost-names.ts'
 import { lossOf } from './write-state.ts'
@@ -635,7 +636,9 @@ class SplitReports {
     const range = this.ranges.of(node)
     const isFirst = ({ node: read }: ReadNode): boolean =>
       read.type === 'code' && (next?.type === 'raw_inline' ? read.value === node.value : read.value.startsWith(node.value))
-    if (range !== undefined && this.reads.take({ ...range, behind: Infinity }, isFirst) !== undefined) this.dropped.add(path)
+    if (range === undefined) return
+    if (this.reads.take({ ...range, behind: Infinity }, isFirst) !== undefined) this.dropped.add(path)
+    else if (range.isWhole && !this.hasField(node, path) && !this.reads.hasNear(range, isFirst)) this.add(path)
   }
 }
 
@@ -715,6 +718,7 @@ export function withLossReports(...args: Parameters<typeof withKeptLinks>): Writ
   const authored = new Set(options?.layout?.nodes.flatMap(({ path, rawRef }) => rawRef === undefined ? [] : [path]))
   const names = unreportedNames(document, written, rewrite, authored)
   const added: Losses = new Map<string, readonly string[] | string | null>([...names, ...unreportedParts(document, output.diagnostics),
+    ...unreportedComments(document, written),
     ...unreportedLineEnds(document, output.diagnostics)])
   const all = added.size === 0 ? output.diagnostics : withLosses(document, output.diagnostics, added)
   return { ...written, stats, output: { ...output, diagnostics: withoutFieldsOfLostBreaks(document, all) } }
