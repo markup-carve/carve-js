@@ -26,25 +26,34 @@ export function isIncludedDefinition(node: Node, included: ReadonlySet<Node> | u
   return UNWRITTEN.includes(node.type) && included?.has(node) === true
 }
 
-/** C2-H-216: each run of snippet definitions that holds an included one as one step under an include, so render writes one template. */
-export function definitionRuns(steps: readonly Step<Node>[], included: ReadonlySet<Node> | undefined): readonly Step<Node>[] {
-  if (included === undefined || included.size === 0) return steps
+type Definition = Extract<Node, { type: 'snippet_definition' | 'abbreviation_def' }>
+
+/** Whether a template holds `node` under `roundtrip` (C2-N-079: an included abbreviation has none). */
+function inTemplate(node: Node, included: ReadonlySet<Node> | undefined): node is Definition {
+  return node.type === 'snippet_definition' || (node.type === 'abbreviation_def' && included?.has(node) !== true)
+}
+
+/**
+ * C2-H-178, C2-H-216: each run of definitions of the after tree as one step that holds them as a document, so render
+ * writes one template. It stands at the first definition and is marked as that one is. A deleted block parts no run.
+ */
+export function definitionRuns(steps: readonly Step<Node>[], included: ReadonlySet<Node> | undefined): Step<Node>[] {
   const out: Step<Node>[] = []
-  let run: Step<Node>[] = []
-  const held = (nodes: Node[]): Node => ({ type: 'include', path: '', children: nodes as DocumentNode['children'] })
-  const closeRun = (): void => {
-    if (!run.some(({ next }) => next !== undefined && included.has(next))) for (const step of run) out.push(step)
-    else out.push({ kind: run.every(({ kind }) => kind === 'same') ? 'same' : 'new',
-      old: held(run.flatMap(({ old }) => old ?? [])), next: held(run.flatMap(({ next }) => next ?? [])) })
-    run = []
-  }
+  let last: Node | undefined
+  let run: DocumentNode['children'] = []
   for (const step of steps) {
-    if (step.next?.type === 'snippet_definition') { run.push(step); continue }
-    // A deleted definition writes nothing, so it parts no run.
-    if (step.kind !== 'old' || !UNWRITTEN.includes(step.old!.type)) closeRun()
-    out.push(step)
+    const { next } = step
+    if (next === undefined || !inTemplate(next, included)) out.push(step)
+    else {
+      if (next.type !== last?.type) {
+        run = []
+        out.push({ kind: step.kind === 'same' ? 'same' : 'new', next: { type: 'document', astVersion: '', children: run } })
+      }
+      // C2-H-215: the template of an included definition carries its scope.
+      run.push(included?.has(next) === true ? { type: 'include', path: '', children: [next] } : next)
+    }
+    last = next ?? last
   }
-  closeRun()
   return out
 }
 
