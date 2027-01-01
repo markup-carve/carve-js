@@ -192,6 +192,18 @@ function missingSources(document: DocumentNode, text: string, reported: readonly
 }
 
 /**
+ * `diagnostics` of a write whose sources outside `refused` all stand in the text, without the reports of those: a loss beside
+ * such a source shifts the comparison (C2-W-117).
+ */
+export function withoutShiftedSources(document: DocumentNode, { source, diagnostics }: WriteOutput, refused: ReadonlySet<string>,
+  alone: SourceForms): Diagnostic[] {
+  const shifted = losses(document, diagnostics, refused).filter(({ node, fallback }) => hasInlineSource(node) && !fallback)
+  if (shifted.length === 0 || missingSources(document, source, shifted, refused, alone, 'all').length > 0) return diagnostics
+  const held = new Set(shifted.map(({ path }) => path))
+  return diagnostics.filter(({ code, path }) => code !== 'structure-unspellable' || path === undefined || !held.has(path))
+}
+
+/**
  * The places of the inline sources outside `refused` that the written text does not give back. A fallback shifts the
  * comparison of what follows it, so the sources that do not read back alone go before those that fail at their place.
  * Of the latter, `reach` says which are given.
