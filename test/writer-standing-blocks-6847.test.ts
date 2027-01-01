@@ -1,0 +1,43 @@
+// C2-W-124: a loss is reported at the node that did not read back, and not at a block that the source holds.
+import { expect, it } from 'vitest'
+import type { Block, DocumentNode, Inline } from '../src/ast.ts'
+import { writeWithDiagnostics } from '../public/index.ts'
+
+const text = (value: string): Inline => ({ type: 'text', value })
+const soft: Inline = { type: 'soft_break' }
+const paragraph = (...children: Inline[]): Block => ({ type: 'paragraph', children })
+const comment = (value: string): Block => ({ type: 'comment', form: 'line', value }) as Block
+
+function reports(...children: Block[]): string[] {
+  const { diagnostics } = writeWithDiagnostics({ type: 'document', astVersion: '3.0', extensions: [], children } as DocumentNode)
+  return diagnostics.map(({ code, path }) => `${code.slice(0, code.indexOf('-'))} ${path}`)
+}
+
+it('does not name a paragraph behind a list that is lost', () => {
+  const row = { type: 'table_row', children: [{ type: 'table_cell', header: false,
+    children: [{ type: 'cell_paragraph', children: [text('a')] }] }] }
+  const table = { type: 'table', columns: [{ type: 'table_column' }], children: [comment(' c'), { type: 'table_body', children: [row] }] }
+  const list = { type: 'definition_list', children: [{ type: 'definition_description', children: [table] }] } as Block
+  expect(reports(list, paragraph(text('w')))).toEqual(['structure /children/0'])
+})
+
+it('does not name a paragraph behind one that a blank line splits', () => {
+  const strong: Inline = { type: 'strong', children: [text('a\n\nb')] }
+  expect(reports({ type: 'block_quote', children: [paragraph(strong), paragraph(text('c'))] } as Block))
+    .toEqual(['structure /children/0/children/0/children/0', 'field /children/0/children/0/children/0/children/0/value'])
+})
+
+it('names the lost break of a term that stands, and not the term', () => {
+  const list = { type: 'definition_list', children: [{ type: 'definition_term', children: [] },
+    { type: 'definition_description', children: [paragraph(text('a'))] }, { type: 'definition_term', children: [soft, text('a')] }] }
+  expect(reports(list as Block)).toEqual(['structure /children/0/children/0', 'structure /children/0/children/2/children/0'])
+})
+
+it('names the lost comment of a table body that stands, and not the body', () => {
+  const table = { type: 'table', columns: [{ type: 'table_column' }], children: [{ type: 'table_body', children: [comment(' c')] }] }
+  expect(reports(table as unknown as Block)).toEqual(['field /children/0/columns', 'structure /children/0/children/0/children/0'])
+})
+
+it('keeps the report of a break in front of a paragraph that stands', () => {
+  expect(reports(paragraph(text('a'), soft, soft, text('b')), paragraph(text('b')))).toEqual(['structure /children/0/children/2'])
+})

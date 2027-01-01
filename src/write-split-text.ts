@@ -23,6 +23,7 @@ import { unreportedComments } from './write-lost-comments.ts'
 import { unreportedParts } from './write-lost-parts.ts'
 import { unreportedNames } from './write-lost-names.ts'
 import { lossOf } from './write-state.ts'
+import { withoutStandingBlocks } from './write-standing-blocks.ts'
 import { ESCAPE_MARK } from './write-tables.ts'
 
 const STRUCTURE = 'structure-unspellable'
@@ -763,7 +764,9 @@ export function withLossReports(...args: Parameters<typeof withKeptLinks>): Writ
     ...unreportedComments(document, written),
     ...unreportedLineEnds(document, output.diagnostics)])
   const all = added.size === 0 ? output.diagnostics : withLosses(document, output.diagnostics, added)
-  return { ...written, stats, output: { ...output, diagnostics: withoutFieldsOfLostBreaks(document, all) } }
+  const diagnostics = withoutStandingBlocks(document, withoutFieldsOfLostBreaks(document, all),
+    () => written.read ?? buildSource(output.source, true).document)
+  return { ...written, stats, output: { ...output, diagnostics } }
 }
 
 /** Two steps of the write can name the same loss. */
