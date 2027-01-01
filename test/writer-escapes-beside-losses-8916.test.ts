@@ -318,13 +318,12 @@ describe('the write beside a loss', () => {
     expect(parse(source).children).toMatchObject([{ type: 'definition_list' }])
   })
 
-  it('reports an empty text with attributes beside a lost break as one without them', () => {
+  it('reports an empty text with attributes beside a lost break once', () => {
     const empty: Inline = { type: 'text', value: '', attrs: { id: 'a' } }
     expect(write(documentOf(quote(paragraph(softBreak, empty))))[1])
       .toEqual([node('/children/0/children/0/children/0'), field('/children/0/children/0/children/1/attrs')])
     expect(write(documentOf(quote(paragraph(empty, { type: 'soft_break', attrs: { id: 'b' } }))))[1])
-      .toEqual([node('/children/0/children/0/children/0'), field('/children/0/children/0/children/0/attrs'),
-        node('/children/0/children/0/children/1')])
+      .toEqual([node('/children/0/children/0/children/0'), node('/children/0/children/0/children/1')])
   })
 
   it('writes a frozen block', () => {

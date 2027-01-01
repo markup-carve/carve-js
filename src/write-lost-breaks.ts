@@ -177,12 +177,15 @@ export function unreportedLineEnds(document: DocumentNode, diagnostics: readonly
   return found
 }
 
-/** `diagnostics` without the fields of each break that is lost itself: the report at the break covers them (C2-W-124). */
+/** Whether `node` is a break or an empty text. */
+const isBreakOrEmpty = (node: Node | null): boolean => node !== null && (isBreak(node) || (node.type === 'text' && node.value === ''))
+
+/** `diagnostics` without the fields of each break or empty text that is lost itself: its report covers them (C2-W-124). */
 export function withoutFieldsOfLostBreaks(document: DocumentNode, diagnostics: Diagnostic[]): Diagnostic[] {
   const fields = diagnostics.filter(({ path = '' }) => nodePath(path) !== path)
   if (fields.length === 0) return diagnostics
   const lost = new Set(diagnostics.flatMap(({ code, path }) => code === 'structure-unspellable' && path !== undefined ? [path] : []))
   const covered = new Set(fields.filter(({ path = '' }) =>
-    lost.has(nodePath(path)) && isBreak(nodeAt(document, nodePath(path)) ?? undefined)))
+    lost.has(nodePath(path)) && isBreakOrEmpty(nodeAt(document, nodePath(path)))))
   return covered.size === 0 ? diagnostics : diagnostics.filter((entry) => !covered.has(entry))
 }

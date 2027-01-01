@@ -17,7 +17,7 @@ import { holdsNothing, omittedPair, writesFallback } from './write-pairs.ts'
 import { combineStats } from './write-code-line-feed.ts'
 import { hasInlineSource } from './write-source-places.ts'
 import { isUnmarked } from './write-split-lines.ts'
-import { withKeptLinks } from './write-lost-links.ts'
+import { withJoinedReports, withKeptLinks } from './write-lost-links.ts'
 import { unreportedLineEnds, withoutFieldsOfLostBreaks } from './write-lost-breaks.ts'
 import { unreportedComments } from './write-lost-comments.ts'
 import { unreportedParts } from './write-lost-parts.ts'
@@ -706,7 +706,7 @@ function reportedAround(leaves: readonly SplitLeaf[], reported: ReadonlySet<stri
  */
 export function withLossReports(...args: Parameters<typeof withKeptLinks>): Written {
   const [document, options, , write] = args
-  const split = withSplitTextReports(document, withKeptLinks(...args))
+  const split = withSplitTextReports(document, withJoinedReports(document, options, withKeptLinks(...args), write))
   const output = { ...split.output, diagnostics: withoutRepeats(split.output.diagnostics) }
   const written = { ...split, output }
   let { stats } = written
