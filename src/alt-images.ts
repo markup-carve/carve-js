@@ -372,11 +372,10 @@ export class AltImages {
     return into
   }
 
-  /** Shows every `%%` behind an image opener that a pass on the side reads as text. */
-  showingAll(into: AltImages): AltImages {
+  /** What `ahead` gives, for a pass that cuts labels by itself. */
+  onSide(into: AltImages): AltImages {
     this.ahead(into)
     into.pass = null
-    into.caretFrom = -1
     return into
   }
 
@@ -640,7 +639,10 @@ export class AltImages {
    * up to the first misread one. A pass that reads by other notes may show them.
    */
   unshown(from: number, to: number): number[] {
-    const end = this.misread(to)[0] ?? to
+    return this.unshownIn(from, this.misread(to)[0] ?? to)
+  }
+
+  private unshownIn(from: number, end: number, most = Infinity): number[] {
     const known = new Set(this.earlier.with(this.kept, end))
     const unshown: number[] = []
     let next = 0
@@ -648,6 +650,7 @@ export class AltImages {
       while ((this.formed[next]?.end ?? Infinity) < at) next++
       const covered = (this.formed[next]?.start ?? Infinity) < at
       if (!covered && !known.has(at) && !this.comments.has(at) && this.inBounds(at)) unshown.push(at)
+      if (unshown.length >= most) break
     }
     return unshown
   }
@@ -787,7 +790,7 @@ export class AltImages {
   private settleRun(misread: readonly number[], end: ReadEnd, careful: boolean): boolean {
     const lineOf = this.lineTest(end, this.inParts && this.partsInNotes && !careful)
     let lineEnd = -1
-    for (const at of misread) {
+    for (const at of this.upToUnshown(misread)) {
       this.settle(at)
       if (at < lineEnd) continue
       if (this.inLabels.has(at)) return false
@@ -799,6 +802,16 @@ export class AltImages {
       if (careful && this.lines.doubts(line)) return true
     }
     return false
+  }
+
+  /**
+   * The leading ones of `misread` up to the first `%%` between them that no pass shows. Once one in front is a comment,
+   * another note may be the first that stays open, and its pass may show that one.
+   */
+  private upToUnshown(misread: readonly number[]): readonly number[] {
+    if (!this.partsInNotes) return misread
+    const [hidden] = this.unshownIn(misread[0] ?? 0, misread.at(-1) ?? 0, 1)
+    return hidden === undefined ? misread : misread.slice(0, firstAbove(misread, hidden))
   }
 
   /** The end of the line of `at`. Many parts may settle a `%%` of the same long line. */

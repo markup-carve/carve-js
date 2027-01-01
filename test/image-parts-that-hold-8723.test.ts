@@ -24,6 +24,8 @@ describe('a reading in parts whose comments change what was recorded', () => {
     ['a code span behind two notes', '^[^[](`)[[^[`]\n]`^[[^[``] %%``] %%]`]'],
     ['a percent sign that only a walk inside a note shows', '^^[^[](`)]![^]\n^[[^[``] %%``] %%]`]'],
     ['a percent sign that only a skipped pass shows', '^[[^]\n[![^[[^[][[``] %%`[[\n[]] %%[`[\n``] %%]()[[\n]]'],
+    ['a percent sign between two that one read would settle', '![^[ %%\n^[[^]\n[![^[[^[][[``]] %%[[\n``] %%]()'],
+    ['a part that starts inside a label of the skipped pass', '![^[ %%%%[^] ]\n^[![]\n][[![^[[^[][[``]] %%[[\n``%%[^]] ![%%]()[[\n]]'],
   ])('reads %s like the rule word for word', (_, source) => {
     const long = `${LONG}${source}`
     expect(render(long)).toBe(literally(long))

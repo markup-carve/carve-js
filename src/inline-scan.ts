@@ -665,8 +665,11 @@ function endPartAt(state: InlineState, mark: ScanMark): void {
   mark.first = state.wentOn ? firstPassOf(state) : null
   if (state.wentOn) state.firstPass = first
   if (mark.pos === state.end) return
+  const endedBefore = state.endedInNotes.length > 0
   state.textNotes?.collect(state.endedInNotes)
-  ;(mark.onSide ??= new FirstMark()).save(state, mark.pos)
+  if (endedBefore) return
+  if (state.endedInNotes.length === 0) (mark.onSide ??= new FirstMark()).save(state, mark.pos)
+  else (state.aside ??= new NoteAside()).endPart(mark.onSide, state.closedNotes?.keys() ?? [])
 }
 
 /**

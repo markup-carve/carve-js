@@ -2,7 +2,10 @@
 import { Session } from 'node:inspector/promises'
 
 interface Steps {
-  /** How many blocks of the sources run while `run` does, with the characters that `indexOf` goes over. */
+  /**
+   * How many blocks of the sources run while `run` does, with the characters that `indexOf` goes over and the entries that
+   * `splice` moves.
+   */
   count: (run: () => void) => Promise<number>
   stop: () => Promise<void>
 }
@@ -25,6 +28,23 @@ function searched(run: () => void): number {
   return characters
 }
 
+/** The entries behind each `splice` of an array that move while `run` runs. */
+function shifted(run: () => void): number {
+  const prototype = Array.prototype
+  const { splice } = prototype
+  let entries = 0
+  prototype.splice = function (this: unknown[], start: number, ...rest: unknown[]): unknown[] {
+    entries += this.length - start
+    return Reflect.apply(splice, this, [start, ...rest]) as unknown[]
+  }
+  try {
+    run()
+  } finally {
+    prototype.splice = splice
+  }
+  return entries
+}
+
 /** Starts the count. Only the sources that are loaded behind it are counted exactly. */
 export async function startSteps(): Promise<Steps> {
   const session = new Session()
@@ -34,7 +54,9 @@ export async function startSteps(): Promise<Steps> {
   return {
     async count(run) {
       await session.post('Profiler.takePreciseCoverage')
-      let steps = searched(run)
+      let moved = 0
+      let steps = searched(() => { moved = shifted(run) })
+      steps += moved
       const { result } = await session.post('Profiler.takePreciseCoverage')
       for (const { url, functions } of result) {
         if (!url.includes('/src/')) continue
