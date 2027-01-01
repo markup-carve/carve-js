@@ -1,4 +1,5 @@
-// carve#8736: Markdown export of a fence behind a tab and of raw HTML that starts with empty lines.
+// carve#8736: Markdown export of a fence behind a tab, raw HTML that starts with empty lines and a delimiter row behind
+// a dropped line.
 import { describe, expect, it } from 'vitest'
 import type { DocumentNode } from '../src/ast.ts'
 import { parse } from '../src/api.ts'
@@ -21,6 +22,14 @@ describe('generated shapes of carve#8736', () => {
     ['a\n\n```=html\n\n\n<b>\n```\n\nb\n', 'a\n\n&lt;b&gt;\n\nb\n'],
     ['a\n\n```=html\n\n\n```\n\nb\n', 'a\n\nb\n'],
   ])('leaves out the empty lines at the start of raw HTML: %j', (source, expected) => {
+    expect(markdown(source)).toBe(expected)
+  })
+
+  it.each([
+    ['`y`{=latex}\n:-:\n', ':-:\n'],
+    ['a|b\n`y`{=latex}\n:-:|:-:\n', 'a|b\n:-:\\|:-:\n'],
+    ['a\n`y`{=latex}\n:-:\n', 'a\n\\:-:\n'],
+  ])('escapes a delimiter row by the line written above it: %j', (source, expected) => {
     expect(markdown(source)).toBe(expected)
   })
 })

@@ -117,12 +117,13 @@ function isDelimiterRow(line: string, above: string): boolean {
 }
 
 function protectLines(text: string): string[] {
-  const lines = text.split('\n')
-  let first = true
-  return lines.map((line, at) => {
-    const written = protectLine(line, first)
-    first &&= written === ''
-    if (at === 0 || written.startsWith('\\') || !isDelimiterRow(line, lines[at - 1]!)) return written
+  // An empty line is one whose content was dropped, and it is not written.
+  let above: string | undefined
+  return text.split('\n').map((line) => {
+    const written = protectLine(line, above === undefined)
+    const previous = above
+    if (written !== '') above = line
+    if (previous === undefined || written.startsWith('\\') || !isDelimiterRow(line, previous)) return written
     return written.includes('|') ? written.replace('|', '\\|') : `\\${written}`
   })
 }
