@@ -136,3 +136,17 @@ describe('math over a fence line in a line block', () => {
     expect(written(paragraph({ type: 'math', display: false, value: 'c\n:::\nd' }))[1]).toEqual(['field /children/0/children/0/value'])
   })
 })
+
+describe('an inline source in front of a text that reads as its attributes', () => {
+  const extension = (more: Fields = {}): Fields => node('inline_extension', [], { name: 'x.y', version: '1', fallback: [], ...more })
+  const source = { form: 'inline', name: 'foo', body: 'q' }
+
+  it('C2-W-117: stays in the source beside another loss', () => {
+    const content = [text('a '), extension(), extension({ source, attrs: { classes: ['a b'] } }), text(' '), extension({ source }), text('{:de}')]
+    const document = { type: 'document', astVersion: '3.0', children: [paragraph(...content)],
+      extensions: [{ name: 'x.y', version: '1', required: false, slots: [] }] } as unknown as DocumentNode
+    const { source: written, diagnostics } = writeWithDiagnostics(document)
+    expect(written).toBe('a :foo[q]{class="a b"} :foo[q]\\{:de}\n')
+    expect(diagnostics.map(({ path }) => path)).toEqual(['/children/0/children/1', '/children/0/children/2/attrs'])
+  })
+})

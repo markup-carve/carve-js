@@ -609,7 +609,7 @@ function writeInRounds(unwritten: Unwritten, [document, options, ...rest]: Write
     const refused = lostPlaces(output.diagnostics).filter((path) => kept.includes(path) && !isInlineSourceAt(document, path))
     if (unwritten.places) {
       const scope = documentScope(document, rest[2], rest[6])
-      pushAll(refused, unreadAfter(round, document, output, failed, scope))
+      pushAll(refused, unreadOrEscaped(document, { output, stats }, (written) => unreadAfter(round, document, written, failed, scope)))
       output.diagnostics = withoutShiftedSources(document, output, failed, aloneIn(scope))
     }
     if (refused.length === 0) {
@@ -622,6 +622,20 @@ function writeInRounds(unwritten: Unwritten, [document, options, ...rest]: Write
 
 function aloneIn(scope: SourceScope): SourceForms {
   return { read: (node) => coreReadback(node, scope), write: writeInlineAlone }
+}
+
+/**
+ * What `unread` gives for the written source, or for the one with more escapes: beside a loss a text can stand without
+ * one and read as attributes of the source in front of it. The output takes that source where it gives back them all.
+ */
+function unreadOrEscaped(document: DocumentNode, written: Written, unread: (output: WriteOutput) => string[]): string[] {
+  const { output } = written
+  const refused = unread(output)
+  if (refused.length === 0) return refused
+  const escaped = withoutLiveText(document, written, sourceSpelling).output
+  if (escaped.source === output.source || unread(escaped).length > 0) return refused
+  output.source = escaped.source
+  return []
 }
 
 /** The places of the sources that the write number `round` does not give back. */
