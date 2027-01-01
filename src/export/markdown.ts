@@ -379,7 +379,7 @@ const BLOCKS: NodeHandlers<string, MarkdownState> = {
       return ''
     }
     loss(m.x, node, 'raw-html-escaped', 'Escaped raw HTML in Markdown')
-    const raw = rawParagraphs(escapeRawHtml(node.value))
+    const raw = rawParagraphs(escapeRawHtml(m.quoteDepth > 0 ? node.value : node.value.replace(/^(?:[ \t]*\n)+/u, '')))
     const text = m.quoteDepth > 0 ? raw.replace(/\n$/u, '') : trimEndLine(raw)
     return text === '' ? '' : `${text}\n\n`
   },
