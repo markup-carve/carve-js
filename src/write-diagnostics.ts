@@ -802,9 +802,11 @@ function markerFieldLosses(document: DocumentNode, w: DiagnosticWriter, diagnost
   const moved = new Set<Diagnostic>()
   w.losses.entries.forEach((entry, at) => {
     const node = w.losses.nodes[at]
-    if (node?.type === 'definition_list' && node.attrs === undefined &&
-      node.children.some(child => child.type === 'definition_term' && child.attrs !== undefined) &&
-      entry.code === 'field-unspellable' && entry.message.includes('field attrs of a definition_list')) moved.add(entry)
+    if (node?.type !== 'definition_list' || entry.code !== 'field-unspellable') return
+    for (const field of ['attrs', 'lang'] as const) {
+      if (node[field] === undefined && entry.message.includes(`field ${field} of a definition_list`) &&
+        node.children.some(child => child.type === 'definition_term' && child[field] !== undefined)) moved.add(entry)
+    }
   })
   const kept = diagnostics.filter(entry => !moved.has(entry))
   if (!holdsMarkerField(document, document.extensions)) return kept

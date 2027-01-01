@@ -117,4 +117,12 @@ describe('a supplied tree with a loss', () => {
     const at = '/children/0/children/0/children/0/children/0/children/0/children/0'
     expect(written(table(node('tag', undefined, { name: '<' })))).toEqual(['| #< | x | < | \\< |\n', [`structure ${at}`]])
   })
+
+  it('C2-W-117: reports the language of a first term at the term alone', () => {
+    const list = (fields: Fields): Fields => node('definition_list', [node('definition_term', [text('t')], { lang: 'de' }),
+      node('definition_description', [paragraph(text('x'))])], fields)
+    expect(written(list({}))).toEqual(['{:de}\n:: t\n: x\n', ['field /children/0/children/0/lang']])
+    expect(written(list({ lang: 'fr' }))).toEqual(
+      ['{:fr}\n{:de}\n:: t\n: x\n', ['field /children/0/lang', 'field /children/0/children/0/lang']])
+  })
 })
