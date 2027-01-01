@@ -757,7 +757,8 @@ function newWalk(
     notesDirective: firstNotesDirective(document.children) ?? null,
     numberedFigures: 0, symbols, resolvableLeaves: facts?.resolvableLeaves ?? null, parent: null,
     markupLine: facts?.markupLine ?? null, renderers, admitted, rendered: false, extensionDepth: 0, noteOwner: 0,
-    snippets: facts?.snippets ?? true, deep: facts === null || facts.snippets || facts.includes.length > 0,
+    snippets: facts?.snippets ?? true,
+    deep: facts === null || facts.snippets || facts.includes.some((node) => node.children !== undefined),
   }
 }
 
