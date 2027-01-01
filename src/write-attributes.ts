@@ -2,7 +2,7 @@
 import {
   ATTR_QUOTE, CELL_PIPE, CLOSE_BRACE, CODE_MARK, ESCAPE_MARK, NONBARE_KEY_STARTS, OPEN_BRACE, needsAttributeQuote,
 } from './write-tables.ts'
-import { forEachSlot, isQualifiedExtension, type Node } from './ast.ts'
+import { forEachSlot, type Node } from './ast.ts'
 import { BACKSLASH, QUOTE_MARK, UNDERSCORE } from './chars.ts'
 import { isAsciiLetter, isAsciiNameCharacter, isAsciiPunctuation } from './unicode.ts'
 
@@ -111,9 +111,16 @@ export function braceBlock(node: Node, extra?: BlockParts): string {
 /** C2-I-030: a language tag is empty or runs of letters and digits joined by single hyphens. */
 export const LANGUAGE = /^(?:[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)?$/u
 
+/** Whether the attribute block of `node` has its id, its classes and its language in a form that reads back. */
+function fitsOneLine({ attrs, lang }: Node): boolean {
+  return (lang === undefined || LANGUAGE.test(lang)) && attrs?.id?.includes('\n') !== true &&
+    attrs?.classes?.some((name) => name.includes('\n')) !== true
+}
+
 /** C2-W-050, C2-W-117: `node` as an attribute block of one line can hold it. Another block would read as text and take the
- * source of an extension with it. */
+ * node with it. */
 function onOneLine(node: Node): Node {
+  if (fitsOneLine(node)) return node
   const { attrs, lang, ...rest } = node
   const host: Node = rest
   if (attrs !== undefined) {
@@ -126,7 +133,7 @@ function onOneLine(node: Node): Node {
 }
 
 function partsBlock(supplied: Node, extra: BlockParts | undefined): string {
-  const node = isQualifiedExtension(supplied) ? onOneLine(supplied) : supplied
+  const node = onOneLine(supplied)
   const attrs = node.attrs
   const parts: string[] = []
   if (attrs !== undefined) idPart(attrs.id, parts, extra)

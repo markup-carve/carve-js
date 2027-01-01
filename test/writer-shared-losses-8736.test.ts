@@ -57,3 +57,18 @@ describe('a span beside a lost break or blank takes the escapes it takes alone',
     expect(write(block)).toEqual([source, losses])
   })
 })
+
+describe('an id, a class or a language without a spelling costs only its field', () => {
+  const div = (fields: object): Block => ({ type: 'div', children: [paragraph(text('x'))], ...fields })
+  it.each<[string, Block, string, string[]]>([
+    ['a line feed in the id', div({ attrs: { id: 'i\nj' } }), '{id="i j"}\n:::\nx\n:::\n', ['field /0/attrs']],
+    ['a line feed in a class', div({ attrs: { classes: ['a\nb'] } }), '{class="a b"}\n:::\nx\n:::\n', ['field /0/attrs']],
+    ['a language with a brace', div({ lang: 'x}' }), ':::\nx\n:::\n', ['field /0/lang']],
+    ['a language with a space beside an id', div({ lang: 'a b', attrs: { id: 'i' } }), '{#i}\n:::\nx\n:::\n', ['field /0/lang']],
+    ['a line feed in the id of a table', { ...row([text('x')]), attrs: { id: 'i\nj' } } as Block, '{id="i j"}\n| x |\n', ['field /0/attrs']],
+    ['a line feed in the class of a span', paragraph({ type: 'span', attrs: { classes: ['a\nb'] }, children: [text('x')] }),
+      '[x]{class="a b"}\n', ['field /0/0/attrs']],
+  ])('%s', (_, block, source, losses) => {
+    expect(write(block)).toEqual([source, losses])
+  })
+})
