@@ -72,3 +72,22 @@ describe('an id, a class or a language without a spelling costs only its field',
     expect(write(block)).toEqual([source, losses])
   })
 })
+
+describe('a lost node has one report, at the node', () => {
+  const item = (...children: Inline[]): Block => ({ type: 'list', marker: { kind: 'bullet', char: '-' }, spacing: 'tight',
+    children: [{ type: 'list_item', children: [paragraph(...children)] }] })
+  const broken = (type: 'soft_break' | 'hard_break', fields: object): Inline => ({ type, ...fields })
+  const quote = (format: string): Block => ({ type: 'block_quote', children: [paragraph(text('k'))],
+    caption: { type: 'caption', children: [{ type: 'raw_block', format, value: 'a' }] } })
+  it.each<[string, Top, string, string[]]>([
+    ['a soft break with a class at the end', paragraph(text('w'), broken('soft_break', { attrs: { classes: ['x'] } })), 'w\n', ['structure /0/1']],
+    ['a soft break with an id at the start of an item', item(broken('soft_break', { attrs: { id: 'q' } }), text('x')), '- x\n',
+      ['structure /0/0/0/0']],
+    ['each field of a break that stays', paragraph(text('q'), broken('hard_break', { attrs: { classes: ['x'] }, lang: 'en' }), text('w')),
+      'q\\\nw\n', ['field /0/1/attrs', 'field /0/1/lang']],
+    ['a class of a soft break that stays', paragraph(text('q'), broken('soft_break', { attrs: { classes: ['x'] } }), text('w')),
+      'q\nw\n', ['field /0/1/attrs']],
+  ])('%s', (_, block, source, losses) => {
+    expect(write(block)).toEqual([source, losses])
+  })
+})

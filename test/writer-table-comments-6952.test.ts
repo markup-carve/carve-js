@@ -183,9 +183,9 @@ describe('carve-js#6952: what is lost beside a comment in front of the rows', ()
       ['/0/0', '/0/1/0/0/0/0', '/0/caption/0/1'])
   })
 
-  it('names the field of a break that stands in the caption', () => {
+  it('names each field of a break that stands in the caption', () => {
     expect(written(1, [comment('c'), body(row(cell(text('a'))))], caption(text('v'), styled, text('w'))).losses).toEqual(
-      ['structure /0', 'field /caption/0/1/attrs'])
+      ['structure /0', 'field /caption/0/1/attrs', 'field /caption/0/1/dir'])
   })
 
   it('keeps the escapes of a caption whose text reads as math', () => {
