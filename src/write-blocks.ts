@@ -218,7 +218,8 @@ function beforeDelimiter(nodes: readonly Node[], text: string): string {
 
 /** C2-I-102, C2-W-160: no line ending stands behind a hard break that ends the label. */
 function leafLabel(w: Writer, { children }: LeafExtensionNode, flags: number): string {
-  const label = beforeDelimiter(children, writeInlines(w, children, flags))
+  // C2-W-080: the bare line ending of a hard-break block is no spelling in a label.
+  const label = beforeDelimiter(children, writeInlines(w, children, flags & ~BARE_BREAKS))
   return children.at(-1)?.type === 'hard_break' && label.endsWith('\\\n') ? `${label.slice(0, -1)} ` : label
 }
 

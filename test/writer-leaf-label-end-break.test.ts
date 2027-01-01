@@ -10,6 +10,9 @@ describe('a hard break at the end of a leaf label', () => {
     ['with attributes', '::foo[a\\ ]{#i .k}\n'],
     ['behind another break', '::foo[a\\ b\\ ]\n'],
     ['in a quote', '> ::foo[a\\ ]\n'],
+    ['behind a backslash', '::foo[a\\\\\\ ]\n'],
+    ['in a hard-break block', '::: \\\n::foo[a\\ ]\n:::\n'],
+    ['behind a backslash in a hard-break block', '::: \\\n::foo[a\\\\\\ b\\ ]\n:::\n'],
   ])('stays on its line: %s', (_name, source) => {
     const { source: written, diagnostics } = writeWithDiagnostics(parse(source))
     expect({ written, diagnostics }).toEqual({ written: source, diagnostics: [] })
