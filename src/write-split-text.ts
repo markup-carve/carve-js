@@ -19,6 +19,7 @@ import { hasInlineSource } from './write-source-places.ts'
 import { isUnmarked } from './write-split-lines.ts'
 import { withKeptLinks } from './write-lost-links.ts'
 import { unreportedLineEnds } from './write-lost-breaks.ts'
+import { unreportedParts } from './write-lost-parts.ts'
 import { unreportedNames } from './write-lost-names.ts'
 import { lossOf } from './write-state.ts'
 import { ESCAPE_MARK } from './write-tables.ts'
@@ -646,8 +647,9 @@ function reportedAround(leaves: readonly SplitLeaf[], reported: ReadonlySet<stri
  */
 export function withLossReports(...args: Parameters<typeof withKeptLinks>): Written {
   const [document, options, , write] = args
-  const written = withSplitTextReports(document, withKeptLinks(...args))
-  const { output } = written
+  const split = withSplitTextReports(document, withKeptLinks(...args))
+  const output = { ...split.output, diagnostics: withoutRepeats(split.output.diagnostics) }
+  const written = { ...split, output }
   let { stats } = written
   const rewrite = (copy: DocumentNode): Written => {
     const other = withKeptLinks(copy, options, write(copy, options), write)
@@ -656,9 +658,20 @@ export function withLossReports(...args: Parameters<typeof withKeptLinks>): Writ
   }
   const authored = new Set(options?.layout?.nodes.flatMap(({ path, rawRef }) => rawRef === undefined ? [] : [path]))
   const names = unreportedNames(document, written, rewrite, authored)
-  const added = new Map([...names, ...unreportedLineEnds(document, output.diagnostics)])
+  const added = new Map([...names, ...unreportedParts(document, output.diagnostics),
+    ...unreportedLineEnds(document, output.diagnostics)])
   return added.size === 0 ? { ...written, stats }
     : { ...written, stats, output: { ...output, diagnostics: withLosses(document, output.diagnostics, added) } }
+}
+
+/** Two steps of the write can name the same loss. */
+function withoutRepeats(diagnostics: Diagnostic[]): Diagnostic[] {
+  const named = new Set<string>()
+  return diagnostics.filter(({ code, path }) => {
+    if (path === undefined) return true
+    const key = `${code} ${path}`
+    return !named.has(key) && named.add(key)
+  })
 }
 
 function withSplitTextReports(document: DocumentNode, written: Written): Written {
