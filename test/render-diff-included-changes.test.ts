@@ -77,6 +77,15 @@ describe('renderDiff of a change in an included file', () => {
     expect(renderDiff(without, empty)).toBe(`<p>top</p>\n${block(DEL, '{{ f }}')}`)
   })
 
+  it('writes an unexpanded include on the opening line of its item as render does', () => {
+    const lead = (text: string): string => `<ul>\n  <li>${text}\n  </li>\n</ul>`
+    expect(renderDiff(read('- {{ f }}\n\n  old\n'), read('- {{ f }}\n\n  new\n')))
+      .toBe(lead(`{{ f }}\n    <p>${DEL}old</del>${INS}new</ins></p>`))
+    expect(renderDiff(read('- {{ f }}\n', NEW), read('- {{ f }}\n')))
+      .toBe(lead(`${INS}{{ f }}</ins>\n    ${DEL}\n      <p>new text</p>\n    </del>`))
+    expect(renderDiff(read('- a\n'), read('- a\n- {{ f }}\n'))).toBe(`<ul>\n  <li>a</li>\n  <li>${INS}{{ f }}</ins></li>\n</ul>`)
+  })
+
   it('keeps the ids and sections of included headings', () => {
     const file = (word: string): Files => ({ f: `# H\n\n${word}\n` })
     expect(diff('a </#H>\n\n{{ f }}\n', {}, file('old'), file('new'))).toBe('<p>a <a href="#H">H</a></p>\n' +
