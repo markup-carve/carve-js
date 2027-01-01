@@ -331,15 +331,20 @@ function betweenTicks(text: string): string[] {
   })
 }
 
+function holdsInlines(node: Node): boolean {
+  return INLINE_TYPES.has(node.type) && (childNodes(node).length > 0 || (node.type === 'inline_extension' && node.source !== undefined))
+}
+
 /** Stands behind each text in `textBelow`. */
 const TEXT_END = '\uE000'
 
-/** The texts in `nodes` and below them, as one. */
+/** The texts in `nodes` and below them, and the sources of their extensions, as one. */
 function textBelow(nodes: readonly Node[]): string {
   let text = ''
   const pending = [...nodes].reverse()
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     if (node.type === 'text') text += node.value + TEXT_END
+    else if (node.type === 'inline_extension' && node.source?.form === 'inline') text += `:${node.source.name}[${node.source.body}]`
     else pushAll(pending, [...childNodes(node)].reverse())
   }
   return text
@@ -425,7 +430,7 @@ class Expected {
 
   /** Notes what stands between two backtick runs of one length in the texts of `nodes`, and which marks they hold. */
   private quote(nodes: readonly Node[], parent: Node): void {
-    if (!INLINE_TYPES.has(parent.type) && nodes.some((node) => INLINE_TYPES.has(node.type) && childNodes(node).length > 0)) {
+    if (!INLINE_TYPES.has(parent.type) && nodes.some(holdsInlines)) {
       for (const value of betweenTicks(textBelow(nodes))) if (value.includes(TEXT_END)) this.quotedLetters.add(lettersOf(value))
     }
     const text = nodes.map((node) => node.type === 'text' ? node.value : '').join('')
