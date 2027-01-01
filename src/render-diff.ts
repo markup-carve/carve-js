@@ -381,6 +381,9 @@ function captionInlines(caption: CaptionNode): Inline[] | null {
   return child?.type === 'paragraph' ? child.children : null
 }
 
+/** Raw HTML in a caption can hold `</caption>` too, but what follows it is no line of the table. */
+const CAPTION_END = /<\/caption>(?=\n(?: {2}<(?:colgroup|thead|tbody|tfoot)[ >]|<\/table>))/u
+
 /**
  * The content of the caption of `node` in its HTML: that of a table stands before its cells, any other last in its figure,
  * on a line of its own. A figure or raw HTML in it stands deeper or within a line.
@@ -389,7 +392,7 @@ function ownCaption(node: Node, html: string): { at: number, text: string } | nu
   const table = node.type === 'table'
   const open = table ? html.indexOf('<caption') : html.lastIndexOf('\n  <figcaption')
   const at = open < 0 ? 0 : html.indexOf('>', open) + 1
-  const end = at === 0 ? -1 : table ? html.indexOf('</caption>', at) : html.lastIndexOf('</figcaption>')
+  const end = at === 0 ? -1 : table ? html.slice(at).search(CAPTION_END) + at : html.lastIndexOf('</figcaption>')
   return end < at ? null : { at, text: html.slice(at, end) }
 }
 
