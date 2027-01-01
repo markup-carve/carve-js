@@ -99,4 +99,11 @@ describe('a supplied tree', () => {
     // In a cell the line feed is a space.
     expect(written(table(content))[1]).toContain(`structure ${'/children/0'.repeat(5)}/children/3`)
   })
+
+  it('C2-I-042, C2-W-117: reports no class with a carriage return, which reads back', () => {
+    const lost = { ...paragraph(text('k')), dir: 'rtl' }
+    const losses = (name: string): string[] => written({ ...paragraph(text('s')), attrs: { classes: [name] } }, lost)[1]
+    expect(losses('a\rb')).toEqual(['field /children/1/dir'])
+    for (const name of ['a b', 'a\tb', 'a\nb']) expect(losses(name)).toContain('field /children/0/attrs')
+  })
 })

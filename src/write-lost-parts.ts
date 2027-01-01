@@ -31,8 +31,8 @@ function takenIn(nodes: readonly Node[], known: Map<Node, boolean>): Set<number>
   return found
 }
 
-/** C2-I-042: the source gives a class with white space back as two. */
-const holdsSplitClass = (node: Node): boolean => node.attrs?.classes?.some((name) => /[ \t\r\n]/u.test(name)) === true
+/** C2-I-042: the source splits a class at a space or a tab; a line feed ends its attribute block (C2-W-117). */
+const holdsSplitClass = (node: Node): boolean => node.attrs?.classes?.some((name) => /[ \t\n]/u.test(name)) === true
 
 type Part = 'dir' | 'attrs' | null
 
