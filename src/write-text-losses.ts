@@ -1,10 +1,12 @@
 // C2-W-117, C2-W-124: losses that no comparison names on its own: texts that read back changed beside another loss, and
 // what a line end takes. Only nodes that stand in the source are reported.
-import { childNodes, type DocumentNode, forEachSlot, inlineTitleOf, isBreak, isInlineParent, isQualifiedExtension, type Node, pointerToken,
-  type TableNode, type TextNode, writtenCaption } from './ast.ts'
+import { childNodes, type DocumentNode, type ExtensionDeclaration, forEachSlot, inlineTitleOf, isBreak, isInlineParent,
+  isQualifiedExtension, type Node, pointerToken, type TableNode, type TextNode, writtenCaption } from './ast.ts'
 import { nodeAtPointer } from './annotation-text.ts'
 import { pushAll } from './arrays.ts'
 import { addFinding, type Diagnostic, standIn } from './diagnostics.ts'
+import { declarationOf } from './extensions/declaration.ts'
+import type { ExtensionDefinition } from './extensions/types.ts'
 import { CommentedNodes, intactNodes, type Loss, type Placed, type Slots } from './write-comment-losses.ts'
 import { isIgnoredData, ownData } from './write-compare-values.ts'
 import { contentLength } from './write-leaf-end.ts'
@@ -265,16 +267,26 @@ function usedNames(document: DocumentNode): Set<string> {
   return used
 }
 
+/** C2-W-167, C2-A-017: whether a parse with `definitions` declares `entry` as it stands; one without its extension has no say. */
+function declaredAgain(entry: ExtensionDeclaration, definitions: readonly ExtensionDefinition[]): boolean {
+  const definition = definitions.find(({ name }) => name === entry.name)
+  if (definition === undefined) return true
+  const again = declarationOf(entry.name, definition.version, definition)
+  return again.version === entry.version && again.required === entry.required && again.slots.length === entry.slots.length &&
+    again.slots.every((slot, at) => slot === entry.slots[at])
+}
+
 /**
  * C2-W-117: the loss of the declared extensions, which no source spells. A parse declares the name of each extension node
  * again (C2-X-002), and what is lost of a node or of its `data` is reported there. C2-A-193 and C2-A-214 ignore their namespaces.
  */
-export function declarationLosses(document: DocumentNode): Diagnostic[] {
+export function declarationLosses(document: DocumentNode, definitions: readonly ExtensionDefinition[] = []): Diagnostic[] {
   const declared = (document.extensions ?? []).filter(({ name, version }) =>
     !(name === 'carve.range' && version === '1') && !isIgnoredData(name))
   if (declared.length === 0) return []
   const used = usedNames(document)
-  return declared.some(({ name }) => !used.has(name)) ? [rootLoss('the document extensions', '/extensions')] : []
+  return declared.some((entry) => !used.has(entry.name) || !declaredAgain(entry, definitions))
+    ? [rootLoss('the document extensions', '/extensions')] : []
 }
 
 /** The places of those `nodes` that a loss stands at, or at a field of. */
