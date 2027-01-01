@@ -1,4 +1,4 @@
-// C2-W-088: one cell that a pipe table cannot hold costs the other rows no further write.
+// C2-W-088: one cell that a pipe table cannot hold costs the other rows no further write and no comparison of their letters.
 import { describe, expect, it, vi } from 'vitest'
 import type { DocumentNode } from '../src/ast.ts'
 import { buildSource } from '../src/ast-blocks.ts'
@@ -58,5 +58,10 @@ describe.each(Object.entries(ROWS_OF))('one lost cell above %s', (_name, row) =>
   it('writes each row as often as without it', () => {
     expect(whole.writes).toBeGreaterThan(0)
     expect(lossy.writes).toBe(whole.writes)
+  })
+
+  it('reads each row once more and compares no letters of it', () => {
+    expect(lossy.reads).toBeLessThanOrEqual(whole.reads + 1)
+    expect(lossy.compares).toBe(0)
   })
 })
