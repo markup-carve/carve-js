@@ -1,4 +1,5 @@
 // Stage B writer group repair and diagnostic accounting.
+import { treesEqual } from './ast-json.ts'
 import { pushAll } from './arrays.ts'
 import {
   BRACKET_OPEN, CODE_MARK, LINE_COMMENT, NOTE_PREFIX,
@@ -738,6 +739,7 @@ function firstOfRepeatedBreaks(group: readonly Node[]): Set<Node> {
 function reportCollapsedInlines(w: RepairWriter, expected: readonly Node[], actual: readonly Node[],
   survivingBreaks: ReadonlySet<Node>): void {
   const pending: [Node, Node][] = []
+  const splitOff = new Map<Node, readonly Node[]>()
   for (let at = 0; at < Math.min(expected.length, actual.length); at++) {
     const tree = expected[at]
     const read = actual[at]
@@ -751,21 +753,35 @@ function reportCollapsedInlines(w: RepairWriter, expected: readonly Node[], actu
     forEachSlot(tree, (children, path) => {
       const readChildren = slots.get(path) ?? []
       if (children.length > 1 && readChildren.length === 1 && readChildren[0]?.type === 'text') {
-        reportCollapsedSlot(w, tree, children, survivingBreaks)
+        reportCollapsedSlot(w, tree, children, survivingBreaks, splitOff.get(read) ?? [])
       } else {
+        // C2-W-124: a line feed in a value splits a line of a line block, and what stands behind it reads back in the next ones.
+        const extra = tree.type === 'line_block' ? readChildren.length - children.length : 0
         for (let at = 0; at < Math.min(children.length, readChildren.length); at++) {
           const tree = children[at]
           const read = readChildren[at]
-          if (tree !== undefined && read !== undefined) pending.push([tree, read])
+          if (tree === undefined || read === undefined) continue
+          pending.push([tree, read])
+          if (extra > 0) splitOff.set(read, readChildren.slice(at + 1, at + 1 + extra).flatMap(childNodes))
         }
       }
     })
   }
 }
 
+/** The `nodes` that `read` does not hold. */
+function missingFrom(nodes: readonly Node[], read: readonly Node[]): readonly Node[] {
+  const left = [...read]
+  return nodes.filter((node) => {
+    const at = left.findIndex((other) => treesEqual(node, other))
+    if (at >= 0) left.splice(at, 1)
+    return at < 0
+  })
+}
+
 /** A single parsed text can hide nodes or incompatible fields of adjacent text. */
 function reportCollapsedSlot(w: RepairWriter, owner: Node,
-  children: readonly Node[], survivingBreaks: ReadonlySet<Node>): void {
+  children: readonly Node[], survivingBreaks: ReadonlySet<Node>, splitOff: readonly Node[]): void {
   if (children.every((child) => child.type === 'text') && children.some(hasTextFields)) {
     const leading = children[0]
     if (leading?.type === 'text' && leading.value.length > 0 && leading.value.trim() === '' &&
@@ -779,7 +795,7 @@ function reportCollapsedSlot(w: RepairWriter, owner: Node,
   }
   const collapsed = children.filter((child) => child.type !== 'text' && !survivingBreaks.has(child))
   if (collapsed.length <= 1 && collapsed[0]?.type !== 'comment') return
-  for (const child of collapsed) loseUnread(w, child, null)
+  for (const child of missingFrom(collapsed, splitOff)) loseUnread(w, child, null)
 }
 
 /** Adjacent text with incompatible fields coalesces to one node on readback. */

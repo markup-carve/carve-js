@@ -131,4 +131,12 @@ describe('a supplied tree with a loss', () => {
     const table = node('table', [node('table_body', [comment])], { columns: [node('table_column')] })
     expect(written(table)[0]).toBe('{table body-rows=0}\n```csv\n```\n')
   })
+
+  it('C2-W-117, C2-W-124: reports only the math that a line feed of its value splits in a line block', () => {
+    const math = node('math', undefined, { value: 'c\nd', display: false })
+    const line = (...children: unknown[]): Fields => node('line_block', [node('line', children)])
+    const mark = node('emphasis', [text('y')])
+    expect(written(line(math, mark))).toEqual(['::: |\n$`c\nd`/y/\n:::\n', ['structure /children/0/children/0/children/0']])
+    expect(written(line(mark, math, mark))[1]).toContain('structure /children/0/children/0/children/1')
+  })
 })
