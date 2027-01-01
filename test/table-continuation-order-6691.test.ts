@@ -22,8 +22,9 @@ describe('continuation fragments under a spanned cell (carve#6691)', () => {
 
   it('joins the fragments of each row of a table column by column', () => {
     const html = render('| a | < |\n+ b | c |\n+ d | e |\n| ^ | < |\n+ f | g |\n+ h | i |\n')
-    expect(html).toContain('<td colspan="2">a b d c e</td>')
-    expect(html).toContain('<td colspan="2">^ f h g i</td>')
+    // C2-B-172, C2-B-184: the second row joins the cell, which holds its own positions first (carve#8906).
+    expect(html).toContain('<td rowspan="2" colspan="2">a b d c e f h g i</td>')
+    expect(render('| a | < |\n+ b | c |\n+ d | e |\n| \\^ | < |\n+ f | g |\n+ h | i |\n')).toContain('<td colspan="2">^ f h g i</td>')
   })
 
   it('places a node of a fragment that a wider cell reads out of source order', () => {

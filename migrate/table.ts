@@ -85,9 +85,7 @@ function normalizeSpans(groups: Fields[]): void {
       nodeList(row['children']).forEach((cell, columnIndex) => {
         // C2-B-174: no span crosses from the body into the foot; 0.1 joined that mark, 0.2 reads it as text.
         if (rowIndex === 0 && group['type'] === 'table_foot' && cell['span'] === 'rowspan') return markText(cell, '^')
-        if (!joinsNothing(cell, nodeList(row['children'])[columnIndex - 1], nodeList(rows[rowIndex - 1]?.['children'])[columnIndex])) {
-          return
-        }
+        if (!joinsNothing(nodeList(row['children']), nodeList(rows[rowIndex - 1]?.['children']), columnIndex)) return
         delete cell['span']
         if (nodeList(cell['children']).length === 0) cell['children'] = [{ type: 'cell_paragraph', children: [] }]
       })
@@ -95,11 +93,27 @@ function normalizeSpans(groups: Fields[]): void {
   }
 }
 
-/** C2-B-172, C2-B-173: a `<` with no cell to its left or behind a row span, a `^` with no cell above or below a column span. */
-function joinsNothing(cell: Fields, left: Fields | undefined, above: Fields | undefined): boolean {
-  if (cell['span'] === 'colspan') return left === undefined || left['span'] === 'rowspan'
-  if (cell['span'] !== 'rowspan') return false
-  return above === undefined || above['span'] === 'colspan' || (integer(above['colspan']) ?? 1) > 1
+/** The number of columns of the cell at `column`: itself and the `<` marks behind it, or its count. */
+function columnsOf(cells: Fields[], column: number): number {
+  let count = 1
+  while (cells[column + count]?.['span'] === 'colspan') count++
+  return Math.max(count, integer(cells[column]?.['colspan']) ?? 1)
+}
+
+/**
+ * C2-B-172, C2-B-173: a `<` with no cell to its left or behind a row span, a `^` with no cell above, and below a cell of
+ * several columns a `^` outside its first column or without the run of `<` marks for the other ones. That run joins too.
+ */
+function joinsNothing(cells: Fields[], above: Fields[], column: number): boolean {
+  const span = cells[column]?.['span']
+  if (span === 'colspan') {
+    const left = cells[column - 1]
+    return left === undefined || (left['span'] === 'rowspan' && columnsOf(above, column - 1) === 1)
+  }
+  if (span !== 'rowspan') return false
+  if (above[column] === undefined || above[column]['span'] === 'colspan') return true
+  const width = columnsOf(above, column)
+  return width > 1 && columnsOf(cells, column) !== width
 }
 
 /** C2-B-173: a span mark that joins nothing is an ordinary cell that holds the mark as text. */

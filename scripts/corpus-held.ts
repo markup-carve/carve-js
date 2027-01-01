@@ -21,6 +21,10 @@ export const HELD: ReadonlyMap<string, { fields: readonly string[], fix: string 
   ['CC-9403', { fields: ['carve', 'diagnosticsComplete'], fix: 'carve#8736: a span beside a loss keeps too few escapes' }],
   ['CC-8780', { fields: ['diagnosticsComplete', 'diagnosticsOrdered'],
     fix: 'carve#8935: C2-W-167 reports the declaration beside the root data, as CC-9624 states; the pin is older' }],
+  ...[['CC-1456', ['carve', 'diagnostics:field-unspellable']],
+    ['CC-9491', ['carve', 'diagnostics:field-unspellable', 'diagnosticsComplete', 'diagnosticsOrdered']]].map(([id, fields]) =>
+    [id, { fields, fix: 'carve#8906: C2-W-145 writes a cell with both counts with the marks of both, as the newer case states' }] as
+      [string, { fields: string[], fix: string }]),
   ['CC-9390', { fields: ['carve'], fix: 'carve#8736: a percent comment in a span takes the longer spelling' }],
 ])
 
