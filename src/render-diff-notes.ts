@@ -39,20 +39,22 @@ function inTemplate(node: Node, included: ReadonlySet<Node> | undefined): node i
  */
 export function definitionRuns(steps: readonly Step<Node>[], included: ReadonlySet<Node> | undefined): Step<Node>[] {
   const out: Step<Node>[] = []
-  let last: Node | undefined
+  let kind: Node['type'] | undefined
   let run: DocumentNode['children'] = []
   for (const step of steps) {
     const { next } = step
-    if (next === undefined || !inTemplate(next, included)) out.push(step)
-    else {
-      if (next.type !== last?.type) {
-        run = []
-        out.push({ kind: step.kind === 'same' ? 'same' : 'new', next: { type: 'document', astVersion: '', children: run } })
-      }
-      // C2-H-215: the template of an included definition carries its scope.
-      run.push(included?.has(next) === true ? { type: 'include', path: '', children: [next] } : next)
+    if (next === undefined || !inTemplate(next, included)) {
+      out.push(step)
+      if (next !== undefined) kind = undefined
+      continue
     }
-    last = next ?? last
+    if (next.type !== kind) {
+      run = []
+      out.push({ kind: step.kind === 'same' ? 'same' : 'new', next: { type: 'document', astVersion: '', children: run } })
+    }
+    // C2-H-215: the template of an included definition carries its scope.
+    run.push(included?.has(next) === true ? { type: 'include', path: '', children: [next] } : next)
+    kind = next.type
   }
   return out
 }

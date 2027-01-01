@@ -4,6 +4,7 @@ import { foldLabel } from '../../src/index.ts'
 import {
   attr, classList, content, elements, has, ignoredCarrier, isBlank, isElement, isRawSpan, isText, type HtmlContext, type NoteEntry,
 } from './html-dom.ts'
+import { treatment } from './html-elements.ts'
 import { append } from '../../src/append.ts'
 
 /**
@@ -82,7 +83,7 @@ function trimBeforeBacklinks(item: Html.Element): void {
 }
 
 function isLiteral(node: Html.Element): boolean {
-  return node.tagName === 'pre' || node.tagName === 'code' || isRawSpan(node)
+  return node.tagName === 'pre' || node.tagName === 'code' || isRawSpan(node) || treatment(node) === 'raw'
 }
 
 /** C2-H-091: the backlinks a render adds to the last paragraph of a note, or as a paragraph of their own. */

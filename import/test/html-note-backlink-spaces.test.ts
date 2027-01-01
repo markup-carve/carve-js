@@ -26,6 +26,11 @@ describe('the spaces before a backlink of a note', () => {
     expect(imported(note(`<p><code>a ${BACK}b</code></p>`))[0]).toContain('a b')
   })
 
+  it('stay in raw HTML', () => {
+    const raw = `<object>a ${BACK}b</object>`
+    expect(importDocument(note(raw), { from: 'html', rawHtml: true }).source).toContain('<object>a <a data-footnote-backref="">')
+  })
+
   it('stay outside a note', () => {
     expect(imported(`<p>a ${BACK}b</p>`)[0]).toBe('a b\n')
   })

@@ -1,6 +1,6 @@
 // C2-H-178, C2-H-216: under `roundtrip` a run of definitions of the after tree is one template in the change view too.
 import { describe, expect, it } from 'vitest'
-import { parse, render, renderDiff } from '../public/index.ts'
+import { type DocumentNode, parse, render, renderDiff } from '../public/index.ts'
 
 const diff = (before: string, after: string): string => renderDiff(parse(before), parse(after), { roundtrip: true })
 const templates = (html: string): string[] => html.match(/<template[^]*?<\/template>/g) ?? []
@@ -29,5 +29,16 @@ describe('the definition runs of a diff', () => {
     ['a section', '# h\n\nx', '# h\n\n{$v}: k\n\n{$w}: l\n\ny'],
   ])('writes the templates of render: %s', (_name, before, after) => {
     expect(templates(diff(before, after))).toEqual(templates(render(after, { roundtrip: true })))
+  })
+
+  it.each([
+    ['an included abbreviation in front', '{{ f }}\n\n*[B]: b'],
+    ['an included abbreviation between', '*[A]: a\n\n{{ f }}\n\n*[B]: b'],
+  ])('writes the templates of render: %s', (_name, definitions) => {
+    const read = (source: string): DocumentNode => parse(source, { includes: { resolver: () => ({ text: '*[H]: z\n', id: 'f' }) } })
+    const after = read(`${definitions}\n\ny`)
+    const html = renderDiff(read(`${definitions}\n\nx`), after, { roundtrip: true })
+    expect(templates(html)).toEqual(templates(render(after, { roundtrip: true })))
+    expect(html).toContain('*[B]: b')
   })
 })
