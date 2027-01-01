@@ -158,7 +158,7 @@ function rawBlock(node: Html.ChildNode): Block {
 function treatedBlock(node: Html.Element, context: HtmlContext): Block[] | undefined {
   const kind = treatment(node)
   if (kind === 'drop') return node.tagName === 'head' ? head(node, context) : dropElement(node, context)
-  if (kind === 'raw' || isRawSpan(node)) return rawElement(node, context)
+  if (kind === 'raw') return rawElement(node, context)
   if (kind === 'unwrap' || isOrphan(node)) {
     if (node.tagName !== 'html' && node.tagName !== 'body') report(context, node, 'import-element-mapped', `HTML ${node.tagName} unwrapped`)
     return blockChildren(node, context)

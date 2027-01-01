@@ -1,6 +1,6 @@
 // Shared HTML reader predicates and attribute cleanup.
 import { type DefaultTreeAdapterTypes as Html } from 'parse5'
-import { type MappedAttrs, content, isBlank, isComment, isElement, isRawSpan, isText, withoutKeys } from './html-dom.ts'
+import { type MappedAttrs, content, isBlank, isComment, isElement, isText, withoutKeys } from './html-dom.ts'
 import { isBlockElement, treatment } from './html-elements.ts'
 
 export function isPhrasing(node: Html.ChildNode): boolean {
@@ -8,9 +8,12 @@ export function isPhrasing(node: Html.ChildNode): boolean {
   return isElement(node) && !isBlockElement(node) && !isDisplayImage(node)
 }
 
-/** C2-M-065: a comment and a raw element stand among blocks on their own, or inside a run of inline content. */
+/**
+ * C2-M-065: a comment and a raw element stand among blocks on their own, or inside a run of inline content. A raw span
+ * is inline content itself (C2-H-186).
+ */
 export function isRaw(node: Html.ChildNode): boolean {
-  return isComment(node) || (isElement(node) && (treatment(node) === 'raw' || isRawSpan(node)))
+  return isComment(node) || (isElement(node) && treatment(node) === 'raw')
 }
 
 function isDisplayImage(node: Html.Element): boolean {
