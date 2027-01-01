@@ -81,4 +81,22 @@ describe('a supplied tree', () => {
     expect(losses).toHaveLength(1)
     expect(new Set(losses).size).toBe(losses.length)
   })
+
+  it.each([
+    ['a text', text('\nx ')],
+    ['a code span', node('code', undefined, { value: 'p\nq' })],
+    ['a braced comment', comment('braced', 'p\nq')],
+    ['the text of a mark', strong(text('p\nq'))],
+    ['a break in a mark', strong(text('p'), soft, text('q'))],
+    ['the text of an image', node('image', undefined, { src: '/u', alt: 'p\nq' })],
+    ['a citation', node('citation_group', [], { raw: '[p\n@q]' })],
+  ])('C2-W-117: takes the line of a line comment to end in %s', (_name, between) => {
+    const content = [text('x '), comment('line', 'n'), between, comment('braced', 'c'), text('y')]
+    const [source, losses] = written(paragraph(...content))
+    expect(source).toMatch(/\n.*\{% c %\}y\n$/u)
+    expect(losses).not.toEqual([])
+    expect(losses).not.toContain('structure /children/0/children/3')
+    // In a cell the line feed is a space.
+    expect(written(table(content))[1]).toContain(`structure ${'/children/0'.repeat(5)}/children/3`)
+  })
 })

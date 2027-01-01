@@ -4,14 +4,29 @@ import { type DocumentNode, forEachSlot, isBreak, isInlineParent, type Node } fr
 import type { Diagnostic } from './diagnostics.ts'
 import { writesSlotOf } from './write-code-runs.ts'
 
+/** Whether the source of a node ends a line, in a break or in a written value. `known` keeps the answers of the nodes below. */
+function endsLine(node: Node, known: Map<Node, boolean>): boolean {
+  const found = known.get(node)
+  if (found !== undefined) return found
+  const value = 'value' in node ? node.value : node.type === 'image' ? node.alt : node.type === 'citation_group' ? node.raw : undefined
+  let ends = isBreak(node) || typeof value === 'string' && value.includes('\n')
+  forEachSlot(node, (children, step) => {
+    ends ||= writesSlotOf(node, step) && children.some((child) => endsLine(child, known))
+  })
+  known.set(node, ends)
+  return ends
+}
+
 /** The indexes of the braced comments of `nodes` that stand on the line of a line comment, which takes them in. */
-function takenIn(nodes: readonly Node[]): Set<number> {
+function takenIn(nodes: readonly Node[], known: Map<Node, boolean>): Set<number> {
   const found = new Set<number>()
   let inComment = false
   nodes.forEach((node, at) => {
-    if (isBreak(node)) inComment = false
-    else if (node.type === 'comment' && node.form === 'line') inComment = true
-    else if (inComment && node.type === 'comment' && node.form === 'braced') found.add(at)
+    if (node.type === 'comment' && node.form === 'line') inComment = true
+    else if (inComment) {
+      if (node.type === 'comment' && node.form === 'braced') found.add(at)
+      if (endsLine(node, known)) inComment = false
+    }
   })
   return found
 }
@@ -34,13 +49,14 @@ export function unreportedParts(document: DocumentNode, diagnostics: readonly Di
   if (diagnostics.length === 0) return found
   const own = new Set(diagnostics.map(({ path }) => path))
   const lost = new Set(diagnostics.flatMap(({ code, path }) => code === 'structure-unspellable' ? [path] : []))
+  const known = new Map<Node, boolean>()
   const visit = (node: Node, path: string): void => {
     if (lost.has(path) && path !== '' && !isInlineParent(node)) return
     const part = lostPart(node)
     if (part !== undefined && !own.has(path) && (part === null || !own.has(`${path}/${part}`))) found.set(path, part)
     forEachSlot(node, (children, step, single) => {
       if (!writesSlotOf(node, step)) return
-      const taken = own.has(path) ? undefined : takenIn(children)
+      const taken = own.has(path) ? undefined : takenIn(children, known)
       children.forEach((child, at) => {
         const place = single ? `${path}/${step}` : `${path}/${step}/${at}`
         if (taken?.has(at) === true && !own.has(place)) found.set(place, null)
