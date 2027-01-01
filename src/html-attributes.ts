@@ -774,15 +774,15 @@ function collectAttributes(r: Render, node: Node | null, parts: TagParts, list: 
 
 // The carriers sit on the authored node; `node` may be a copy with keys taken out.
 function renderCarriers(r: Render, node: Node | null, origin: Node | undefined): string {
-  return r.snippets && node !== null ? snippetCarriers(origin ?? node) : ''
+  return r.snippets && node !== null ? snippetCarriers(r, origin ?? node) : ''
 }
 
 /** C2-H-215: the carriers of an expanded snippet use, or nothing. */
-export function snippetCarriers(node: Node | null): string {
+export function snippetCarriers(r: Render, node: Node | null): string {
   const carrier = node === null ? undefined : SNIPPET_CARRIERS.get(node)
   if (carrier === undefined) return ''
   const scope = carrier.include ? ' data-carve-snippet-scope="include"' : ''
-  return ` data-carve-snippet="${carrier.n}:${carrier.mode}:$` + `${carrier.name}"${scope}`
+  return ` data-carve-snippet="${generatedValue(r.settings, String(carrier.n))}:${carrier.mode}:$` + `${carrier.name}"${scope}`
 }
 
 /** C2-H-139: the attribute block of an unresolved reference as text, in the fixed order. */

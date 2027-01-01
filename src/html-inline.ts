@@ -1,4 +1,5 @@
 // The inline elements of C2-H-072 to C2-H-101.
+import { generatedValue } from './html-diff-values.ts'
 import { pushAll } from './arrays.ts'
 import {
   type AbbreviationNode, type Attrs, type AutolinkNode, type CaptionNumberNode, type FootnoteRefNode, type ImageNode,
@@ -331,13 +332,13 @@ export function degradedInlines(r: Render, nodes: readonly Inline[], inline: boo
 
 function link(node: LinkNode, r: Render): ParentWriter {
   const writer = r.resolution.goneTargets !== undefined && node.data !== undefined ? profileLink(node, r) : linkHtml(node, r)
-  return r.settings.roundtrip && SNIPPET_CARRIERS.has(node) ? carrierLink(node, writer) : writer
+  return r.settings.roundtrip && SNIPPET_CARRIERS.has(node) ? carrierLink(r, node, writer) : writer
 }
 
 /** C2-H-215: a link with no `<a>` puts the carriers of its use on a span. */
-function* carrierLink(node: LinkNode, writer: ParentWriter): ParentWriter {
+function* carrierLink(r: Render, node: LinkNode, writer: ParentWriter): ParentWriter {
   const html = yield* writer
-  return html.startsWith('<a ') ? html : `<span${snippetCarriers(node)}>${html}</span>`
+  return html.startsWith('<a ') ? html : `<span${snippetCarriers(r, node)}>${html}</span>`
 }
 
 /** The original spelling of a heading use frozen by a document transform, if this render omitted its heading. */
@@ -408,7 +409,7 @@ function autolink(node: AutolinkNode, r: Render): string {
   const text = escapeText(node.text ?? node.href)
   if (r.linkDepth > 0 || isDroppedLink(r, node.href, node)) {
     // C2-H-215: as for a link, carriers with no `<a>` to stand on go on a span.
-    return r.settings.roundtrip && SNIPPET_CARRIERS.has(node) ? `<span${snippetCarriers(node)}>${text}</span>` : text
+    return r.settings.roundtrip && SNIPPET_CARRIERS.has(node) ? `<span${snippetCarriers(r, node)}>${text}</span>` : text
   }
   const structural: Pair[] = [['href', destination(r, node.href, node)]]
   const written = withRel(r, node, structural)
@@ -479,7 +480,7 @@ function noteReference(node: FootnoteRefNode | InlineFootnoteNode, r: Render): s
   if (r.settings.roundtrip && key !== undefined) structural.push(['data-carve-footnote-label', key])
   if (r.linkDepth === 0) return noteMark(r, node, origin, note.number, structural)
   const use = r.settings.roundtrip ? SNIPPET_MARKS.get(node) : undefined
-  if (use !== undefined && use !== r.linkSnippet) structural.push(['data-carve-snippet-mark', String(use)])
+  if (use !== undefined && use !== r.linkSnippet) structural.push(['data-carve-snippet-mark', generatedValue(r.settings, String(use))])
   r.linkNotes.push(noteMark(r, node, origin, note.number, structural))
   return ''
 }
