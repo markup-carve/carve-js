@@ -260,27 +260,11 @@ export function delimited(inner: string, delimiter: string, tag: string): string
   return `${lead}${delimiter}${core}${delimiter}${trail}`
 }
 
-/** What `writeInlines` escapes in each literal of `list`, whose inner lists pair their underscores on their own as well. */
-function escapedUnderscores(m: MarkdownState, list: readonly Inline[]): (node: Inline, value: string) => ReadonlySet<number> {
-  const pairs = new Map(m.underscorePairs)
-  const pending: (readonly Inline[])[] = [list]
-  for (let nodes = pending.pop(); nodes !== undefined; nodes = pending.pop()) {
-    for (const node of nodes) {
-      const below = flattenedInlines(node) ?? ('children' in node && Array.isArray(node.children) ? node.children as Inline[] : [])
-      pending.push(below)
-      if (below.length < 2) continue
-      for (const [inner, found] of inlineUnderscorePairs(m.x, below) ?? []) pairs.set(inner, new Set([...pairs.get(inner) ?? [], ...found]))
-    }
-  }
-  return (node, value) => pairs.get(node) ?? pairedUnderscores(value)
-}
-
 /** The outermost inline list outside link text decides the autolink escapes for every list it writes. */
 function enterAutolinkLine(m: MarkdownState, list: readonly Inline[]): boolean {
   if (!m.autolinkCandidates || m.autolinkLine || m.x.linkDepth > 0) return false
   m.autolinkLine = true
-  m.autolinks = autolinkEscapes(list, (node) => inlineLiteral(m.x, node), flattenedInlines,
-    () => escapedUnderscores(m, list))
+  m.autolinks = autolinkEscapes(list, (node) => inlineLiteral(m.x, node), flattenedInlines)
   return true
 }
 

@@ -1,5 +1,10 @@
 // C2-H-205: the losses of a render stand in the order in which it reaches their constructs, the outer one first.
-import { describe, expect, it } from 'vitest'
+import { marked } from 'marked'
+import { fromMarkdown } from 'mdast-util-from-markdown'
+import { gfmFromMarkdown } from 'mdast-util-gfm'
+import { micromark } from 'micromark'
+import { gfm, gfmHtml } from 'micromark-extension-gfm'
+import { describe, expect, it, vi } from 'vitest'
 import type { DocumentNode } from '../src/ast.ts'
 import { parse, render, renderWithDiagnostics } from '../public/index.ts'
 import { codeGroup, fencedRender, imgFence, tableChart, tabs, tocPlacement } from '../public/extensions.ts'
@@ -113,6 +118,38 @@ describe('C2-H-163: a refused link beside other text', () => {
     expect(markdown([text('Contact: '), mail('name@example.org'), text('_v2_')])).toBe('Contact: name<!---->@example.org\\_v2\\_\n')
     expect(markdown([mail('name@example.org'), text('._')])).toBe('name<!---->@example.org._\n')
     expect(markdown([mail('name@example.org'), text('-_')])).toBe('name@example.org-_\n')
+  })
+
+  it.each(['a@b._c', 'a@b.-c', 'a@.b', 'a@b.c._', 'a@b.c.-'])('splits %s, which one of the readers links', (address) => {
+    expect(markdown([text(address)])).toBe(`${address.replace('@', '<!---->@')}\n`)
+  })
+
+  it('leaves no address that Micromark, mdast-util-gfm-autolink-literal or Marked links', () => {
+    const readers: ((source: string) => boolean)[] = [
+      (source) => micromark(source, { extensions: [gfm()], htmlExtensions: [gfmHtml()], allowDangerousHtml: true }).includes('<a '),
+      (source) => linked(fromMarkdown(source, { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] }) as unknown as Tree),
+      (source) => String(marked.parse(source)).includes('<a '),
+    ]
+    const ends = (length: number): string[] => length === 0 ? [''] : ends(length - 1).flatMap((end) => ['b', '.', '_', '-', '7'].map((one) => end + one))
+    const lines = [...ends(3).map((end) => [text(`a@${end}`)]),
+      ...ends(2).flatMap((end) => [[text('_'), mail('a@b.c'), text(`${end}_`)], [text('_ a'), link('@b'), text(`.c${end} _`)]])]
+    expect(lines.map(markdown).filter((written) => readers.some((links) => links(written)))).toEqual([])
+  })
+
+  it('looks for the underscores of a refused link as often at each depth of its marks', () => {
+    const searchesAt = (depth: number): number => {
+      let children = [text('_a '.repeat(10))]
+      for (let level = 0; level < depth; level++) children = [{ type: 'strong', children: [...children, text('x')] }]
+      const search = vi.spyOn(String.prototype, 'indexOf')
+      try {
+        markdown([{ type: 'link', href: 'javascript:1', children }, text(' a@b.org')])
+        return search.mock.calls.filter(([sought]) => sought === '_').length
+      } finally {
+        search.mockRestore()
+      }
+    }
+    expect(searchesAt(1)).toBeGreaterThan(0)
+    expect(searchesAt(80)).toBe(searchesAt(1))
   })
 
   const sides = ['', '_', '_v2_', 'x', '_x', '.', '.org', '._', '.a_', '@e.org_v_', 'www.', '://e.org', '-_', '@']
