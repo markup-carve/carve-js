@@ -39,4 +39,13 @@ describe('a supplied tree', () => {
     const block = node('line_block', [node('line', [text('a'), soft]), node('line', [text('b')])])
     expect(written(block)).toEqual(['::: |\na\nb\n:::\n', ['structure /children/0/children/0/children/1']])
   })
+
+  it('C2-W-022, C2-W-151: writes a no-break space in front of what ends the line unwritten as U+00A0', () => {
+    const space = node('non_breaking_space')
+    const caps = node('small_caps', [text(' ')])
+    const losses = ['structure /children/0/children/1', 'structure /children/0/children/2']
+    expect(written(paragraph(text('a'), space, caps))).toEqual(['a\u00A0\n', losses])
+    expect(written(node('line_block', [node('line', [text('a'), space, text('', { lang: 'de' })])]))).toEqual(
+      ['::: |\na\u00A0\n:::\n', ['structure /children/0/children/0/children/1', 'field /children/0/children/0/children/2/lang']])
+  })
 })
