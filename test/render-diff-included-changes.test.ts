@@ -144,8 +144,7 @@ describe('renderDiff of a change in an included file', () => {
       return { ...tree, children: [grid] } as unknown as DocumentNode
     }
     const html = renderDiff(table('old'), table('new'))
-    expect(html).toContain('<p id="par">new</p>')
-    expect(html).toContain(`${DEL}<p>old</p></del>`)
+    expect(html).toContain(`<td>${DEL}<p>old</p></del>${INS}<p id="par">new</p></ins></td>`)
   })
 
   it('marks no snippet template when another definition of the file changes', () => {

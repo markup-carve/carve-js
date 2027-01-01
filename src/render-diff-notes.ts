@@ -33,7 +33,7 @@ export function definitionRuns(steps: readonly Step<Node>[], included: ReadonlyS
   let run: Step<Node>[] = []
   const held = (nodes: Node[]): Node => ({ type: 'include', path: '', children: nodes as DocumentNode['children'] })
   const closeRun = (): void => {
-    if (!run.some(({ next }) => next !== undefined && included.has(next))) out.push(...run)
+    if (!run.some(({ next }) => next !== undefined && included.has(next))) for (const step of run) out.push(step)
     else out.push({ kind: run.every(({ kind }) => kind === 'same') ? 'same' : 'new',
       old: held(run.flatMap(({ old }) => old ?? [])), next: held(run.flatMap(({ next }) => next ?? [])) })
     run = []

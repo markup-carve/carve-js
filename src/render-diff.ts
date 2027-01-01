@@ -288,7 +288,11 @@ function cellStep(step: Step<Node>, oldHtml: string, nextHtml: string, oldDoc: R
   if (step.kind === 'same' && sameRendered(oldHtml, nextHtml)) return [nextHtml]
   const a = cellInlines(step.old)
   const b = cellInlines(step.next)
-  if (a === null || b === null) return [markedCell(oldHtml, 'old'), markedCell(nextHtml, 'new')]
+  if (a === null || b === null) {
+    // C2-H-220: the cell stays one cell, and its marks stand inside it.
+    const removed = inside(markedCell(oldHtml, 'old'))
+    return [withInside(nextHtml, removed + inside(markedCell(nextHtml, 'new')))]
+  }
   return [nextHtml.replace(/^(<t[dh]\b[^>]*>)(.*?)(<\/t[dh]>)$/s,
     (_whole, open: string, _body: string, close: string) =>
       open + inlineDiff(a, b, oldDoc, nextDoc, options) + close)]
@@ -685,7 +689,7 @@ function sameBlock(old: Node, next: Node, oldDoc: PlacedTree, nextDoc: PlacedTre
 }
 
 /** Includes nest deeper than the stack is sure to hold: a pair this many levels down is replaced whole. */
-const DEEPEST_PAIR = 400
+const DEEPEST_PAIR = 800
 
 /** A block marked inside is put together from its parts, which stand at its margin. */
 function changedBlock(old: Node, next: Node, oldDoc: PlacedTree, nextDoc: PlacedTree, options: RenderOptions | undefined): string {
