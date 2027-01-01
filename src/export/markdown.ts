@@ -360,7 +360,7 @@ const BLOCKS: NodeHandlers<string, MarkdownState> = {
   line_block: (node, m) => {
     const lines = node.children.filter((line) => line.type === 'line').map((line) =>
       paragraphText(verseLine(m, line.children.at(-1)?.type === 'hard_break' ? line.children.slice(0, -1) : line.children)))
-    return lines.length === 0 ? '' : `${lines.join('\\\n')}\n\n`
+    return lines.length === 0 ? '' : `${lines.join(m.singleLine > 0 ? '<br>' : '\\\n')}\n\n`
   },
   figure_group: (node, m) => {
     let out = ''
