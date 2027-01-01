@@ -117,6 +117,13 @@ function withoutFragment(url: URL): string {
   return url.href.replace(/#$/u, '')
 }
 
+/** The end of `url` without the spaces and controls that a URL parser drops there. */
+function urlEnd(url: string): number {
+  let end = url.length
+  while (end > 0 && url.charCodeAt(end - 1) <= 0x20) end--
+  return end
+}
+
 function parsedUrl(url: string, base?: string): URL | undefined {
   try { return new URL(url, base) } catch { return undefined }
 }
@@ -136,7 +143,7 @@ export function noteHref(node: Html.Element, context: HtmlContext): string | und
   const hash = href?.indexOf('#') ?? -1
   if (href === undefined || hash <= 0 || context.baseUrl === undefined) return href
   const url = parsedUrl(href, context.baseUrl)
-  return url !== undefined && withoutFragment(url) === context.baseUrl ? href.slice(hash).replace(/[\0-\x20]+$/u, '') : href
+  return url !== undefined && withoutFragment(url) === context.baseUrl ? href.slice(hash, urlEnd(href)) : href
 }
 
 /** Records the notes of every footnote section before the references to them are read. */

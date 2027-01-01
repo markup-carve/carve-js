@@ -1,5 +1,5 @@
 // C2-W-010: the values between nested backtick runs overlap, so the search must not read each of them in full.
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { parse, writeWithDiagnostics } from '../src/index.ts'
 import { TickedTexts } from '../src/write-live-ticks.ts'
 
@@ -13,12 +13,25 @@ describe('what stands between backtick runs', () => {
     for (const value of ['a', 'g', 'c d`` e', '']) expect(ticked.has(value)).toBe(false)
   })
 
-  it('tells long values of one length apart by their ends', () => {
+  it('tells long values of one length apart', () => {
     const ticked = new TickedTexts(squeezed)
     const long = 'x'.repeat(300)
     ticked.add('`1' + long + '2`')
     expect(ticked.has(`1${long}2`)).toBe(true)
-    for (const value of [`1${long}3`, `3${long}2`, `1${long}x2`]) expect(ticked.has(value)).toBe(false)
+    for (const value of [`1${long}3`, `3${long}2`, `1${long}x2`, `1${long.slice(0, 150)}y${long.slice(151)}2`]) expect(ticked.has(value)).toBe(false)
+  })
+
+  it('does not compare a value with others of its length and ends', () => {
+    const ticked = new TickedTexts(squeezed)
+    const end = 'x'.repeat(100)
+    const values = Array.from({ length: 2000 }, (_, at) => `${end}${String(at).padStart(5, '0')}${end}`)
+    for (const value of values) ticked.add('`' + value + '`')
+    const compare = vi.spyOn(String.prototype, 'startsWith')
+    const isFound = values.every((value) => ticked.has(value))
+    const { length } = compare.mock.calls
+    compare.mockRestore()
+    expect(isFound).toBe(true)
+    expect(length).toBeLessThan(2100)
   })
 
   it('counts only values over a mark where one is given', () => {

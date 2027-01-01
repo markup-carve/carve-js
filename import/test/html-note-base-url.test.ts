@@ -32,6 +32,7 @@ describe('C2-M-062: a note reference that spells the address of its own page', (
     const keyOf = (href: string) => JSON.stringify(importDocument(`<html><head><base href="${PAGE}"></head><body>
 <p>A<a href="${href}" role="doc-noteref">1</a></p><section role="doc-endnotes"><ol>${notes}</ol></section></body></html>`,
     { from: 'html' }).tree.children)
+    expect(keyOf(`${PAGE}#fn1 \n`)).toBe(keyOf('#fn1'))
     expect(keyOf(`${PAGE}#fn1\u00A0`)).toBe(keyOf('#fn1\u00A0'))
     expect(keyOf(`${PAGE}#fn1\u00A0`)).not.toBe(keyOf(`${PAGE}#fn1`))
   })
