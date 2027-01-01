@@ -19,3 +19,11 @@ it('C2-A-109: a reference in an unused note of a file that a quote includes reso
   const files = { t: 'x [s][ref]\n\n[^a]: n [u][ref]\n\n[ref]: /x\n' }
   expect(exported('> {{ t }}\n', files)).toEqual(['> x [s](/x)\n\n[^a]: n [u](/x)\n', '"x s"\n\n[^a]: n u\n'])
 })
+
+it('C2-N-054: a link in a file that an unused note includes resolves in that file first', () => {
+  const files = { a: '[r]: /outer\n\n[^n]: {{ b }}\n', b: '[link][r] [z][z]\n\n[r]: /inner\n', c: '{{ b }}\n\n[z]: /z\n' }
+  expect(exported('> {{ a }}\n', files)[0]).toBe('>\n\n[^n]: [link](/inner) [z\\][z\\]\n')
+  expect(exported('[r]: /outer\n\n[^n]: {{ b }}\n', files)[0]).toBe('[^n]: [link](/inner) [z\\][z\\]\n')
+  // The scope ends with the include, and a file further out gives what the inner one lacks.
+  expect(exported('[r]: /outer\n\n[^n]: {{ c }}\n\n    [m][r]\n', files)[0]).toBe('[^n]: [link](/inner) [z](/z)\n\n    [m](/outer)\n')
+})
