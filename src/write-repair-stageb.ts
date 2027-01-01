@@ -10,6 +10,7 @@ import { writeBlocks } from './write-block-sequence.ts'
 import { collapsedReferenceTexts } from './write-lint.ts'
 import { repairedBracketBelow, repairedLineBelow, repairExposedOwnerClosers } from './write-check-stageb.ts'
 import { escapeCaretLabels } from './write-check-brackets.ts'
+import { withReadBlocks } from './write-check-cr-lines.ts'
 import { type PairedBacktick, pairedBackticks } from './write-cell-backticks.ts'
 import { commentOpeners } from './write-comment-openers.ts'
 import { earlierOpeners, laterClosers } from './write-closer-chain.ts'
@@ -738,8 +739,9 @@ function firstOfRepeatedBreaks(group: readonly Node[]): Set<Node> {
 function reportCollapsedInlines(w: RepairWriter, expected: readonly Node[], actual: readonly Node[],
   survivingBreaks: ReadonlySet<Node>): void {
   const pending: [Node, Node][] = []
-  for (let at = 0; at < Math.min(expected.length, actual.length); at++) {
-    const tree = expected[at]
+  const blocks = withReadBlocks(expected, actual)
+  for (let at = 0; at < Math.min(blocks.length, actual.length); at++) {
+    const tree = blocks[at]
     const read = actual[at]
     if (tree !== undefined && read !== undefined) pending.push([tree, read])
   }
@@ -748,8 +750,9 @@ function reportCollapsedInlines(w: RepairWriter, expected: readonly Node[], actu
     if (tree.type !== read.type) continue
     const slots = new Map<string, readonly Node[]>()
     forEachSlot(read, (children, path) => { slots.set(path, children) })
-    forEachSlot(tree, (children, path) => {
+    forEachSlot(tree, (nodes, path) => {
       const readChildren = slots.get(path) ?? []
+      const children = withReadBlocks(nodes, readChildren)
       if (children.length > 1 && readChildren.length === 1 && readChildren[0]?.type === 'text') {
         reportCollapsedSlot(w, tree, children, survivingBreaks)
       } else {
