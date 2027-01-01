@@ -330,15 +330,18 @@ function checkExportProfileLength(source: string, args: ParsedArgs): void {
   if (limit >= 0 && utf8Length(source) > limit) throw new CarveInputError(profile, limit)
 }
 
+function headingIdsOf(args: ParsedArgs): Pick<RenderOptions, 'headingIds'> {
+  const headingIds = args.values['heading-ids'] as RenderOptions['headingIds']
+  return headingIds === undefined ? {} : { headingIds }
+}
+
 function exportFile(path: string, display: string, bytes: Uint8Array, args: ParsedArgs, target: ExportTarget): FileResult {
   if (args.values['id-prefix'] !== undefined) throw new UsageError('--id-prefix is only an option of HTML render')
   const fromAst = args.values['from-ast'] === true
   const source = fromAst ? '' : lenientText(bytes)
   if (!fromAst) checkExportProfileLength(source, args)
   // The export resolves with the heading ids of this parse (C2-H-022), as `render` does.
-  const headingIds = args.values['heading-ids'] as RenderOptions['headingIds']
-  const ids = headingIds === undefined ? {} : { headingIds }
-  const parsed = fromAst ? null : parseWithDiagnostics(bytes, { ...includesOf(path, args), ...registered(), ...ids })
+  const parsed = fromAst ? null : parseWithDiagnostics(bytes, { ...includesOf(path, args), ...registered(), ...headingIdsOf(args) })
   const document = parsed === null ? tree(strictText(path, bytes)) : parsed.tree
   checkIncludedReports(args)
   const settings = exportSettings(args, target)
@@ -380,16 +383,18 @@ function renderFile(path: string, display: string, bytes: Buffer, args: ParsedAr
   const settings = renderSettings(args, includeOptions)
   let escaped = false
   const result = renderWithSettings(input, { ...settings, onRawEscaped: () => { escaped = true } })
-  checkIncludedReports(args)
   const { losses, retained, suppressed } = lossesOf(args, result.diagnostics)
   const strict = strictEntries(result.diagnostics, retained)
   const locationSource = fromAst ? '' : bytes
   const file: FileResult = { status: 0, losses: { file: display,
     diagnostics: located(locationSource, retained), suppressed } }
   if (args.values['report-includes'] !== undefined) {
-    const document = fromAst ? input as DocumentNode : parseWithDiagnostics(bytes, includeOptions).tree
+    // The heading ids decide which section an include takes, and with it the files it reads.
+    const document = fromAst ? input as DocumentNode
+      : parseWithDiagnostics(bytes, { ...includeOptions, ...registered(), ...headingIdsOf(args) }).tree
     file.includes = includeEntry(display, document)
   }
+  checkIncludedReports(args)
   const strictLosses = args.values['strict-losses'] === true && losses.length > 0
   if (strictLosses) process.stderr.write(`carve[render-loss]: ${display}: ${losses.length} render losses under --strict-losses\n`)
   if (retained.length > 0) process.stderr.write(lines(display, locationSource, retained))

@@ -148,6 +148,17 @@ describe('C2-T-015: a report path that leads to a file an include read', () => {
     ])
   })
 
+  it('lists the files that the includes of the render read, by the same heading ids', () => {
+    const dir = including()
+    writeFileSync(join(dir, 'part.crv'), '{{ intro.crv #Intro }}\n')
+    writeFileSync(join(dir, 'intro.crv'), '= Intro\n\n{{ child.crv }}\n')
+    for (const [ids, reads] of [['keep-case', true], ['lower', false]] as const) {
+      const { status } = cli(dir, ['render', '--heading-ids', ids, '--report-includes', 'r.json', 'part.crv'])
+      expect([status, readFileSync(join(dir, 'r.json'), 'utf8').includes('child.crv')]).toEqual([0, reads])
+    }
+    expectRefused(dir, [['render', '--report-includes', 'child.crv', 'part.crv']])
+  })
+
   it('leaves a file alone that no include read', () => {
     const dir = including()
     for (const args of [['render', '--report-losses', 'c.crv', 'main.crv'], ['render', '--report-includes', 'sub/leaf.crv', 'main.crv'],
