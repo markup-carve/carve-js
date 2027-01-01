@@ -1,62 +1,51 @@
-// Headings and the directive that places endnotes are top-level blocks after include expansion.
-// Retain include ownership around those blocks for roundtrip templates.
-import type { DocumentNode, IncludeNode, Node } from './ast.ts'
+// renderDiff: the notes of a document and the definitions of its included files, which stand apart from the blocks.
+import { DEFINITION_TYPES, type DocumentNode, forEachSlot, type Node } from './ast.ts'
+import { type Step } from './diff-align.ts'
 import type { RenderedDocument } from './html.ts'
 import { comparableValues } from './html-diff-values.ts'
 import { comparableCode } from './html-highlights.ts'
 import { indentHtml } from './render-diff-layout.ts'
 
-type Children = DocumentNode['children']
+/** Blocks that write nothing but a template under `roundtrip`. */
+export const UNWRITTEN: readonly string[] = ['frontmatter', ...DEFINITION_TYPES]
 
 export function notesDirective(node: Node | undefined): boolean {
   return node?.type === 'directive' && node.kind === 'footnotes'
 }
 
-function placementBlocks(children: Children): Children {
-  for (const [at, node] of children.entries()) {
-    if (notesDirective(node)) break
-    if (node.type !== 'include' || !node.children) continue
-    const host = placementBlocks(node.children).find(notesDirective)
-    if (host) return children.slice(0, at).concat(splitInclude(node, node.children, host), children.slice(at + 1))
+/** Adds the blocks that stand in an expanded include of `document` to `found`. */
+export function addIncludedBlocks(document: DocumentNode, found: Set<Node>): void {
+  const pending: Node[] = [document]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (node.type === 'include') for (const child of node.children ?? []) found.add(child)
+    forEachSlot(node, (nodes) => { for (const child of nodes) pending.push(child) }, undefined, document.extensions)
   }
-  return children
 }
 
-/** The blocks of a view as the document writes them, with the headings of its includes where it has sections. */
-export function topBlocks(view: { document: DocumentNode, noteSection: string }, sections: boolean): Children {
-  const children = view.noteSection ? placementBlocks(view.document.children) : view.document.children
-  return sections ? sectionBlocks(children) : children
+export function isIncludedDefinition(node: Node, included: ReadonlySet<Node> | undefined): boolean {
+  return UNWRITTEN.includes(node.type) && included?.has(node) === true
 }
 
-/** C2-H-026: a heading of an expanded include opens a section of the document. */
-function sectionBlocks(children: Children): Children {
-  if (!children.some(includedHeading)) return children
-  return children.flatMap(node => node.type === 'include' && node.children && includedHeading(node)
-    ? splitInclude(node, node.children) : [node])
-}
-
-function includedHeading(node: Node): boolean {
-  return node.type === 'include' && node.children !== undefined &&
-    node.children.some(child => child.type === 'heading' || includedHeading(child))
-}
-
-// Keep headings on the same section stack as the directive. Runs between
-// them still belong to the include for roundtrip template ownership.
-function splitInclude(node: IncludeNode, inside: Children, host?: Node): Children {
-  const blocks: Children = []
-  let run: Children = []
-  const finishRun = (): void => {
-    if (run.length > 0) blocks.push({ ...node, children: run })
+/** C2-H-216: each run of snippet definitions that holds an included one as one step under an include, so render writes one template. */
+export function definitionRuns(steps: readonly Step<Node>[], included: ReadonlySet<Node> | undefined): readonly Step<Node>[] {
+  if (included === undefined || included.size === 0) return steps
+  const out: Step<Node>[] = []
+  let run: Step<Node>[] = []
+  const held = (nodes: Node[]): Node => ({ type: 'include', path: '', children: nodes as DocumentNode['children'] })
+  const closeRun = (): void => {
+    if (!run.some(({ next }) => next !== undefined && included.has(next))) for (const step of run) out.push(step)
+    else out.push({ kind: run.every(({ kind }) => kind === 'same') ? 'same' : 'new',
+      old: held(run.flatMap(({ old }) => old ?? [])), next: held(run.flatMap(({ next }) => next ?? [])) })
     run = []
   }
-  for (const child of inside.flatMap(part => part.type === 'include' && part.children
-    ? splitInclude(part, part.children, host) : [part])) {
-    if (child !== host && child.type !== 'heading') { run.push(child); continue }
-    finishRun()
-    blocks.push(child)
+  for (const step of steps) {
+    if (step.next?.type === 'snippet_definition') { run.push(step); continue }
+    // A deleted definition writes nothing, so it parts no run.
+    if (step.kind !== 'old' || !UNWRITTEN.includes(step.old!.type)) closeRun()
+    out.push(step)
   }
-  finishRun()
-  return blocks
+  closeRun()
+  return out
 }
 
 // documentSteps applies the target heading depth once to each block.

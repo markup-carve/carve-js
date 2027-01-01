@@ -2,9 +2,9 @@
 import { rendererOrigin } from './resolve-extension.ts'
 import {
   type AdmonitionNode, type Block, type BlockQuoteNode, type CodeBlockNode, type DefinitionDescriptionNode, type DirectiveNode,
-  type DivNode, type FigureGroupNode, type ImageNode, type IncludeNode, type Inline, type LeafExtensionNode, type LineBlockNode,
-  type LineNode, type ListItemNode, type ListNode, type Marker, type Node, type NodeOfType, type ParagraphNode, type RawBlockNode,
-  type TableNode,
+  type DivNode, expandedBlocks, type FigureGroupNode, type ImageNode, type IncludeNode, type Inline, type LeafExtensionNode,
+  type LineBlockNode, type LineNode, type ListItemNode, type ListNode, type Marker, type Node, type NodeOfType, type ParagraphNode,
+  type RawBlockNode, type TableNode,
 } from './ast.ts'
 import { plainText, taskText } from './ast-text.ts'
 import { trimWhiteSpace } from './unicode.ts'
@@ -13,7 +13,7 @@ import {
   type Render, type TagParts,
 } from './html-attributes.ts'
 import {
-  bareParagraph, captionLine, expandedBlocks, finishBlock, headingTags, includeParagraph, isBareImage, isIncludeParagraph,
+  bareParagraph, captionLine, finishBlock, headingTags, includeParagraph, isBareImage, isIncludeParagraph,
   isPlain, isSilenced, isTextParagraph, line, NO_CLASSES, paragraphHtml, paragraphOpen, rawLine, tag, visibleBlocks, writeBody, writeTitle,
 } from './html-block-core.ts'
 import { onlyComments } from './comment-lines.ts'
