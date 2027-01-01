@@ -12,15 +12,16 @@ interface Line { text: string, start: number, number: number, code: boolean, raw
 function linesOf(input: string, codeLines: ReadonlySet<number>): Line[] {
   const lines: Line[] = []
   let start = 0
-  // Micromark also counts a lone carriage return as a line ending.
-  let number = 1
-  for (let at = 0; at <= input.length; at++) {
-    if (at !== input.length && input.charCodeAt(at) !== 10) continue
-    const text = input.slice(start, at).replace(/\r$/u, '')
-    lines.push({ text, start, number, code: codeLines.has(number), raw: false })
-    number += text.includes('\r') ? text.split('\r').length : 1
-    start = at + 1
+  const add = (end: number): void => {
+    const number = lines.length + 1
+    lines.push({ text: input.slice(start, end), start, number, code: codeLines.has(number), raw: false })
   }
+  // Micromark also takes a lone carriage return as a line ending.
+  for (const ending of input.matchAll(/\r\n|\n|\r/gu)) {
+    add(ending.index)
+    start = ending.index + ending[0].length
+  }
+  add(input.length)
   if (input.includes('<')) markRawBlocks(lines)
   return lines
 }

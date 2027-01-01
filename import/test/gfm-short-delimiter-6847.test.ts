@@ -46,3 +46,17 @@ it('reads each of many delimiter rows once', () => {
   })
   expect(found).toBe(200)
 })
+
+it('takes a lone carriage return as a line ending in front of a table', () => {
+  expect(gfm('p\r\ra\\\\|b\n|-|\nz\n').source).toBe('p\n\n|= a\\|b |\n| z |\n')
+})
+
+it('reads a table the same with each kind of line ending', () => {
+  const lines = ['p', '', 'a\\\\|b', '|-|', '- | -', '> a\\\\|b', '> |-|', '[r\\|s]|z']
+  const endings = [['\r', '\r', '\r'], ['\r\n', '\r', '\n'], ['\n', '\r', '\r\n']]
+  const wrong = lines.flatMap(one => lines.flatMap(two => lines.flatMap(three => endings.flatMap(([a, b, c]) => {
+    const source = `${one}${a}${two}${b}${three}${c}z\n\n[r\\|s]: /u\n`
+    return gfm(source).source === gfm(source.replace(/\r\n?/gu, '\n')).source ? [] : [source]
+  }))))
+  expect(wrong).toEqual([])
+})
