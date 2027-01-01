@@ -89,6 +89,7 @@ describe('a lost node has one report, at the node', () => {
       'q\nw\n', ['field /0/1/attrs']],
     ['a raw block in a caption', quote('=1'), '> k\n^ `a`{==1}\n', ['structure /0/caption/0']],
     ['a raw block with a blank in its format in a caption', quote('a b'), '> k\n^ `a`{=a b}\n', ['structure /0/caption/0']],
+    ['an include with an empty path', { type: 'include', path: '' } as Top, '{{ "" }}\n', ['structure /0']],
   ])('%s', (_, block, source, losses) => {
     expect(write(block)).toEqual([source, losses])
   })
