@@ -29,6 +29,7 @@ import {
 import { escapeHtml, type Sink } from './hub-sink.ts'
 import { rawBlockPlaceholder } from './hub-raw.ts'
 import { isRawFormat } from './html-dom.ts'
+import { append } from '../../src/append.ts'
 
 /** An empty Djot note needs a comment to have a Carve footnote spelling. */
 export function commentEmptyDjotNotes(children: DocumentNode['children']): DocumentNode['children'] {
@@ -411,14 +412,14 @@ function finishDjotWhitespaceLosses(doc: DjotDoc, sink: Sink, losses: ImportDiag
       if (node !== null && typeof node === 'object') pushDjotChildren(pending, node, losses)
     }
   }
-  if (losses.length > 0) (sink.losses ??= []).push(...losses)
+  if (losses.length > 0) append(sink.losses ??= [], losses)
 }
 
 function djotUnresolved(doc: DjotDoc, input: string, sink: Sink): ReturnType<typeof unresolvedReferences> | undefined {
   if (!input.includes('][')) return undefined
   const losses: ImportDiagnostic[] = []
   const references = unresolvedReferences(doc, input, losses)
-  if (losses.length > 0) (sink.losses ??= []).push(...losses)
+  if (losses.length > 0) append(sink.losses ??= [], losses)
   return references
 }
 

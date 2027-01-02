@@ -15,6 +15,7 @@ import { type ColonContainer, type ColonRun, type Line, type LintContext } from 
 import { commentLine, joinedPieces, joinedRowLines } from './joined-rows.ts'
 import { TextRunRecord } from './template-text.ts'
 import { globSlash, attributeScanText, bracketPairEndsForLeaf, scansBrackets } from './inline-source-facts.ts'
+import { append } from '../src/append.ts'
 
 /** The shared line model of `data/lint-model.json`: one record per source line and per block. */
 export interface ModelLine {
@@ -802,7 +803,7 @@ export class DataWalk {
         this.fallbackIdsCollected = true
       }
       const children: Node[] = []
-      forEachSlot(current, (slot) => { children.push(...slot) })
+      forEachSlot(current, (slot) => { append(children, slot) })
       for (let index = children.length - 1; index >= 0; index--) {
         const child = children[index]
         if (child !== undefined) pending.push(child)

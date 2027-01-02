@@ -77,7 +77,7 @@ export function placedFragment(document: PlacedTree, node: Node, depth: number):
   const input: ResolvedTree = { ...document, document: { ...document.document, children } as DocumentNode,
     resolution: { ...document.resolution, notes: [] } }
   carrySnippetBudget(document.document, input.document)
-  if (depth + base > 0) FRAGMENT_DEPTHS.set(input.document, depth + base)
+  FRAGMENT_DEPTHS.set(input.document, depth + base)
   const html = keepNode(document, node, () => renderTree(input))
   const indent = '  '.repeat(depth + base)
   const raw = (node.type === 'raw_block' || document.included?.has(node) === true) && RAW_WRITTEN.has(input.document)

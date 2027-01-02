@@ -42,6 +42,8 @@ function fencedBlock(node: IncludeNode, payload: string):
   const source = `${prefix}${payload}${fence}\n`
   const parsed = buildSource(source, false)
   const block = parsed.document.children[0]
+  // C2-N-043: a lone CR at the end of a payload line stays, where the parse reads it with the line feed as a line ending.
+  if (block?.type === 'code_block') block.value = payload
   return block?.type === 'code_block' || block?.type === 'table'
     ? { block, facts: parsed.facts, payloadStart: utf8Length(prefix) } : null
 }

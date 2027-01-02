@@ -27,6 +27,7 @@ import {
   markDeniedDefinition, markdownSyntax, parsedEvents, recoverNativeDestinations, tableUrlOriginal, terminalListBlanks,
   unclosedFenceLineEndings,
 } from './hub-markdown-patches.ts'
+import { append } from '../../src/append.ts'
 import { TYPED_FRONTMATTER } from '../../src/markdown-frontmatter.ts'
 import { directiveHandlers } from './hub-node-fixes.ts'
 import { fenceMetaLosses, fenceLineOptionsHtml } from './fence-meta.ts'
@@ -413,7 +414,7 @@ function referenceEvents(input: string, prepared: MarkdownEvents, options: Optio
 function recordRecoveredShortcutReferences(sink: Sink, prepared: MarkdownEvents, enableMath: boolean): void {
   if (prepared.shortcutStarts.size === 0 || sink.references === undefined) return
   const recovered = gfmReferences(prepared.events, prepared.source, enableMath)
-  sink.references.media.push(...recovered.media.filter(media =>
+  append(sink.references.media, recovered.media.filter(media =>
     prepared.shortcutStarts.has(prepared.shortcutOffset(media.at)))
     .map(media => ({ ...media, at: prepared.originalOffset(media.at) })))
   sink.references.media.sort((a, b) => a.at - b.at)

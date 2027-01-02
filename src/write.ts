@@ -68,6 +68,7 @@ import { withoutLostTitles } from './write-lost-titles.ts'
 import { type GroupSteps, writeGroupBesideLosses } from './write-without-losses.ts'
 import { withLossReports } from './write-split-text.ts'
 import { type Unwritten, unwrittenFields, withoutUnwritten, withUnhostedLosses } from './write-unhosted-fields.ts'
+import { append } from './append.ts'
 /** One entry of a sidecar, as far as the writer reads it (C2-L-009, C2-L-046). */
 export interface LayoutEntry extends WriterFacts {
   path: string
@@ -236,7 +237,7 @@ function reuseRepeated(w: Writer, run: WriterRun, known: RepeatedGroup): boolean
   w.work.spent += known.spent
   w.work.rewritten += known.rewritten
   w.parses += known.parses
-  run.stats.work.push(...known.work)
+  append(run.stats.work, known.work)
   run.stats.planned++
   return true
 }

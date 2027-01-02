@@ -19,6 +19,7 @@ import { dollarMath, dollarMathValue } from './gfm-dollar-math.ts'
 import { unspelledReferences } from './html-inline.ts'
 import { authoredDestination } from './authored-destinations.ts'
 import { angleAutolinkHref, decodeCommonmark, decodeReferences } from './character-references.ts'
+import { append } from '../../src/append.ts'
 
 type MediaKind = 'link' | 'image' | 'autolink'
 interface Media {
@@ -518,5 +519,5 @@ export function restoreGfmReferences(children: DocumentNode['children'], referen
   }
   for (const child of children) visit(child)
   spellReferences(restored)
-  children.push(...references.definitions)
+  append(children, references.definitions)
 }

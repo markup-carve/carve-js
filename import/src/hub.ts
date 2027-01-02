@@ -33,6 +33,7 @@ import {
 import { reconcileImportedAbbreviations, resolveImportedAbbreviations, restoreGfmAbbrPairs } from './hub-abbreviations.ts'
 import { dropNoteLabelPointers, githubAlerts, hasFragmentHref } from './hub-markdown-patches.ts'
 import { markdownHtml } from './hub-markdown.ts'
+import { append } from '../../src/append.ts'
 export { type HubFormat } from './hub-sink.ts'
 export { markdownHtml } from './hub-markdown.ts'
 export { djotHtml } from './hub-djot.ts'
@@ -42,7 +43,7 @@ function appendHeadingFragmentFixups(
   format: HubFormat, enabled: boolean, input: string, children: DocumentNode['children'], fixups: ImportDiagnostic[],
 ): void {
   if (format === 'gfm' && enabled) {
-    fixups.push(...rewriteHeadingFragmentCase(documentOf({ format: 'html', input, diagnostics: [] }, children)))
+    append(fixups, rewriteHeadingFragmentCase(documentOf({ format: 'html', input, diagnostics: [] }, children)))
   }
 }
 
@@ -180,7 +181,7 @@ export function importThroughHtml(input: string, format: HubFormat, constructs =
     } }, headLocation)
   result = reconcileImportedAbbreviations(result, imported)
   if (sink.tableFootnotes !== undefined && sink.tableFootnotes.size > 0) restoreTableFootnotes(result, sink.tableFootnotes)
-  if (sink.attributeLosses !== undefined) fixups.push(...sink.attributeLosses)
+  if (sink.attributeLosses !== undefined) append(fixups, sink.attributeLosses)
   return finishHubImport(result, sink, input, fixups)
 }
 
@@ -212,7 +213,7 @@ function restoreTableFootnotes(result: ImportResult, keys: Map<string, string>):
   while (pending.length > 0) {
     const node = pending.pop()!
     if (node.type === 'footnote_ref' || node.type === 'footnote') node.key = keys.get(node.key) ?? node.key
-    pending.push(...childNodes(node))
+    append(pending, childNodes(node))
   }
   for (const [temporary, key] of keys) result.source = result.source.replaceAll(temporary, () => key)
 }

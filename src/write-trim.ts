@@ -8,6 +8,7 @@ import { forEachSlot, isBreak, type Node, type TableNode, type TextNode } from '
 import { braceBlock } from './write-attributes.ts'
 import { omittedPair, writesFallback } from './write-pairs.ts'
 import { holdsLineBreak } from './write-split-lines.ts'
+import { append } from './append.ts'
 
 export const NO_BREAK_SPACE = '\u00a0'
 const ONLY_CR = /^[ \t]*\r[ \t]*$/
@@ -279,7 +280,7 @@ function spellLineEnds(nodes: Node[], atLineEnd: boolean, run: Trimming): void {
       spelled.push(node)
       continue
     }
-    lost.push(...end)
+    append(lost, end)
     at = nodes.indexOf(end.at(-1)?.[0] ?? node, at)
     addSpace(spelled, node)
   }

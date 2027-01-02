@@ -2,6 +2,8 @@ import { defaultTreeAdapter, html as parse5Html, type DefaultTreeAdapterTypes as
 import { childNodes, type Node } from '../../src/ast.ts'
 import { parseTree, type AdmonitionNode } from '../../src/index.ts'
 import type { RawPlaceholders } from './raw-placeholders.ts'
+import { append } from '../../src/append.ts'
+import { spliceAll } from '../../src/arrays.ts'
 
 interface Carrier { payload: string, width: number, closer: boolean }
 interface Template { element: Html.Element, fields: AdmonitionNode }
@@ -131,7 +133,7 @@ function pairSiblings(nodes: Html.ChildNode[], raw: RawPlaceholders,
       append(element)
     } else append(node)
   }
-  nodes.splice(0, nodes.length, ...result)
+  spliceAll(nodes, 0, nodes.length, result)
 }
 
 /** Pair markers at their HTML host, so list items and block quotes retain their actual nesting. */
@@ -145,7 +147,7 @@ export function restoreGfmAdmonitionCarriers(nodes: Html.ChildNode[], raw: RawPl
     const node = pending.pop()!
     if (!defaultTreeAdapter.isElementNode(node)) continue
     pairSiblings(node.childNodes, raw, fields, token)
-    pending.push(...node.childNodes)
+    append(pending, node.childNodes)
   }
   pairSiblings(nodes, raw, fields, token)
   return fields
@@ -193,6 +195,6 @@ export function restoreGfmAdmonitionFields(nodes: readonly Node[], fields?: Read
   while (pending.length > 0) {
     const node = pending.pop()!
     if (node.type === 'admonition') restoreFields(node, fields)
-    pending.push(...childNodes(node))
+    append(pending, childNodes(node))
   }
 }

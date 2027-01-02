@@ -1,5 +1,6 @@
 // The order of a tree: its letters, and between them the attributes, raw formats and targets of nodes and those that
 // texts only spell. Two orders side by side tell what became of each one (write-live-text.ts).
+import { append } from './append.ts'
 
 const LONGEST_GROUP = 32
 
@@ -89,7 +90,7 @@ export class Order<Owner> {
   lostIn(source: Order<Owner>): SlotRange[] {
     // Of two slots with the same letters, the one without a report is the one in the source.
     let left = this.slots.filter(({ isReported }) => !isReported)
-    left.push(...this.slots.filter(({ isReported }) => isReported))
+    append(left, this.slots.filter(({ isReported }) => isReported))
     let found: readonly SlotRange[] = source.slots
     // Two slots can have the same letters, so those behind them are compared too.
     for (const textOf of left.length === 0 ? [] : [withRest, alone]) {

@@ -54,7 +54,7 @@ export function lineBlock(node: Html.Element, context: HtmlContext): Block {
   context.splitLines = true
   for (const stanza of elements(node).filter(child => child.tagName === 'p')) {
     if (lines.length > 0) lines.push({ type: 'line', children: [] })
-    lines.push(...stanzaLines(stanza, context))
+    append(lines, stanzaLines(stanza, context))
   }
   context.splitLines = false
   return { type: 'line_block', children: lines, ...withoutClasses(attrs(context, node, [], true), ['line-block']) }
@@ -75,7 +75,7 @@ function stanzaLines(stanza: Html.Element, context: HtmlContext): LineNode[] {
     current = []
     if (index === last) rest = stanzaRest(nodes.slice(index + 1), context)
     endAtBreak(parts.at(-1)!, child, rest?.empty === true, context)
-    lines.push(...asLines(parts))
+    append(lines, asLines(parts))
     if (rest !== undefined) break
   }
   if (rest !== undefined) append(context.diagnostics, rest.reports)

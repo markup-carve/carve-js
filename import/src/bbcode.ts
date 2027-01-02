@@ -8,6 +8,7 @@ import {
   PARAGRAPH_BREAK, paragraphItem, plainText, type Item, type Tag,
 } from './bbcode-items.ts'
 import { importBbcodeItems, needsHtmlRoute } from './bbcode-tree.ts'
+import { append } from '../../src/append.ts'
 
 /** The 0.1 limit: BBCode is bounded forum content, and a larger input is refused. */
 export const BBCODE_MAX_INPUT_LENGTH = 262144
@@ -415,7 +416,7 @@ function finishBbcode<T extends readonly object[]>(nodes: T): T {
     if (node === null || typeof node !== 'object') continue
     if (Reflect.get(node, 'type') === 'list') Reflect.set(node, 'spacing', 'tight')
     const children: unknown = Reflect.get(node, 'children')
-    if (Array.isArray(children)) pending.push(...(children as unknown[]))
+    if (Array.isArray(children)) append(pending, children as unknown[])
   }
   return nodes
 }

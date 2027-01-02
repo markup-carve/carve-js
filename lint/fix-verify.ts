@@ -1,4 +1,5 @@
 // Applying the fixes of one pass, and the check that each leaves its construct in the fixed source.
+import { append } from '../src/append.ts'
 import { type Node } from '../src/ast.ts'
 import { parse } from '../src/index.ts'
 import { alwaysHolds, braced } from './fix-bare-marks.ts'
@@ -90,7 +91,8 @@ function spans(bytes: Uint8Array): Span[] {
       result.push({ type, start: pos.startOffset, end: end ?? pos.endOffset })
     }
     // `caption` is the only slot that holds one node.
-    pending.push(caption, ...Object.values(node).filter(Array.isArray).flat() as unknown[])
+    pending.push(caption)
+    for (const value of Object.values(node)) if (Array.isArray(value)) append(pending, value as unknown[])
   }
   return result
 }

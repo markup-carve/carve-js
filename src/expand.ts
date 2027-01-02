@@ -290,7 +290,7 @@ function selectionWithDefinitions(exp: Expansion, text: string, lines: FileLines
   })
   const includes = [...selected.includes, ...includesIn(outside, whole.facts?.includes ?? [])]
   if (!exp.positions) dropPositions(outside)
-  const facts = withOutsideSnippets(selected.facts, whole.facts, outside)
+  const facts = withOutsideFacts(selected.facts, whole.facts, outside)
   return { ...selected, children: [...selected.children, ...outside], facts, includes }
 }
 
@@ -306,10 +306,22 @@ function includesIn(nodes: readonly Node[], includes: readonly IncludeNode[]): r
   return includes.filter((node) => held.has(node))
 }
 
-/** The appended definitions may hold snippet definitions and uses the selected lines do not. */
-function withOutsideSnippets(facts: ParseFacts | null, whole: ParseFacts | null, outside: readonly Node[]): ParseFacts | null {
-  if (facts === null || whole === null || !outside.some((node) => node.type === 'snippet_definition')) return facts
-  return { ...facts, snippets: true, snippetUses: facts.snippetUses || whole.snippetUses }
+/**
+ * The facts of a selection with those of its whole file, where the appended definitions were parsed: the leaves that
+ * resolution enters, snippets, bidirectional controls and names. A node of the whole file that is not appended is never met.
+ */
+function withOutsideFacts(facts: ParseFacts | null, whole: ParseFacts | null, outside: readonly Node[]): ParseFacts | null {
+  if (facts === null || whole === null || outside.length === 0) return facts
+  return {
+    ...facts,
+    sourceNames: facts.sourceNames === null ? whole.sourceNames : new Map([...facts.sourceNames, ...whole.sourceNames ?? []]),
+    resolvableLeaves: new Set([...facts.resolvableLeaves, ...whole.resolvableLeaves]),
+    bidi: facts.bidi || whole.bidi,
+    footnoteLines: (node) => facts.footnoteLines(node) || whole.footnoteLines(node),
+    markupLine: (node) => facts.markupLine(node) ?? whole.markupLine(node),
+    snippets: facts.snippets || whole.snippets,
+    snippetUses: facts.snippetUses || whole.snippetUses,
+  }
 }
 
 function dropPositions(nodes: readonly Node[]): void {

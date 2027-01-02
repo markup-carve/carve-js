@@ -3,6 +3,7 @@ import { defaultTreeAdapter, html, type DefaultTreeAdapterTypes as Html } from '
 import { stylePieces, trimCss, type StylePiece } from './html-css.ts'
 import { attr, content, isBlank, isComment, isElement, isText } from './html-dom.ts'
 import { isBlockElement } from './html-elements.ts'
+import { append } from '../../src/append.ts'
 
 type Parent = Html.ParentNode
 type OrderedStyle = 'a' | 'A' | 'i' | 'I'
@@ -91,7 +92,7 @@ function markerOf(node: Html.Element): string | undefined {
   for (let child = pending.pop(); child !== undefined; child = pending.pop()) {
     if (!isElement(child)) continue
     if (styleOf(child, 'mso-list')?.toLowerCase() === 'ignore') return textOf(child).trim()
-    pending.push(...content(child))
+    append(pending, content(child))
   }
   return undefined
 }
@@ -325,7 +326,7 @@ export function isWordClipboard(root: Parent): boolean {
     if (isElement(child)) {
       if ((child.tagName === 'p' || /^h[1-6]$/.test(child.tagName))
         && styleOf(child, 'mso-list') !== undefined) return true
-      pending.push(...content(child))
+      append(pending, content(child))
     }
   }
   return false
@@ -412,7 +413,7 @@ function finalizeDocsRuns(runs: DocsRun[]): Html.ChildNode[] {
   let bold = false
   let italic = false
   const flush = (): void => {
-    output.push(...wrapDocsRun(pending, bold, italic))
+    append(output, wrapDocsRun(pending, bold, italic))
     pending = []
   }
   for (const run of runs) {

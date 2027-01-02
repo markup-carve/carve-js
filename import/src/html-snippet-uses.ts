@@ -3,6 +3,7 @@ import { defaultTreeAdapter, type DefaultTreeAdapterTypes as Html } from 'parse5
 import { content, isElement } from './html-dom.ts'
 import { isBlockElement } from './html-elements.ts'
 import { carrierOrdinal } from './html-snippets.ts'
+import { append } from '../../src/append.ts'
 
 type Tree = Html.Document | Html.DocumentFragment
 
@@ -46,7 +47,7 @@ export class TreeCopy {
       const [from, to] = next
       to.childNodes = from.childNodes.map(node => {
         const copy = { ...node, parentNode: to }
-        if (isElement(node) && isElement(copy)) pending.push(...this.element(node, copy))
+        if (isElement(node) && isElement(copy)) append(pending, this.element(node, copy))
         return copy
       })
     }

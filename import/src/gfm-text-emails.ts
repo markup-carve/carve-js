@@ -5,6 +5,7 @@
  * email literal. An escaped `+` ends the run: gfm-email-escapes.ts links that address.
  */
 import type { Event, Point, Token, TokenizeContext } from 'micromark-util-types'
+import { append } from '../../src/append.ts'
 
 const LOCAL = /[A-Za-z0-9.+_-]/u
 const ALNUM = /[A-Za-z0-9]/u
@@ -156,7 +157,7 @@ export function linkedTextEmails(input: string, events: Event[]): Event[] {
   let changed = false
   for (let at = 0; at < events.length; at++) {
     const { last, edited } = editedRun(events, at, input, walk)
-    if (edited !== undefined) out.push(...edited)
+    if (edited !== undefined) append(out, edited)
     for (let i = at; i <= last; i++) {
       step(walk, events[i]!)
       if (edited === undefined) out.push(events[i]!)

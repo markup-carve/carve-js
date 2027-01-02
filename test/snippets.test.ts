@@ -1,6 +1,6 @@
 // Named snippets beyond the clause cases: the marker parts and the carriers a document transform keeps.
 import { describe, expect, it } from 'vitest'
-import { CarveTreeError, decodeTree, type DocumentNode, type ExtensionDefinition, format, parse, parseTree, render, renderTree, renderView, renderWithDiagnostics, renderWithDocumentTransforms, resolveTree, writeWithDiagnostics } from '../src/index.ts'
+import { CarveTreeError, decodeTree, detailsExtension, type DocumentNode, type ExtensionDefinition, format, parse, parseTree, render, renderTree, renderView, renderWithDiagnostics, renderWithDocumentTransforms, resolveTree, writeWithDiagnostics } from '../src/index.ts'
 import { withSnippetLimits } from '../src/harness-limits.ts'
 import { lint } from '../lint/lint.ts'
 import { inlinesOf, ofType } from './support/nodes.ts'
@@ -482,5 +482,34 @@ describe('caption snippet expansion', () => {
 
   it('keeps snippet facts for authored captions without positions', () => {
     expect(render('{$s}: Text\n\n|= H |\n| x |\n^ {{ $s }}\n')).toContain('<caption>Text</caption>')
+  })
+})
+
+describe('the definitions of an include in a container', () => {
+  const template = (text: string) => `<template data-carve-snippets data-carve-snippet-scope="include">${text}</template>`
+  const files: Record<string, string> = { a: '{$v}: *a* b\n', two: '{$v}: 1\n\n{$w}: 2\n', text: 'Text {{ $v }}\n\n{$v}: 3\n\n{{ a }}\n' }
+  const roundtrip = (source: string, options = {}) => render(source, { roundtrip: true, ...options,
+    includes: { resolver: ({ path }) => ({ id: path, text: files[path]! }) } })
+
+  it.each(['- {{ a }}', '> {{ a }}', ':: T\n: {{ a }}', '- [ ] {{ a }}', '> - {{ a }}', '::: note\n{{ a }}\n:::', '[^n]: {{ a }}'])(
+    'C2-H-216, C2-H-187: stand in a template behind the outermost block: %j', (block) => {
+      const html = roundtrip(`${block}\n\nBuy {{ $v }}\n`)
+      expect(html).toContain(`\n${template('{$v}: *a* b')}\n<p>Buy `.trimStart())
+      expect(html.split('<template')).toHaveLength(2)
+    })
+
+  it('make one run with the definitions behind the block, in tree order', () => {
+    expect(roundtrip('- {{ two }}\n- {{ a }}\n\n{$x}: 4\n\nEnd\n')).toContain(
+      `</ul>\n${template('{$v}: 1\n\n{$w}: 2\n\n{$v}: *a* b\n\n{$x}: 4')}\n<p>End</p>`)
+    expect(roundtrip('> {{ text }}\n')).toContain(`</blockquote>\n${template('{$v}: 3\n\n{$v}: *a* b')}`)
+  })
+
+  it('stand once where an extension repeats its content in its fallback', () => {
+    const html = roundtrip('::: details "T"\n{{ a }}\n:::\n', { extensions: [detailsExtension] })
+    expect(html.split('<template')).toHaveLength(2)
+  })
+
+  it('write nothing without roundtrip', () => {
+    expect(roundtrip('- {{ a }}\n', { roundtrip: false })).not.toContain('template')
   })
 })

@@ -1,6 +1,7 @@
 // An extension node keeps a copy of its claimed body as its fallback, whose includes the expansion does not meet.
 import { type BlockExtensionNode, cloneTree, forEachSlot, type IncludeNode, type Node } from './ast.ts'
 import { coreFallback } from './extensions/core-fallback.ts'
+import { append } from './append.ts'
 
 /** The block extensions below `nodes`, one before those inside it. A fallback holds none (C2-X-022). */
 function blockExtensions(nodes: readonly Node[]): BlockExtensionNode[] {
@@ -22,7 +23,7 @@ function includesOf(extension: BlockExtensionNode, inFallback: boolean): Include
   const pending: Node[] = []
   const enter = (node: Node, fallback: boolean): void => {
     const below: Node[] = []
-    forEachSlot(node, (children, step) => { if ((step === 'fallback') === fallback) below.push(...children) })
+    forEachSlot(node, (children, step) => { if ((step === 'fallback') === fallback) append(below, children) })
     for (const child of below.reverse()) pending.push(child)
   }
   enter(extension, inFallback)

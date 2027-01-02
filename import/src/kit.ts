@@ -8,6 +8,7 @@ import {
 import { writeForImport, writeWithLossBudget } from '../../src/write.ts'
 
 import type { ImportConstruct } from './hub-constructs.ts'
+import { append } from '../../src/append.ts'
 
 export type Format = 'markdown' | 'gfm' | 'djot' | 'bbcode' | 'html'
 export type ImportDiagnostic = Diagnostic & {
@@ -426,7 +427,7 @@ export function commentEmptyItems<T extends readonly object[]>(nodes: T): T {
     if (children.length === 0 && EMPTY_BODIES.has(Reflect.get(node, 'type'))) {
       children.push({ type: 'comment', form: 'line', value: '' })
     }
-    pending.push(...(children as unknown[]))
+    append(pending, children as unknown[])
   }
   return nodes
 }

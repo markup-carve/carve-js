@@ -4,6 +4,7 @@ import { buildSource, type OuterScope } from './ast-blocks.ts'
 import { mapPositions, sourceText } from './byte-source.ts'
 import { holdsSnippetUse } from './snippet-expand.ts'
 import { CarveOptionError, type ParseOptions, type RenderOptions } from './options.ts'
+import { append } from './append.ts'
 
 /** @experimental Staged (C2-T-060): the shape may change in a 0.2.x minor. */
 export interface StreamingSnapshot {
@@ -87,9 +88,9 @@ function reuseLocalBlocks(raw: DocumentNode, retained: number, cache: StableBloc
   const tree: DocumentNode = { ...suffix, children: [...prefix, ...suffix.children] }
   const added = retained - cache.children.length
   if (added > 0) {
-    cache.children.push(...cloneTree({ ...suffix, children: suffix.children.slice(0, added) }).children)
-    cache.fragments.push(...fragments.slice(0, added))
-    cache.values.push(...values.slice(0, added))
+    append(cache.children, cloneTree({ ...suffix, children: suffix.children.slice(0, added) }).children)
+    append(cache.fragments, fragments.slice(0, added))
+    append(cache.values, values.slice(0, added))
   }
   const allFragments = [...cache.fragments, ...fragments.slice(added)]
   return { tree, html: allFragments.join('').slice(1), blocks: [...cache.values, ...values.slice(added)] }
@@ -206,7 +207,7 @@ function syntaxState(options: StreamingOptions, parseOptions: ParseOptions): Syn
 function retainBoundary(state: SyntaxState, boundary: { cut: number, tree: DocumentNode }): void {
   for (const child of boundary.tree.children) movePositions(child, state.retainedBytes, state.retainedLines)
   state.retainedScope = definitionScope(boundary.tree.children, state.retainedScope)
-  state.retained.push(...boundary.tree.children)
+  append(state.retained, boundary.tree.children)
   state.retainedBytes += boundary.cut
   state.retainedLines += lineCount(state.tail.subarray(0, boundary.cut))
   state.tail = state.tail.slice(boundary.cut)

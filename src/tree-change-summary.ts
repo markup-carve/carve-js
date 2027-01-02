@@ -1,4 +1,5 @@
 import type { DocumentNode, Node } from './ast.ts'
+import { spliceAll } from './arrays.ts'
 import { encodeTree } from './ast-json.ts'
 import { AST_RESULTS } from './ast-tables.ts'
 
@@ -441,7 +442,7 @@ class Summary {
       moved.push(pair)
     }
     if (moved.length === 0) return
-    this.changes.splice(0, this.changes.length, ...this.changes.filter(change => !remove.has(change)))
+    spliceAll(this.changes, 0, this.changes.length, this.changes.filter(change => !remove.has(change)))
     for (const { old, next } of moved) {
       this.changes.push({ kind: 'moved', path: next.path, beforePath: old.path, afterPath: next.path,
         nodeType: next.type })
