@@ -2,7 +2,7 @@
 // and the text of a cross-reference are made of. A node gives the literal text it carries or nothing.
 import { pushReversed } from './arrays.ts'
 import {
-  type Block, type ExtensionDeclaration, forEachSlot, type Inline, isInlineParent, type Node, type NodeHandlers,
+  type Block, expandedBlocks, type ExtensionDeclaration, forEachSlot, type Inline, isInlineParent, type Node, type NodeHandlers,
   type NodeOfType, SOURCE_ORDER,
   type RubyNode, type SmartPunctuationNode,
 } from './ast.ts'
@@ -168,7 +168,7 @@ export function writtenText(nodes: readonly Inline[]): string {
 }
 
 /** The plain text of the blocks of an item, for the label of its task box: the text of its leaves, joined by spaces. */
-export function blockText(nodes: readonly Block[]): string {
+export function blockText(nodes: readonly Node[]): string {
   const parts: string[] = []
   for (const node of nodes) {
     if (node.type === 'paragraph' || node.type === 'heading') parts.push(writtenText(node.children))
@@ -176,9 +176,12 @@ export function blockText(nodes: readonly Block[]): string {
   return parts.join(' ')
 }
 
+/** A definition that an include brought into an item is no block of it. */
+const NO_BLOCKS: ReadonlySet<string> = new Set(['footnote', 'citation_definition', 'snippet_definition'])
+
 /** C2-H-174: after direct text, read inline text in other descendant blocks in document order. */
 export function taskText(nodes: readonly Block[], declarations: readonly ExtensionDeclaration[] = []): string {
-  const direct = blockText(nodes)
+  const direct = blockText(expandedBlocks(nodes))
   if (trimWhiteSpace(direct) !== '') return direct
   const parts: string[] = []
   const pending: (Node | string)[] = []
@@ -188,6 +191,7 @@ export function taskText(nodes: readonly Block[], declarations: readonly Extensi
       if (node !== '') parts.push(node)
       continue
     }
+    if (NO_BLOCKS.has(node.type)) continue
     if (node.type === 'paragraph' || node.type === 'heading' || node.type === 'line' || node.type === 'cell_paragraph' ||
       node.type === 'definition_term' || node.type === 'leaf_extension') {
       const text = trimWhiteSpace(writtenText(node.children))
