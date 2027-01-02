@@ -236,6 +236,13 @@ const XREF = 'heading-xref\x1f'
 const REFERENCE = 'heading-reference\x1f'
 const FORMS = new Map<string, LinkNode['refForm']>([['c', 'collapsed'], ['s', 'shortcut'], ['f', undefined]])
 
+/** `data` with the mark of `owner` in the place of any mark it holds, which would be read first. */
+function marked(data: LinkNode['data'], owner: string, mark: string): NonNullable<LinkNode['data']> {
+  const rest = Object.entries(data ?? {}).filter(([name, value]) => (name !== NUMBERS && name !== PERMALINKS) ||
+    typeof value !== 'string' || (!value.startsWith(XREF) && !value.startsWith(REFERENCE)))
+  return { ...Object.fromEntries(rest), [owner]: mark }
+}
+
 /** Source spelling carried through the copy between document transforms and the profile render. */
 export function frozenHeadingUse(link: LinkNode): FrozenHeadingUse | undefined {
   if (link.data === undefined) return undefined
@@ -262,7 +269,8 @@ export function freezeReferences(view: DocumentNode, owner: string): void {
     delete link.key
     delete link.namespace
     delete link.refForm
-    link.data = { ...link.data, [owner]: `${REFERENCE}${form === 'collapsed' ? 'c' : form === 'shortcut' ? 's' : 'f'}${key}` }
+    const code = form === 'collapsed' ? 'c' : form === 'shortcut' ? 's' : 'f'
+    link.data = marked(link.data, owner, `${REFERENCE}${code}${key}`)
   }
 }
 
@@ -299,7 +307,7 @@ function titleReferenced(node: Node, texts: ReadonlyMap<string, Inline[]>): Inli
 export function crossReferenceLink(xref: XrefNode, children: Inline[], owner: string): LinkNode {
   const link: LinkNode = { type: 'link', href: `#${xref.key}`, children }
   if (xref.attrs !== undefined) link.attrs = xref.attrs
-  link.data = { ...xref.data, [owner]: `${XREF}${xref.key}` }
+  link.data = marked(xref.data, owner, `${XREF}${xref.key}`)
   return link
 }
 

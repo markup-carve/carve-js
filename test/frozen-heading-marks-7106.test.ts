@@ -32,6 +32,16 @@ describe('the marks of frozen heading references (C2-H-083, C2-H-177)', () => {
     expect(render(SOURCE, { profile: 'comment', extensions: [declaring, numbers] })).toContain('[A][] [A] [x][A] &lt;/#A&gt;')
   })
 
+  it('take the place of a mark that the link already holds', () => {
+    const marking = host((view) => {
+      visitTree(view, (node) => { if (node.type === 'link') node.data = { 'carve.headingNumbers': 'heading-xref\x1fB', 'ex.host': 1 } }, false)
+      return view
+    })
+    const permalinks = TRANSFORMS[1][1]
+    expect(html([marking, permalinks])).toBe(html([permalinks]))
+    expect(render(SOURCE, { profile: 'comment', extensions: [marking, permalinks] })).toContain('[A][] [A] [x][A] &lt;/#A&gt;')
+  })
+
   it.each([
     ['an unknown form', 'carve.headingNumbers', 'heading-reference\x1fzA'],
     ['another owner', 'ex.host', 'heading-reference\x1ffA'],
