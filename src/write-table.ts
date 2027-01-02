@@ -321,6 +321,8 @@ class RowGrid {
   private readonly indices = new Map<TableRowNode, number>()
   private readonly rows: TableRowNode[] = []
   private readonly columns = new Map<TableCellNode, number>()
+  private readonly groups = new Map<TableRowNode, Node>()
+  private readonly depths = new Map<TableCellNode, number>()
   private readonly joins: boolean
 
   /** `joins`: the fragments of covered rows are written in the cell's own row. */
@@ -335,15 +337,26 @@ class RowGrid {
     return target ? this.writer.facts?.get(target)?.continuationLines ?? 0 : 0
   }
 
-  /** Whether `cell` spans down to the place of the fragment in the row at `place`, so that it reads back into `cell`. */
+  /** Whether `cell` spans down to the row at `place`, so that a fragment there reads back into `cell`. */
   covers(row: TableRowNode, cell: TableCellNode, place: Place): boolean {
     if (!place.row) return true
     if (!this.columns.has(cell)) row.children.forEach((child, column) => this.columns.set(child, column))
     const start = this.columns.get(cell) ?? 0
-    for (let offset = 1; offset <= place.row; offset++) {
-      if (this.below(row, offset)?.children[start]?.span !== 'rowspan') return false
-    }
-    return this.below(row, place.row)?.children[start + place.col]?.span !== undefined
+    // The rows a fragment above has checked stay checked, so a tall cell takes one pass.
+    let depth = this.depths.get(cell) ?? 0
+    while (depth < place.row && this.joinsBelow(row, cell, start, depth + 1)) depth++
+    this.depths.set(cell, depth)
+    return depth >= place.row
+  }
+
+  /** C2-B-172: the `^` and the run of `<` behind it cover exactly the columns of `cell`, in its own group. */
+  private joinsBelow(row: TableRowNode, cell: TableCellNode, start: number, offset: number): boolean {
+    const below = this.below(row, offset)
+    if (below === undefined || this.groups.get(below) !== this.groups.get(row)) return false
+    if (below.children[start]?.span !== 'rowspan') return false
+    const end = start + (cell.colspan ?? 1)
+    for (let column = start + 1; column < end; column++) if (below.children[column]?.span !== 'colspan') return false
+    return end === start + 1 || below.children[end]?.span !== 'colspan'
   }
 
   private below(row: TableRowNode, offset: number): TableRowNode | undefined {
@@ -359,6 +372,7 @@ class RowGrid {
       for (const row of group.children) {
         if (row.type !== 'table_row') continue
         this.indices.set(row, this.rows.length)
+        this.groups.set(row, group)
         this.rows.push(row)
       }
     }

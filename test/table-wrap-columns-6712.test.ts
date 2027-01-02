@@ -52,6 +52,17 @@ describe('the covered column of a wrap (carve#6712)', () => {
     expect(writeWithDiagnostics(edited, { layout, check: false }).source).toContain('| b more |')
   })
 
+  it('joins a fragment where a longer run of marks ends the span', () => {
+    const { tree, layout } = parseWithLayout('| a | < | b |\n| ^ | < | c |\n+ d | | |\n')
+    const edited = structuredClone(tree)
+    const [table] = edited.children
+    if (table?.type !== 'table' || table.children[0]?.type !== 'table_body') throw new Error('no table')
+    const row = table.children[0].children[1]
+    if (row?.type !== 'table_row') throw new Error('no row')
+    row.children[2] = { type: 'table_cell', header: false, span: 'colspan', children: [] }
+    expect(writeWithDiagnostics(edited, { layout, check: false }).source).toBe('| a d | < | b |\n| ^ | < | < |\n+ | | |\n')
+  })
+
   it('refuses wraps of one line that are not sorted by col (C2-L-058)', () => {
     const { layout } = parseWithLayout('| a | < |\n+ b | c |\n')
     const node = layout.nodes.find((entry) => entry.wraps !== undefined)!
