@@ -26,6 +26,8 @@ export interface Plan {
   starts: boolean
   /** For a span that may be written bare or braced: where it ends in the source before the fix. */
   spanEnd?: number
+  /** For the options of a fence: where its code block starts, the attributes it gets, and the edits that write them otherwise. */
+  fence?: { block: number, parts: readonly string[], other: Edit[] | null }
 }
 
 export interface Candidate {
