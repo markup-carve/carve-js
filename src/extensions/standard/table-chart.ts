@@ -1,12 +1,12 @@
 import {
   type Block, type BlockExtensionNode, type CaptionNode, type DocumentNode, type Inline, type InlineExtensionNode,
-  type Node, type ParagraphNode, type TableCellNode, type TableNode, type TableRowNode, walkLists,
+  type Node, type ParagraphNode, type SpanNode, type TableCellNode, type TableNode, type TableRowNode, walkLists,
 } from '../../ast.ts'
 import { blockText, taskText, writtenText } from '../../ast-text.ts'
 import { cloneTree } from '../../clone.ts'
 import { CarveOptionError } from '../../options.ts'
 import { renderDestination } from '../../resolve-extension.ts'
-import { carryNodeMarks, SNIPPET_CARRIERS } from '../../snippet-marks.ts'
+import { carryNodeMarks, SNIPPET_CARRIERS, SNIPPET_WRAPPERS } from '../../snippet-marks.ts'
 import { declare, walkView } from '../apparatus.ts'
 import { blockIndent, relativeBlocks } from '../block-indent.ts'
 import { coreFallback } from '../core-fallback.ts'
@@ -62,12 +62,18 @@ function isMerged(cell: TableCellNode): boolean {
   return cell.span !== undefined || (cell.colspan ?? 1) > 1 || (cell.rowspan ?? 1) > 1
 }
 
-/** The text of inline content that is text alone, also where `roundtrip` marks it as a snippet use. */
+/** Whether the span only carries what its snippet use needs: the language of the definition, or the marks of `roundtrip`. */
+function wrapsSnippet(node: Inline): node is SpanNode {
+  if (node.type !== 'span' || node.attrs !== undefined) return false
+  return SNIPPET_CARRIERS.has(node) || SNIPPET_WRAPPERS.has(node)
+}
+
+/** The text of inline content that is text alone, also where the span of a snippet use holds it. */
 function bareInlines(nodes: readonly Inline[]): string | undefined {
   let value = ''
   for (const node of nodes) {
     const part = node.type === 'text' ? node.value
-      : node.type === 'span' && node.attrs === undefined && SNIPPET_CARRIERS.has(node) ? bareInlines(node.children) : undefined
+      : wrapsSnippet(node) ? bareInlines(node.children) : undefined
     if (part === undefined) return undefined
     value += part
   }

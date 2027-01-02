@@ -196,6 +196,13 @@ describe('refusals', () => {
     expect(run(source, {}, { sourceLines: true }).html).toBe(render(source, { sourceLines: true }))
   })
 
+  it('C2-X-091: reads the text of a snippet use whose definition has a language', () => {
+    for (const settings of [{}, { roundtrip: true }]) {
+      expect(run('{$n :de}: 5\n\n{chart=bar}\n|= a |= b |\n| x | {{ $n }} |\n', {}, settings).html).toContain('"data":[5]')
+      expect(run('{chart=bar}\n|= a |= b |\n| x | [5]{:de} |\n', {}, settings).html).not.toContain('chart-figure')
+    }
+  })
+
   it('counts a header row of the body', () => {
     const source = '{chart=bar body-rows=0 body-header-rows=1}\n|= a |= b |\n| x | 1 |\n'
     expect(run(source).html).toBe(render(source))

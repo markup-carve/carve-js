@@ -335,11 +335,15 @@ class RowGrid {
     return target ? this.writer.facts?.get(target)?.continuationLines ?? 0 : 0
   }
 
-  /** Whether the row at `place` has a span mark for the fragment, so that the fragment reads back into `cell`. */
+  /** Whether `cell` spans down to the place of the fragment in the row at `place`, so that it reads back into `cell`. */
   covers(row: TableRowNode, cell: TableCellNode, place: Place): boolean {
     if (!place.row) return true
     if (!this.columns.has(cell)) row.children.forEach((child, column) => this.columns.set(child, column))
-    return this.below(row, place.row)?.children[(this.columns.get(cell) ?? 0) + place.col]?.span !== undefined
+    const start = this.columns.get(cell) ?? 0
+    for (let offset = 1; offset <= place.row; offset++) {
+      if (this.below(row, offset)?.children[start]?.span !== 'rowspan') return false
+    }
+    return this.below(row, place.row)?.children[start + place.col]?.span !== undefined
   }
 
   private below(row: TableRowNode, offset: number): TableRowNode | undefined {

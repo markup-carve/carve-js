@@ -14,7 +14,7 @@ import type { DiagnosticCode } from './diagnostic-codes.ts'
 import { utf8Length } from './positions.ts'
 import {
   AUTHORED_DEFINITIONS, carryNodeMarks, COPY_SCOPE, DEEP_VIEWS, MARKED_VIEWS, SNIPPET_BUDGETS, type SnippetBudget, SNIPPET_CARRIERS,
-  SNIPPET_MARKS, type SnippetCarrier, TRANSFORM_DEFINITIONS,
+  SNIPPET_MARKS, SNIPPET_WRAPPERS, type SnippetCarrier, TRANSFORM_DEFINITIONS,
 } from './snippet-marks.ts'
 import { type CoreReader, coreWrapper, detachFallback, extensionSnippets, isExtension } from './snippet-core.ts'
 import { snippetUseSpelling } from './snippets.ts'
@@ -422,6 +422,7 @@ function placedNodes(pass: Pass, use: SnippetUseNode, entry: SnippetEntry, copy:
   if (use.mode === 'block' && use.pos !== undefined) wrapper.pos = use.pos
   Object.assign(wrapper, shape.fields)
   if (pass.settings.roundtrip) SNIPPET_CARRIERS.set(wrapper, carrier)
+  if (use.mode === 'inline' && shape.fields !== undefined && shape.fields.attrs === undefined) SNIPPET_WRAPPERS.add(wrapper)
   return [wrapper]
 }
 

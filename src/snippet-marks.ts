@@ -22,6 +22,8 @@ export interface SnippetBudget {
 export const COPY_SCOPE = new WeakMap<Node, IncludeNode | null>()
 /** The element of each expanded use that carries its roundtrip carriers. */
 export const SNIPPET_CARRIERS = new WeakMap<Node, SnippetCarrier>()
+/** The spans that hold an inline copy for the language or direction of its definition. */
+export const SNIPPET_WRAPPERS = new WeakSet<Node>()
 /** C2-H-215: the `N` of the innermost expanded use around each copied note reference. */
 export const SNIPPET_MARKS = new WeakMap<Node, number>()
 /** C2-N-095: the definitions of the view the transforms received, followed through every copy of it. */
@@ -58,6 +60,7 @@ function carryNode(from: Node, to: Node, includes: Map<IncludeNode, IncludeNode>
   }
   const carrier = SNIPPET_CARRIERS.get(from)
   if (carrier !== undefined) SNIPPET_CARRIERS.set(to, carrier)
+  if (SNIPPET_WRAPPERS.has(from)) SNIPPET_WRAPPERS.add(to)
   const mark = SNIPPET_MARKS.get(from)
   if (mark !== undefined) SNIPPET_MARKS.set(to, mark)
   if (COPY_SCOPE.has(from)) COPY_SCOPE.set(to, COPY_SCOPE.get(from)!)
