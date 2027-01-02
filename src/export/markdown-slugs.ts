@@ -1,7 +1,8 @@
 // The anchors of the headings of an exported document (carve#7143, carve#8788).
-import { type BlockExtensionNode, captionOf, type HeadingNode, type Node, type NodeHandlers } from '../ast.ts'
-import { eachNode, type Exporter, footnoteDefinitions, plainInlineText } from './common.ts'
+import { captionOf, type HeadingNode, type Node, type NodeHandlers } from '../ast.ts'
+import { eachNode, type Exporter, plainInlineText } from './common.ts'
 import { listTableCaption, listTableRows } from './list-table.ts'
+import { collectNoteLabels } from './note-labels.ts'
 import { gfmAnchor, GfmAnchorNumbers } from '../gfm-anchors.ts'
 
 const SLUG_CONTAINERS: ReadonlySet<string> = new Set([
@@ -29,7 +30,8 @@ interface SlugHeadings {
   /** Every heading in source order. */
   source: HeadingNode[]
   body: HeadingNode[]
-  noted: HeadingNode[]
+  /** The headings of each note that the document uses. */
+  noted: Map<Node, HeadingNode[]>
 }
 
 /** Where the export writes the headings of some blocks. */
@@ -53,9 +55,9 @@ function slugBlocks(node: Node, place: Place): { blocks: readonly Node[], inner:
   return { blocks: node.children as Node[], inner: isTable ? { ...place, written: undefined } : place }
 }
 
-/** The headings whose containing block contributes to the rendered Markdown document; `captions` takes the list tables with a caption. */
-function slugHeadings(x: Exporter, used: ReadonlySet<Node | null>, captions: BlockExtensionNode[]): SlugHeadings {
-  const found: SlugHeadings = { source: [], body: [], noted: [] }
+/** The headings whose containing block contributes to the rendered Markdown document; `captions` takes the captions of list tables. */
+function slugHeadings(x: Exporter, used: ReadonlySet<Node | null>, captions: (readonly Node[])[]): SlugHeadings {
+  const found: SlugHeadings = { source: [], body: [], noted: new Map() }
   // A stack: a chain of includes is deeper than the call stack (C2-A-171).
   const pending: { node: Node, place: Place }[] = []
   const visit = (children: readonly Node[], place: Place): void => {
@@ -68,10 +70,14 @@ function slugHeadings(x: Exporter, used: ReadonlySet<Node | null>, captions: Blo
       return
     }
     if (node.type === 'footnote') {
-      if (used.has(node)) visit(node.children, { written: found.noted, resolves: true })
+      if (!used.has(node)) return
+      const written: HeadingNode[] = []
+      found.noted.set(node, written)
+      visit(node.children, { written, resolves: true })
       return
     }
-    if (node.type === 'block_extension' && listTableCaption(node).length > 0) captions.push(node)
+    if (node.type === 'block_extension') captions.push(listTableCaption(node))
+    else if (node.type === 'div' && node.title !== undefined && listTableRows(node) !== undefined) captions.push(node.title)
     // An expanded include writes the caption of its content.
     const caption = node.type === 'include' && node.children !== undefined ? undefined : captionOf(node)
     // The caption stands behind the content, so it is stacked first.
@@ -84,20 +90,10 @@ function slugHeadings(x: Exporter, used: ReadonlySet<Node | null>, captions: Blo
   return found
 }
 
-/** Adds the notes that the captions of list tables use to `used`: resolution reads the fallback, which has no caption. */
-function addCaptionNotes(x: Exporter, captions: readonly BlockExtensionNode[], used: Set<Node | null>): boolean {
-  const definitions = new Map(footnoteDefinitions(x).map((note) => [note.key, note]))
-  const before = used.size
-  const pending: Node[] = captions.flatMap(listTableCaption)
-  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
-    eachNode(node, (inner) => {
-      const note = inner.type === 'footnote_ref' ? definitions.get(inner.key) : undefined
-      if (note === undefined || used.has(note)) return
-      used.add(note)
-      pending.push(note)
-    })
-  }
-  return used.size > before
+function holdsNote(inline: Node): boolean {
+  let found = false
+  eachNode(inline, (node) => { found ||= node.type === 'footnote_ref' })
+  return found
 }
 
 /** The anchor of each heading in written order. */
@@ -113,16 +109,21 @@ function headingAnchors(x: Exporter, written: readonly HeadingNode[]): Map<Headi
 }
 
 /**
- * The GFM slug of each heading with an id, with GFM's numbering of repeats in written order: the notes stand behind the
- * body. An id used twice belongs to the first heading of the source (C2-H-024).
+ * The GFM slug of each heading with an id, with GFM's numbering of repeats in the order of a GFM page: the notes stand
+ * behind the body, by their first reference (C2-H-087). An id used twice belongs to the first heading of the source (C2-H-024).
  */
 export function headingSlugs(x: Exporter): Map<string, string> {
-  const used = new Set<Node | null>(x.notes?.referenced ?? x.resolution.notes.map(({ definition }) => definition))
-  const captions: BlockExtensionNode[] = []
+  let used: ReadonlySet<Node | null> = x.notes?.referenced ?? new Set(x.resolution.notes.map(({ definition }) => definition))
+  const captions: (readonly Node[])[] = []
   let headings = slugHeadings(x, used, captions)
-  if (x.notes === undefined && captions.length > 0 && addCaptionNotes(x, captions, used)) headings = slugHeadings(x, used, [])
+  // Resolution and the labels read the caption of a list table before its rows or not at all, and Markdown writes it behind them.
+  if (captions.some((caption) => caption.some(holdsNote))) {
+    used = collectNoteLabels(x, true).referenced
+    headings = slugHeadings(x, used, [])
+  }
   const { source, body, noted } = headings
-  const anchors = headingAnchors(x, [...body, ...noted])
+  const inNotes = [...used].flatMap((note) => (note === null ? undefined : noted.get(note)) ?? [])
+  const anchors = headingAnchors(x, [...body, ...inNotes])
   const slugs = new Map<string, string>()
   const claimed = new Set<string>()
   for (const heading of source) {

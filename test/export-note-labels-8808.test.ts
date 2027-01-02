@@ -32,7 +32,7 @@ describe('the labels of the notes in an export of a document with includes', () 
     ['notes in notes', 'a[^1]\n\n[^1]: note A\n\n{{ both }}\n',
       'a[^1]\n\nb[^1-2][^3]\n\n[^1]: note A\n[^3]: own\n[^1-2]: note B[^2]\n[^2]: second\n[^u]: unused[^1-2]\n'],
     ['headings in notes', 'a[^1]\n\n{{ heads }}\n\n</#N> </#N-2>\n\n[^1]: = N\n',
-      'a[^1]\n\nx[^1-2]\n\n[N](#n-1) [N](#n)\n\n[^1-2]: # N\n[^1]: # N\n'],
+      'a[^1]\n\nx[^1-2]\n\n[N](#n) [N](#n-1)\n\n[^1-2]: # N\n[^1]: # N\n'],
     ['a cell of a list table', '::: list-table "C[^1]"\n- - q[^1]\n  - {{ b }}\n:::\n\n[^1]: note A\n',
       '|  |  |\n| --- | --- |\n| q[^1] | b[^1-2] |\n\nC[^1]\n\n[^1-2]: note B\n[^1]: note A\n'],
     ['a snippet before the include of its definition', 'a[^1] {{ $s }}\n\n{{ define }}\n\n[^1]: note A\n',

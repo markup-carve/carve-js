@@ -8,6 +8,7 @@ import { readOptions, type Profile, type RenderOptions, type UrlPolicy } from '.
 import { isAuthoredAttributeOmitted } from './carrier-names.ts'
 import { isAuthoredAttributeValueFiltered, keyValue } from './html-attributes.ts'
 import { checkExportOptions } from './export/common.ts'
+import { type PlacedCell, type PlacedTable, placeTable } from './export/table-slots.ts'
 import { headMarks } from './resolve-columns.ts'
 import { MarkedTableGrid } from './table-grid.ts'
 import type { AnsiExportOptions, ExportOptions, MarkdownExportOptions, PlainTextExportOptions } from './export/index.ts'
@@ -110,17 +111,14 @@ function htmlOmits(node: Node, name: string, value: string, rowHead: boolean, in
     || isAuthoredAttributeOmitted(key)
 }
 
-function markdownAlignments(table: TableNode): (TableCellNode['align'] | undefined)[] {
-  const rows = table.children.flatMap(group => group.type === 'comment' ? [] : group.children.filter(row => row.type === 'table_row'))
-  const first = rows[0]
+function markdownAlignments(table: TableNode, placed: PlacedTable): (TableCellNode['align'] | undefined)[] {
+  const first = placed.rows[0]?.row
   const header = first !== undefined && first.children.length > 0
     && first.children.every(cell => cell.header || cell.span !== undefined)
   const fromHead = headMarks(table, 'align', MarkedTableGrid.of(table))
   const alignments = table.columns.map((column, index) => fromHead[index] ?? column.align ?? column.resolvedAlign)
   if (header) return alignments
-  for (const row of rows) {
-    row.children.forEach((cell, index) => { alignments[index] ??= cell.align })
-  }
+  for (const { cells } of placed.rows) for (const { cell, slot } of cells) alignments[slot] ??= cell.align
   return alignments
 }
 
@@ -266,7 +264,7 @@ class Assessment {
   }
 
   private row(row: TableRowNode, path: string, firstHeader: boolean, rowHeadColumns: number, inHead: boolean,
-    aligns: (TableCellNode['align'] | undefined)[], covered: number[]): void {
+    aligns: (TableCellNode['align'] | undefined)[], covered: number[], placed: readonly PlacedCell[]): void {
     this.attrs(row, path)
     const columns = this.markerSpans(row, path, covered)
     row.children.forEach((cell, index) => {
@@ -274,7 +272,7 @@ class Assessment {
       if (cell.span === undefined && cell.align === undefined) this.columnAlignFallback.add(column)
       if (cell.span === undefined && cell.valign === undefined) this.columnVAlignFallback.add(column)
       this.cell(cell, `${path}/children/${index}`, firstHeader, column < rowHeadColumns, inHead,
-        aligns[this.target === 'markdown' ? index : column])
+        aligns[this.target === 'markdown' ? placed[index]?.slot ?? index : column])
     })
   }
 
@@ -317,25 +315,26 @@ class Assessment {
   }
 
   private groups(table: TableNode, path: string): void {
-    const groups = table.children.filter(node => node.type !== 'comment')
-    const aligns = markdownAlignments(table)
+    const total = table.children.filter(node => node.type !== 'comment').length
+    const placed = placeTable(table)
+    const aligns = markdownAlignments(table, placed)
     let rowsSeen = 0
-    let headerSeen = false
-    groups.forEach((group) => {
+    for (const [groupIndex, group] of table.children.entries()) {
+      if (group.type === 'comment') continue
       const covered: number[] = []
-      const groupPath = `${path}/children/${table.children.indexOf(group)}`
+      const groupPath = `${path}/children/${groupIndex}`
       this.attrs(group, groupPath, false, !group.children.some(child => child.type === 'table_row'))
-      this.groupPartition(group, groupPath, groups.length)
+      this.groupPartition(group, groupPath, total)
       for (const [rowIndex, row] of group.children.entries()) {
         if (row.type !== 'table_row') continue
         const fullHeader = row.children.length > 0 && row.children.every(cell => cell.header || cell.span !== undefined)
-        const firstHeader = this.target === 'markdown' && rowsSeen === 0 && !headerSeen && fullHeader
+        const firstHeader = this.target === 'markdown' && rowsSeen === 0 && fullHeader
         this.row(row, `${groupPath}/children/${rowIndex}`, firstHeader,
-          group.type === 'table_body' ? group.rowHeadColumns ?? 0 : 0, group.type === 'table_head', aligns, covered)
-        if (firstHeader) headerSeen = true
+          group.type === 'table_body' ? group.rowHeadColumns ?? 0 : 0, group.type === 'table_head', aligns, covered,
+          placed.rows[rowsSeen]?.cells ?? [])
         rowsSeen++
       }
-    })
+    }
   }
 
   private column(column: TableColumnNode, path: string, index: number,

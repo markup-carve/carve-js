@@ -40,7 +40,7 @@ export function writtenLists(x: Exporter, node: Node): (readonly Node[])[] {
   if (node.type === 'include' && node.children !== undefined) return [node.children]
   if (node.type === 'snippet_definition') return []
   const lists: (readonly Node[])[] = []
-  forEachSlot(node, (nodes) => { lists.push(nodes) }, SOURCE_ORDER)
+  forEachSlot(node, (nodes, path) => { if (!path.startsWith('metadata/')) lists.push(nodes) }, SOURCE_ORDER)
   return lists
 }
 
@@ -61,9 +61,11 @@ class NoteCollector {
   /** Whether every include has its scope. */
   private read = false
   private top: FileScope = { outer: null, notes: new Map() }
+  private readonly captionsLast: boolean
 
-  constructor(x: Exporter) {
+  constructor(x: Exporter, captionsLast: boolean) {
     this.x = x
+    this.captionsLast = captionsLast
   }
 
   collect(): NoteLabels {
@@ -148,8 +150,17 @@ class NoteCollector {
     return found
   }
 
+  private lists(node: Node): (readonly Node[])[] {
+    // Markdown writes no long description, so its references do not count for the order on the page.
+    if (this.captionsLast && node.type === 'image') return []
+    const lists = writtenLists(this.x, node)
+    const isSwapped = this.captionsLast && lists.length === 2
+      && (node.type === 'block_extension' || node.type === 'div') && listTableRows(node) !== undefined
+    return isSwapped ? lists.reverse() : lists
+  }
+
   private walkChildren(note: Node, scope: FileScope): void {
-    for (const list of writtenLists(this.x, note)) for (const node of list) this.walk(node, scope)
+    for (const list of this.lists(note)) for (const node of list) this.walk(node, scope)
   }
 
   /** Visits the nodes below `root` in source order; a stack, since a supplied tree may be deeper than the call stack. */
@@ -171,7 +182,7 @@ class NoteCollector {
 
   private push(pending: Place[], node: Node, outer: FileScope): void {
     const scope = node.type === 'include' && node.children !== undefined ? this.includeScope(node, node.children, outer) : outer
-    const lists = writtenLists(this.x, node)
+    const lists = this.lists(node)
     for (let list = lists.length - 1; list >= 0; list--) {
       const nodes = lists[list]!
       for (let at = nodes.length - 1; at >= 0; at--) pending.push({ node: nodes[at]!, scope })
@@ -212,7 +223,10 @@ function noteLabels(ordered: readonly FootnoteNode[]): Map<Node, string> {
   return labels
 }
 
-/** The labels of the notes of a document that holds an included file; without one every note keeps its own. */
-export function collectNoteLabels(x: Exporter): NoteLabels {
-  return new NoteCollector(x).collect()
+/**
+ * The labels of the notes of a document that holds an included file; without one every note keeps its own. Markdown
+ * writes the caption of a list table behind its rows, the order that `captionsLast` reads the references in.
+ */
+export function collectNoteLabels(x: Exporter, captionsLast = false): NoteLabels {
+  return new NoteCollector(x, captionsLast).collect()
 }

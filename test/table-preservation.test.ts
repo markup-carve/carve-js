@@ -365,7 +365,16 @@ describe('table preservation (C2-T-074 and C2-T-075)', () => {
       entry.field === 'header-role' && entry.path.endsWith('/children/1/children/0'))).toBe(false)
   })
 
-  it('uses the emitted Markdown column after a count-only rowspan', () => {
+  it('numbers each of many groups by its place among the children', () => {
+    const tree = parse('| a |\n')
+    const table = tree.children[0]
+    if (table?.type !== 'table') throw new Error('table missing')
+    const body = table.children[0]!
+    table.children = Array.from({ length: 3 }, (_, at) => at === 1 ? { type: 'comment', form: 'line', value: 'c' } : structuredClone(body)) as typeof table.children
+    expect(assessTablePreservation(tree, 'plain').diagnostics.map(({ path }) => path)).toEqual(['/children/0/children/0', '/children/0/children/2'])
+  })
+
+  it('uses the column that Markdown writes after a count-only rowspan', () => {
     const tree = parse('| a | b |\n| ^ | c |\n')
     const table = tree.children[0]
     if (table?.type !== 'table') throw new Error('table missing')
@@ -378,7 +387,7 @@ describe('table preservation (C2-T-074 and C2-T-075)', () => {
     table.columns[1]!.resolvedAlign = 'left'
     rows[1].children[0]!.align = 'left'
     expect(assessTablePreservation(tree, 'markdown').diagnostics.some(entry =>
-      entry.field === 'cell-alignment' && entry.path.endsWith('/children/1/children/0'))).toBe(true)
+      entry.field === 'cell-alignment' && entry.path.endsWith('/children/1/children/0'))).toBe(false)
   })
 
   it('counts fields dropped with an HTML span marker', () => {

@@ -1,10 +1,9 @@
 // The plain-text and ANSI exports. They share one walk; the ANSI target adds SGR styling, box tables and a quote bar.
-import { maxOf } from '../arrays.ts'
 import {
   type Block, type BlockExtensionNode, type CaptionNode, type DocumentNode,
   type FootnoteRefNode, type Inline, type InlineFootnoteNode, type ImageNode,
   type LinkNode, type ListNode, type Node,
-  type NodeHandlers, type TableCellNode, type TableNode, type TableRowNode,
+  type NodeHandlers, type TableCellNode, type TableNode,
 } from '../ast.ts'
 import { braceBlock } from '../write-attributes.ts'
 import {
@@ -15,6 +14,8 @@ import {
 } from './common.ts'
 import { listTableCaption, listTableLabel } from './list-table.ts'
 import { collectNoteLabels } from './note-labels.ts'
+import { type PlacedRow, placeTable } from './table-slots.ts'
+import { UsedDefinitions } from './used-definitions.ts'
 import { displayWidth, toSubscript, toSuperscript } from './terminal.ts'
 
 const RESET = '\x1b[0m'
@@ -60,6 +61,8 @@ interface TextState {
   footnotes: Set<string>
   /** Labels of the link reference definitions some reference used. */
   referenced: Set<string>
+  /** Set where the document holds an included file, whose keys are its own. */
+  usedDefinitions: UsedDefinitions | undefined
   /** The (term, expansion) pairs this run wrote, and the ones the first run wrote. */
   expanded: Set<string>
   expandedBefore: ReadonlySet<string>
@@ -224,7 +227,7 @@ const BLOCKS: NodeHandlers<string, TextState> = {
   },
   link_reference_definition: (node, s) => {
     if (!profileAdmitsBlock(s.x, node.type)) return ''
-    if (s.referenced.has(node.key)) return ''
+    if (s.usedDefinitions?.has(node) ?? s.referenced.has(node.key)) return ''
     const href = allowedDestination(s.x, stripBidi(clean(s, node.href)), node)
     const title = node.tooltip === undefined ? '' : ` "${clean(s, node.tooltip)}"`
     return `${style(s, `[${clean(s, node.key)}]:${href === '' ? '' : ` ${href}`}${title}`, DIM)}\n\n`
@@ -333,6 +336,9 @@ interface Cell {
   header: boolean
 }
 
+/** The cells of a written row by slot; an ANSI box leaves a hole where an imported span covers a slot. */
+type Row = (Cell | undefined)[]
+
 function cellText(s: TextState, cell: TableCellNode): string {
   let out = ''
   for (const child of cell.children) {
@@ -343,47 +349,39 @@ function cellText(s: TextState, cell: TableCellNode): string {
   return s.ansi ? line.replaceAll('\t', ' ') : line
 }
 
-function rowCells(s: TextState, row: TableRowNode): Cell[] {
-  const cells: Cell[] = []
-  for (const cell of row.children) {
+function rowCells(s: TextState, placed: PlacedRow): Row {
+  const cells: Row = []
+  for (const { cell, slot } of placed.cells) {
     if ((cell.colspan ?? 1) > 1 || (cell.rowspan ?? 1) > 1) {
       loss(s.x, cell, 'table-span-flattened', `Flattened a spanned table cell while rendering ${s.x.target}`)
     }
     // A cell a span covers writes nothing in plain text, and an empty cell in a box.
+    if (s.ansi) while (cells.length < slot) cells.push(undefined)
     if (cell.span === undefined) cells.push({ text: cellText(s, cell), header: cell.header })
     else if (s.ansi) cells.push({ text: '', header: cell.header })
   }
   return cells
 }
 
-function tableRows(s: TextState, node: TableNode): Cell[][] {
-  const rows: Cell[][] = []
-  for (const section of node.children) {
-    if (section.type === 'comment') continue
-    for (const row of section.children) if (row.type !== 'comment') rows.push(rowCells(s, row))
-  }
-  return rows
-}
-
 function table(s: TextState, node: TableNode): string {
-  const rows = tableRows(s, node)
-  const out = s.ansi ? boxTable(s, rows) : rows.map((cells) => `${cells.map((cell) => cell.text).join(' | ')}\n`).join('')
+  const placed = placeTable(node)
+  const rows = placed.rows.map((row) => rowCells(s, row))
+  const out = s.ansi ? boxTable(s, rows, placed.width) : rows.map((cells) => `${cells.map((cell) => cell?.text).join(' | ')}\n`).join('')
   if (node.caption === undefined) return `${out}\n`
   return s.ansi ? `${out}${captionBlock(s, node.caption)}` : `${trimEnd(out)}\n${captionLine(s, node.caption)}\n\n`
 }
 
-function boxTable(s: TextState, rows: Cell[][]): string {
+function boxTable(s: TextState, rows: Row[], columns: number): string {
   if (rows.length === 0) return ''
-  const columns = maxOf(rows.map((row) => row.length))
   const widths: number[] = Array.from({ length: columns }, () => 0)
-  for (const row of rows) row.forEach((cell, at) => { widths[at] = Math.max(widths[at]!, displayWidth(stripAnsi(cell.text))) })
+  for (const row of rows) row.forEach((cell, at) => { widths[at] = Math.max(widths[at]!, displayWidth(stripAnsi(cell?.text ?? ''))) })
   const border = (left: string, cross: string, right: string): string =>
     `${style(s, left + widths.map((w) => '─'.repeat(w + 2)).join(cross) + right, DIM)}\n`
   const bar = style(s, '│', DIM)
   let out = border('┌', '┬', '┐')
   let headed = false
   for (const row of rows) {
-    const header = row.length > 0 && row.every((cell) => cell.header)
+    const header = row.length > 0 && row.every((cell) => cell?.header !== false)
     const parts = widths.map((w, at) => {
       const text = row[at]?.text ?? ''
       const padded = text + ' '.repeat(w - displayWidth(stripAnsi(text)))
@@ -584,6 +582,7 @@ function run(
 ): { text: string, expanded: Set<string> } {
   const s: TextState = {
     x, ansi, listDepth: 0, indentBase: 0, abbrDepth: 0, inlineLevel: 0, footnotes: keys.footnotes, referenced: keys.referenced,
+    usedDefinitions: keys.includes ? new UsedDefinitions(x) : undefined,
     expanded: new Set(), expandedBefore: before,
   }
   const body = `${blocks(s, x.document.children)}${footnoteSection(s)}`.replace(/\n{3,}/gu, '\n\n')

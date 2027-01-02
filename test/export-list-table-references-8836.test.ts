@@ -37,7 +37,7 @@ describe('the references of a list table in the exports, with and without its ex
       `${HEAD}| [H](#h) [site](https://example.com) | [x](/in) |\n\n# H\n`, '- - H site\n  - x\n\nH\n'],
     ['a heading in a note of an include in a cell', '::: list-table\n- - {{ m }}\n  - </#Q>\n:::\n',
       `${HEAD}| x[^m] | [Q](#q) |\n${UNUSED}\n# H\n\n[^m]: # Q\n`, `- - x[m]\n  - Q\n${UNUSED}\nH\n\n[^m]: Q\n`],
-    ['a table in an included file', '{{ t }}\n', `${HEAD}| [x](/in) | y |\n\n# H\n`, '- - x\n  - y\n\nH\n'],
+    ['a table in an included file', '{{ t }}\n', `${HEAD}| [x](/in) | y |\n${UNUSED}\n# H\n`, `- - x\n  - y\n${UNUSED}\nH\n`],
   ])('writes %s', (_, table, markdown, plain) => {
     const [claimed, core] = trees(table + TAIL)
     for (const tree of [claimed!, core!]) {
@@ -125,4 +125,11 @@ describe('the references of a list table in the exports, with and without its ex
     expect(toMarkdown(claimed!).output).toContain('<abbr title="Hyper">HTML</abbr>')
     expect(toMarkdown(claimed!).output).toBe(toMarkdown(core!).output)
   })
+})
+
+it('escapes a bare URL in the label of a container in a cell', () => {
+  const source = ':::: list-table\n- - ::: box [https://example.com]\n    x\n    :::\n::::\n'
+  for (const extensions of [[], listTable().extensions]) {
+    expect(toMarkdown(parse(source, { extensions })).output).toContain('| **https\\://example.com** x |')
+  }
 })
