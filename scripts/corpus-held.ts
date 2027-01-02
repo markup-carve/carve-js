@@ -10,8 +10,6 @@ import type { Holds } from './holds.ts'
  */
 export const HELD: ReadonlyMap<string, { fields: readonly string[], fix: string }> =
   new Map<string, { fields: readonly string[], fix: string }>([
-  ...['CC-9087', 'CC-9088', 'CC-9089'].map((id) =>
-    [id, { fields: ['html'], fix: 'carve#8723, carve#8743: images behind notes and delimiters that stay open' }] as const),
   ['CC-9402', { fields: ['carve'],
     fix: 'carve#8736: the case keeps the blank line of a leading soft break, which CC-9502 leaves out' }],
   ['CC-9403', { fields: ['carve', 'diagnosticsComplete'], fix: 'carve#8736: a span beside a loss keeps too few escapes' }],

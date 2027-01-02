@@ -3,14 +3,15 @@
 // will, an open bracket standing as the bound of a construct until its closing bracket settles it.
 // The pairing pass stays the authority on what pairs; this shadow only decides which openers are pushed.
 import {
-  BETWEEN_WORDS, CAN_CLOSE, CAN_OPEN, type InlineState, NONE, TOKEN_A, TOKEN_C, TOKEN_END, TOKEN_START, TOKEN_TEXT,
+  BETWEEN_WORDS, CAN_CLOSE, CAN_OPEN, type InlineState, NONE, OPEN_IMAGE, TOKEN_A, TOKEN_C, TOKEN_END, TOKEN_START, TOKEN_TEXT,
 } from './inline-state.ts'
 import { BARE_MARKS, BRACED_MARKS, DEPTH_CAP } from './inline-tables.ts'
+import { BRACKET, DELIMITER, EntryList, type OpenStack, TEXT_NOTE } from './open-entries.ts'
 
 const SLASH_MARK = BRACED_MARKS.indexOf(BARE_MARKS[0]!)
 // Classes of a shadow entry: the braced marks, the two bare delimiters, an open bracket, an entry that left.
 const BARE_CLASS = BRACED_MARKS.length
-const FLOOR = BARE_CLASS + BARE_MARKS.length
+export const FLOOR = BARE_CLASS + BARE_MARKS.length
 const DEAD = FLOOR + 1
 // The `^[` of an unclosed note that a later pass reads as text: it bounds the entries above it as it did when pushed.
 const NOTE_FLOOR = DEAD + 1
@@ -42,11 +43,17 @@ function grow(state: InlineState): void {
 function push(state: InlineState, entryClass: number, token: number): void {
   const at = state.depthLength
   if (at === state.depthClass.length) grow(state)
+  state.openEntries?.change(at)
   state.depthClass[at] = entryClass
   state.depthToken[at] = token
   state.depthSlash[at] = state.depthLastSlash
   state.depthStar[at] = state.depthLastStar
   state.depthLength = at + 1
+}
+
+function kill(state: InlineState, at: number): void {
+  state.depthClass[at] = DEAD
+  state.openEntries?.change(at)
 }
 
 function trim(state: InlineState): void {
@@ -59,14 +66,17 @@ export function dropDeadEntries(state: InlineState): void {
   let length = 0
   let floor = NONE
   for (let at = 0; at < state.depthLength; at++) {
-    if (depthClass[at] === DEAD) continue
+    if (depthClass[at] === DEAD) {
+      if (length === at) state.openEntries?.change(at)
+      continue
+    }
     if (length < at) {
       depthClass[length] = depthClass[at] ?? DEAD
       depthToken[length] = depthToken[at] ?? NONE
       depthSlash[length] = depthSlash[at] ?? NONE
       depthStar[length] = depthStar[at] ?? NONE
     }
-    if (depthClass[length] === FLOOR) {
+    if ((depthClass[length] ?? DEAD) >= FLOOR) {
       depthToken[length] = floor
       floor = length
     }
@@ -91,7 +101,7 @@ function closeWithAbove(state: InlineState, at: number): void {
 
 /** The entry `at` leaves alone; the entries above it stay (C2-I-053, C2-I-061). */
 function leave(state: InlineState, at: number): void {
-  state.depthClass[at] = DEAD
+  kill(state, at)
   state.depthLive--
   trim(state)
 }
@@ -120,7 +130,7 @@ function unwindFloor(state: InlineState): number {
 /** C2-I-006, C2-I-007: a construct removes the entries inside it; a pair that forms none bounds nothing. */
 export function leaveBracket(state: InlineState, formed: boolean): void {
   // A text note inside the closing bracket ends with it.
-  while (state.depthFloor !== NONE && state.depthClass[state.depthFloor] === NOTE_FLOOR) state.depthClass[unwindFloor(state)] = DEAD
+  while (state.depthFloor !== NONE && state.depthClass[state.depthFloor] === NOTE_FLOOR) kill(state, unwindFloor(state))
   if (state.depthFloor === NONE) {
     trim(state)
     return
@@ -130,37 +140,82 @@ export function leaveBracket(state: InlineState, formed: boolean): void {
     closeWithAbove(state, at)
     return
   }
-  state.depthClass[at] = DEAD
+  kill(state, at)
   trim(state)
 }
 
-/** How many of the ascending `tokens` stand up to `mark`. */
-function countUpTo(tokens: readonly number[], mark: number): number {
+// The code of an open entry: its class, the form of a bracket, and how many of the delimiters below it, down to the next
+// floor, stood in front of each of the two marks between words that it saved.
+const CLASSES = 16
+const FORMS = 4
+const PLACES = 256
+// The entries that left below others are dropped once there are this many of them.
+const MANY_ENTRIES = 4 * DEPTH_CAP
+
+// The tokens of the delimiters that are open above the innermost bracket, in their order.
+const DELIMITERS = new Int32Array(MANY_ENTRIES + 1)
+
+/** How many of the first `count` delimiters stand in front of the token `mark` or are it. */
+function placeOf(mark: number, count: number): number {
+  if (mark === NONE) return 0
   let low = 0
-  let high = tokens.length
+  let high = count
   while (low < high) {
     const middle = (low + high) >> 1
-    if ((tokens[middle] ?? Infinity) <= mark) low = middle + 1
-    else high = middle
+    if ((DELIMITERS[middle] ?? 0) > mark) high = middle
+    else low = middle + 1
   }
   return low
 }
 
-/**
- * The delimiters open above the innermost open bracket, spelled so that what follows treats them alike where the spelling
- * is the same: the class of each, and in front of which of them the last marks between words stood that it saved.
- */
-export function openDelimiters(state: InlineState): string {
-  if (state.depthLive === 0) return ''
+/** The places of the last marks between words. */
+function placesOf(slash: number, star: number, count: number): number {
+  return placeOf(slash, count) + PLACES * placeOf(star, count)
+}
+
+function isNoBracket(entryClass: number): boolean {
+  return entryClass < FLOOR || entryClass === DEAD
+}
+
+/** Lists the delimiters up to the entry `at` that are open above the innermost bracket there, and returns how many. */
+function listDelimiters({ depthClass, depthToken }: InlineState, at: number): number {
+  let from = at
+  while (from > 0 && isNoBracket(depthClass[from - 1] ?? DEAD)) from--
+  let count = 0
+  for (; from < at; from++) if (depthClass[from] !== DEAD) DELIMITERS[count++] = depthToken[from] ?? NONE
+  return count
+}
+
+/** The entries that are open at the scan. */
+export function openStack(state: InlineState): OpenStack {
+  if (state.depthLength > MANY_ENTRIES) dropDeadEntries(state)
   const { depthClass, depthToken, depthSlash, depthStar, depthLength } = state
-  const open: number[] = []
-  for (let at = state.depthFloor + 1; at < depthLength; at++) if ((depthClass[at] ?? DEAD) < FLOOR) open.push(at)
-  if (open.length === 0) return ''
-  const tokens = open.map((at) => depthToken[at] ?? NONE)
-  const place = (mark: number): number => countUpTo(tokens, mark)
-  const slashes = open.map((at) => place(depthSlash[at] ?? NONE))
-  const stars = open.map((at) => place(depthStar[at] ?? NONE))
-  return [open.map((at) => depthClass[at]), [...slashes, place(state.depthLastSlash)], [...stars, place(state.depthLastStar)]].join(';')
+  const list = (state.openEntries ??= new EntryList(MANY_ENTRIES + 1))
+  let at = list.start(depthLength)
+  let count = listDelimiters(state, at)
+  for (; at < depthLength; at++) {
+    const entryClass = depthClass[at] ?? DEAD
+    if (entryClass === DEAD) {
+      list.skip(at)
+      continue
+    }
+    const code = entryClass + CLASSES * FORMS * placesOf(depthSlash[at] ?? NONE, depthStar[at] ?? NONE, count)
+    if (entryClass < FLOOR) {
+      list.add(at, DELIMITER, code, NONE, false)
+      DELIMITERS[count++] = depthToken[at] ?? NONE
+      continue
+    }
+    count = 0
+    if (entryClass === NOTE_FLOOR) list.add(at, TEXT_NOTE, code, NONE, false)
+    else addBracket(state, list, at, code)
+  }
+  return list.stack(depthLength, placesOf(state.depthLastSlash, state.depthLastStar, count))
+}
+
+function addBracket({ tokens, brackets }: InlineState, list: EntryList, at: number, code: number): void {
+  const open = brackets[list.bracketsBelow(at)] ?? 0
+  const form = tokens[open + TOKEN_A] ?? 0
+  list.add(at, BRACKET, code + CLASSES * form, tokens[open + TOKEN_START] ?? NONE, form === OPEN_IMAGE)
 }
 
 /** A bare delimiter `token` (C2-I-051, C2-I-053). At the cap one that would open is text. */

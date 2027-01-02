@@ -5,6 +5,9 @@ import type { AttributeMemo } from './attributes.ts'
 import { EVENT_WIDTH } from './events.ts'
 import type { TextNotes } from './text-notes.ts'
 import { NoteRecord } from './note-record.ts'
+import type { FirstMark } from './first-mark.ts'
+import type { NoteAside } from './note-aside.ts'
+import type { EntryList } from './open-entries.ts'
 import type { ScanMark } from './scan-mark.ts'
 import { NO_CHARACTER } from './unicode.ts'
 
@@ -102,6 +105,29 @@ export interface InlineState extends AttributeMemo {
   textNotes: TextNotes | null
   /** Whether the first pass read a caret pair inside an open note. */
   caretInNote: boolean
+  /** How far a note reaches that closes only as the passes read ahead: what is settled up to there may open it again. */
+  hiddenTo: number
+  /** Whether the pass read a note as text that a `%%` behind it may still close. */
+  noteMayClose: boolean
+  /** How the first pass stands behind what it read of the part, and whether later ones followed it. */
+  firstPass: FirstMark | null
+  /** What is known of the open entries at the last line start, once the content is read in parts. */
+  openEntries: EntryList | null
+  /** Where the tokens of a first pass that went on start, or NONE in another pass. */
+  firstBase: number
+  wentOn: boolean
+  /** What passes on the side write to, once the content needed one. */
+  aside: NoteAside | null
+  /** The notes that never close and that parts of the content ended in. */
+  endedInNotes: number[]
+  /** How many parts may still be tried once more in vain. */
+  retriesLeft: number
+  /** The characters that walks inside notes read (`NoteWalk`). */
+  walked: number
+  /** In the last read that came to the end: the start of the last note that is text and closed over some text, or -1. */
+  spanTo: number
+  /** Whether a walk inside a note reads. */
+  walks: boolean
   /** Whether a note formed in the last pass that holds a note. */
   noteInNote: boolean
   /** The brackets behind the note of `closedNotes` that is open at the scan (C2-I-089 with C2-I-118). */
@@ -130,6 +156,9 @@ export interface InlineState extends AttributeMemo {
   /** C2-I-077: the range from a failed label's start to the line comment that failed it; no label in it closes. */
   labelCommentFrom: number
   labelCommentAt: number
+  /** The last `]` that was looked for behind such a comment, and from where on it is the next one. */
+  labelCloserFrom: number
+  labelCloserAt: number
   /** C2-I-077: the line comments that failed a label in the last pass, which lint reports. */
   labelComments: number[]
   xrefFailEnd: number
@@ -207,6 +236,18 @@ function createState(): InlineState {
     closedNotes: null,
     textNotes: null,
     caretInNote: false,
+    hiddenTo: 0,
+    noteMayClose: false,
+    firstPass: null,
+    openEntries: null,
+    firstBase: NONE,
+    wentOn: false,
+    aside: null,
+    endedInNotes: [],
+    retriesLeft: 0,
+    walked: 0,
+    spanTo: NONE,
+    walks: false,
     noteInNote: false,
     noteRecord: new NoteRecord(),
     ownReadsLeft: 0,
@@ -225,7 +266,8 @@ function createState(): InlineState {
     bracketDepth: 0,
     commentCloserMissingFrom: NONE,
     editorialCloserMissingFrom: NONE,
-    labelCloserMissingFrom: NONE, labelCommentFrom: NONE, labelCommentAt: NONE, labelComments: [],
+    labelCloserMissingFrom: NONE, labelCommentFrom: NONE, labelCommentAt: NONE, labelCloserFrom: NONE, labelCloserAt: NONE,
+    labelComments: [],
     xrefFailEnd: NONE,
     doubleQuoteFailEnd: NONE,
     singleQuoteFailEnd: NONE,
@@ -281,6 +323,7 @@ export function acquireInlineState(): InlineState {
 export function releaseInlineState(state: InlineState): void {
   state.src = ''
   state.mark = null
+  state.aside = null
   state.noteRecord.release()
   state.nestedValues = null
   state.text = ''
