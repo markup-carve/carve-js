@@ -37,6 +37,7 @@ import { base64, mapPositions, type SourceText, sourceText } from './byte-source
 import { append } from './append.ts'
 import { denseListHtml } from './fast-dense-list.ts'
 import { fastCoreHtml } from './fast-core-html.ts'
+import { spliceAll } from './arrays.ts'
 import { firstAboveSix, HEADING_SHIFT_CODE, headingShiftMessage, shiftHeadings } from './heading-shift.ts'
 import { addedDuplicate, capDiagnostics, capIncludeDiagnostics, parseDiagnostics, transformedDiagnostics,
   transformedRootOwners, viewIdCounts } from './api-diagnostics.ts'
@@ -625,7 +626,7 @@ function rememberRootNodes(root: Node, owner: number, refs: WeakMap<Node, number
   const pending = [root]
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     refs.set(node, owner)
-    forEachSlot(node, (children) => { pending.push(...children) }, undefined, extensions)
+    forEachSlot(node, (children) => { append(pending, children) }, undefined, extensions)
   }
 }
 
@@ -640,13 +641,13 @@ function carriedOwner(root: Node, refs: WeakMap<Node, number>, extensions?: Docu
       if (owner >= 0 && owner !== found) return -1
       owner = found
     }
-    forEachSlot(node, (children) => { pending.push(...children) }, undefined, extensions)
+    forEachSlot(node, (children) => { append(pending, children) }, undefined, extensions)
   }
   return owner
 }
 
 function adoptRootOwners(owners?: number[], next?: readonly number[]): void {
-  if (owners !== undefined && next !== undefined) owners.splice(0, owners.length, ...next)
+  if (owners !== undefined && next !== undefined) spliceAll(owners, 0, owners.length, next)
 }
 
 function applyDocumentTransforms(view: DocumentNode, transforms: readonly NamedDocumentTransform[], extensions: Settings['extensions'],
@@ -724,7 +725,7 @@ export function resolveDiffView(document: DocumentNode, options?: RenderOptions,
   const transformed = withFallbacks(resolved.resolution, () =>
     withRenderText(settings, () => applyDocumentTransforms(transformView(resolved), transforms, settings.extensions, owners)))
   if (settings.strictLosses && transformed.failures.length > 0) throw new CarveRenderError(transformed.failures)
-  if (sourceOwners !== undefined && owners !== undefined) sourceOwners.push(...owners)
+  if (sourceOwners !== undefined && owners !== undefined) append(sourceOwners, owners)
   if (!transformed.changed) return rememberDiffSource(resolved, resolved)
   const view = separatePlaces(transformed.view)
   const expanded = expandStage(view, inputStage(view, settings, true, transformed.validated),
@@ -733,7 +734,7 @@ export function resolveDiffView(document: DocumentNode, options?: RenderOptions,
   appendFindings(final.losses, expanded.findings)
   if (sourceOwners !== undefined && final.document.children.length !== view.children.length) {
     const expandedOwners = transformedRootOwners(view, final.document)
-    sourceOwners.splice(0, sourceOwners.length, ...expandedOwners.map((index) => owners?.[index] ?? -1))
+    spliceAll(sourceOwners, 0, sourceOwners.length, expandedOwners.map((index) => owners?.[index] ?? -1))
   }
   return rememberDiffSource(resolved, final)
 }

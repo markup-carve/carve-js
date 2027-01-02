@@ -10,6 +10,7 @@ import { utf8Length } from '../../src/positions.ts'
 import { type ImportResult } from './kit.ts'
 import { defaultTreeAdapter, type DefaultTreeAdapterTypes as Html, parseFragment as parseHtmlFragment } from 'parse5'
 import type { AbbreviationParagraph, HubConstruct, Sink } from './hub-sink.ts'
+import { append } from '../../src/append.ts'
 
 /** An abbr tag is semantic only when its matching tag is in the same inline parent. */
 function rawAbbrTag(node: Html.ChildNode): { kind: 'open' | 'close', value: string } | undefined {
@@ -46,7 +47,7 @@ function abbrConstructs(nodes: readonly Html.ChildNode[], input: string, constru
     const tag = rawAbbrTag(node)
     const entry = tag === undefined ? undefined : records.get(tag.value)?.shift()
     if (entry !== undefined) matched.set(node, entry)
-    pending.push(...node.childNodes.slice().reverse())
+    append(pending, node.childNodes.slice().reverse())
   }
   return matched
 }
@@ -124,7 +125,7 @@ export function restoreGfmAbbrPairs(nodes: Html.ChildNode[], input: string, cons
     const node = pending.pop()
     if (node === undefined || !defaultTreeAdapter.isElementNode(node)) continue
     pairAbbrs(node, constructs, matched)
-    pending.push(...node.childNodes)
+    append(pending, node.childNodes)
   }
 }
 

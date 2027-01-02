@@ -2,6 +2,8 @@ import { defaultTreeAdapter, html as parse5Html, type DefaultTreeAdapterTypes as
 import { childNodes, type Attrs, type Node } from '../../src/ast.ts'
 import { parseTree } from '../../src/index.ts'
 import type { RawPlaceholders } from './raw-placeholders.ts'
+import { append } from '../../src/append.ts'
+import { spliceAll } from '../../src/arrays.ts'
 
 interface Marker { depth: number, kind: 'term' | 'description' | 'closer' }
 interface OpenList { list: Html.Element, description: Html.Element | undefined }
@@ -158,7 +160,7 @@ function pairSiblings(nodes: Html.ChildNode[], raw: RawPlaceholders, slots: Slot
     term(top.list, fallback.strong)
     at = fallback.at
   }
-  nodes.splice(0, nodes.length, ...result)
+  spliceAll(nodes, 0, nodes.length, result)
 }
 
 /** Restore 0.1 Markdown roundtrip definition lists at each HTML host before admonition carriers pair. */
@@ -171,7 +173,7 @@ export function restoreGfmDefinitionCarriers(nodes: Html.ChildNode[], raw: RawPl
     const node = pending.pop()!
     if (!defaultTreeAdapter.isElementNode(node)) continue
     pairSiblings(node.childNodes, raw, slots)
-    pending.push(...node.childNodes)
+    append(pending, node.childNodes)
   }
   pairSiblings(nodes, raw, slots)
   return slots.attrs
@@ -186,6 +188,6 @@ export function restoreGfmDefinitionAttrs(nodes: readonly Node[], attrs?: Readon
     const key = node.type === 'definition_list' ? node.attrs?.keyValues?.find(([name]) => name === SLOT)?.[1] : undefined
     const saved = key === undefined ? undefined : attrs.get(key)
     if (node.type === 'definition_list' && saved !== undefined) node.attrs = saved
-    pending.push(...childNodes(node))
+    append(pending, childNodes(node))
   }
 }

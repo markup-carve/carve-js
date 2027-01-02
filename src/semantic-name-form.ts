@@ -1,4 +1,5 @@
 import { emptyMemo, readAttributeBlock } from './attributes.ts'
+import { append } from './append.ts'
 
 /** The lower-case 0.1 semantic extension names whose 0.2 spelling is a span key (C2-X-066). */
 export const FORMER_SEMANTIC_NAMES: ReadonlySet<string> = new Set(['abbr', 'time', 'kbd', 'samp', 'var', 'dfn'])
@@ -35,7 +36,7 @@ export function semanticAttributeKeyEdits(source: string, start: number): Attrib
       at = blankEnd
       continue
     }
-    result.push(...edits)
+    append(result, edits)
     at = end
   }
   return result

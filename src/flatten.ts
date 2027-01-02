@@ -6,6 +6,7 @@ import { forEachSlot, isRecord, pointerToken, type DocumentNode, type IncludeNod
 import { write } from './write.ts'
 import { type NestedWriter, writeNested } from './nested-writer.ts'
 import { BLOCKS, DOCUMENT_CHILDREN } from './ast-validate-schema.ts'
+import { notAmong } from './included-definitions.ts'
 import { leadingIncludedFrontmatter } from './frontmatter-origin.ts'
 
 /**
@@ -84,27 +85,6 @@ function withSlot(node: Node, step: string, single: boolean, expanded: readonly 
   const replacement = single ? expanded[0] : slotContent(node, expanded)
   if (replacement === undefined || (single && expanded.length !== 1)) return null
   return replacePath(node, step.split('/').map(pointerToken), replacement) as Node
-}
-
-/** What a definition defines, or the whole text of a metadata block. */
-function definedName(node: Node): string {
-  const name = 'key' in node ? node.key : 'name' in node ? node.name : node.type === 'frontmatter' ? [node.format, node.value] : ''
-  return JSON.stringify([node.type, name])
-}
-
-/**
- * The definitions of `added` past those that `known` holds too. They go by name, since the fallback holds the core form of
- * an extension in them.
- */
-function notAmong(known: readonly Node[], added: readonly Node[]): readonly Node[] {
-  const counts = new Map<string, number>()
-  for (const node of known) counts.set(definedName(node), (counts.get(definedName(node)) ?? 0) + 1)
-  return added.filter((node) => {
-    const name = definedName(node)
-    const left = counts.get(name) ?? 0
-    counts.set(name, left - 1)
-    return left <= 0
-  })
 }
 
 function* withSplicedSlots(

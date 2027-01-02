@@ -1,4 +1,5 @@
 // The sequence alignment of renderDiff (C2-H-220): longest common subsequence, then pairing inside each gap.
+import { append } from './append.ts'
 export type Kind = 'same' | 'pair' | 'old' | 'new'
 export interface Step<T> { kind: Kind, old?: T, next?: T }
 
@@ -177,10 +178,10 @@ export function align<T>(old: readonly T[], next: readonly T[], matcher: Matcher
   let oi = head
   let ni = head
   for (const [o, n] of anchors(oldIds, nextIds, oldEnd, nextEnd, head)) {
-    out.push(...gap(old.slice(oi, o), next.slice(ni, n), matcher))
+    append(out, gap(old.slice(oi, o), next.slice(ni, n), matcher))
     out.push({ kind: 'same', old: old[o]!, next: next[n]! })
     oi = o + 1; ni = n + 1
   }
-  out.push(...gap(old.slice(oi), next.slice(ni), matcher))
+  append(out, gap(old.slice(oi), next.slice(ni), matcher))
   return out
 }

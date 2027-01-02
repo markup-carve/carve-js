@@ -20,6 +20,7 @@ import { type SourceEdit } from '../src/source-patch.ts'
 import { FORMER_SEMANTIC_NAMES, blankAttributeBlockEnd, semanticAttributeKeyEdits } from '../src/semantic-name-form.ts'
 import { emptyMemo, readAttributeBlock, type AttributeMemo } from '../src/attributes.ts'
 import { fenceLineOptions, fenceLineAttributeParts } from '../src/fence-line-options.ts'
+import { append } from '../src/append.ts'
 
 const encoder = new TextEncoder()
 const decoder = new TextDecoder('utf-8', { ignoreBOM: true })
@@ -165,7 +166,7 @@ const fenceTitleOptions: Fixer = (bytes, start, end, { codeBlocks }) => {
   } else if (parts.length > 0) {
     const separator = previous.text !== '' && !attached && prefix === '' ? '\n' : ''
     edits.push({ start: lineStart, end: lineStart, text: `${separator}${prefix}{${parts.join(' ')}}\n` })
-    edits.push(...listEdit)
+    append(edits, listEdit)
   }
   return { edits, at: marker + 1, node: 'code_block', starts: false }
 }
@@ -799,7 +800,7 @@ function attempt(source: string, options: LintOptions, original: readonly Diagno
     lost = displaced(encoder.encode(result.output), result.index, [...batches, ...result.batches])
     if (lost.length > 0) return true
     const settled = result.settled || result.output === output
-    batches.push(...result.batches)
+    append(batches, result.batches)
     for (const { map } of result.batches) marks = movedMarks(marks, map)
     output = result.output
     findings = result.findings

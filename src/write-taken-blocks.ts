@@ -3,6 +3,7 @@ import { nodeAtPointer } from './annotation-text.ts'
 import { treeKey } from './ast-json.ts'
 import { type DocumentNode, forEachSlot, isInlineParent, type Node } from './ast.ts'
 import { joinBlankLines } from './write-code-span.ts'
+import { append } from './append.ts'
 
 /** What the source gives of the blocks beside the spans, by path. */
 export interface BlockReadback {
@@ -119,7 +120,7 @@ function shortKey(node: Node): string {
   const pending: Node[] = [copy]
   for (let at = pending.pop(); at !== undefined; at = pending.pop()) {
     if (at.type === 'text' && at.value.length > 64) at.value = at.value.slice(0, 32) + at.value.slice(-32)
-    forEachSlot(at, (children) => pending.push(...children))
+    forEachSlot(at, (children) => append(pending, children))
   }
   return treeKey(copy)
 }

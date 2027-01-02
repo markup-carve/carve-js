@@ -13,6 +13,7 @@ import {
   altLines, classNames, coalesce, commentEmptyItems, complete, finding, imageParagraph, safeUrl, softText, withDestination,
   type Context, type ImportResult,
 } from './kit.ts'
+import { append } from '../../src/append.ts'
 
 /** Below this nesting the HTML of the items stays well inside the depth limit parse5 trees are checked against. */
 const MAX_DIRECT_DEPTH = 64
@@ -203,7 +204,7 @@ function blocksOf(items: Item[], context: Context, out: Blocks = { blocks: [] })
       const nodes = trimmed(nodesOf(items))
       if (nodes.length === 0) continue
       out.lead ??= 'p'
-      out.blocks.push(...paragraphOf(nodes, context))
+      append(out.blocks, paragraphOf(nodes, context))
     }
     run = []
   }

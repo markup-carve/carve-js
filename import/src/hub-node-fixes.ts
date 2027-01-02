@@ -10,6 +10,7 @@ import { ADMONITION_KINDS } from './html.ts'
 import { renameNotes } from './note-keys.ts'
 import { type GfmReferences } from './gfm-references.ts'
 import { escapeHtml } from './hub-sink.ts'
+import { append } from '../../src/append.ts'
 
 /** C2-B-138: a line comment below an item that ends with a list is read into the last item of that list. */
 function commentItem(list: ListNode, comment: CommentNode): ListNode['children'][number] | undefined {
@@ -144,7 +145,7 @@ export function markTightLists(nodes: Html.ChildNode[]): void {
   while (pending.length > 0) {
     const node = pending.pop()
     if (node === undefined || !defaultTreeAdapter.isElementNode(node)) continue
-    pending.push(...defaultTreeAdapter.getChildNodes(node))
+    append(pending, defaultTreeAdapter.getChildNodes(node))
     if (node.tagName === 'p' && node.attrs.length > 0) node.attrs = node.attrs.filter(entry => entry.name !== TIGHT_PARAGRAPH)
     if (node.tagName !== 'ul' && node.tagName !== 'ol') continue
     if (node.attrs.some(entry => entry.name === 'data-carve-tight')) continue
@@ -165,7 +166,7 @@ export function liftLooseTaskBoxes(nodes: Html.ChildNode[]): void {
   while (pending.length > 0) {
     const node = pending.pop()
     if (node === undefined || !defaultTreeAdapter.isElementNode(node)) continue
-    pending.push(...defaultTreeAdapter.getChildNodes(node))
+    append(pending, defaultTreeAdapter.getChildNodes(node))
     if (node.tagName === 'input') {
       node.attrs = node.attrs.filter(entry => entry.name !== 'data-carve-import-task')
       continue

@@ -5,6 +5,8 @@ import type { Code, CompileContext, Construct, Effects, Extension, HtmlExtension
 import { defaultTreeAdapter, parseFragment, type DefaultTreeAdapterTypes as Html } from 'parse5'
 import { render, type DocumentNode } from '../../src/index.ts'
 import { settleNoteMarkup } from './html-notes.ts'
+import { append } from '../../src/append.ts'
+import { spliceAll } from '../../src/arrays.ts'
 
 declare module 'micromark-util-types' {
   interface TokenTypeMap {
@@ -545,7 +547,7 @@ function groupFences(nodes: Html.ChildNode[], parent: Html.ParentNode): Html.Chi
   const close = (): void => {
     const fence = stack.pop()!
     const element = renderedDiv(fence, parent)
-    top().push(...(element === undefined ? [textParagraph(fence.line, parent), ...fence.children] : [element]))
+    append(top(), element === undefined ? [textParagraph(fence.line, parent), ...fence.children] : [element])
   }
   for (const node of nodes) {
     const line = attributeOf(node, FENCE_ATTRIBUTE)
@@ -662,7 +664,7 @@ function rewriteChildren(parent: Html.ParentNode, pass: ChildPass): void {
   for (const child of parent.childNodes) {
     if (defaultTreeAdapter.isElementNode(child)) rewriteChildren(child, pass)
   }
-  parent.childNodes.splice(0, parent.childNodes.length, ...pass(parent.childNodes, parent))
+  spliceAll(parent.childNodes, 0, parent.childNodes.length, pass(parent.childNodes, parent))
 }
 
 /** The DOM pass: pairs fence lines into divs, then attaches attribute lists, also inside those divs. */
@@ -672,7 +674,7 @@ export function applyPassThrough(nodes: Html.ChildNode[], dialect: PassThroughDi
   if (parent === undefined || parent === null) return
   if (dialect.fencedDivs) rewriteChildren(parent, groupFences)
   if (dialect.attributes) rewriteChildren(parent, attachAttributes)
-  if (parent.childNodes !== nodes) nodes.splice(0, nodes.length, ...parent.childNodes)
+  if (parent.childNodes !== nodes) spliceAll(nodes, 0, nodes.length, parent.childNodes)
 }
 
 type TreeNode = DocumentNode['children'][number]

@@ -9,6 +9,7 @@ import { bundleOf, type ExtensionBundle } from '../standard/bundle.ts'
 import { type ExtensionRenderer, type ExtensionRenderHost } from '../types.ts'
 import { utf8Length } from '../../positions.ts'
 import { cloneScoped } from '../../snippet-marks.ts'
+import { append } from '../../append.ts'
 import { declare, derivedInlines, documentScope, fileOf, headingId, isTopLevel, type PlacedHeading, rewriteTree, topLevelHeadings,
   visitTree } from './common.ts'
 
@@ -191,7 +192,7 @@ function placement(directive: DirectiveNode, plan: PlacementPlan, budget: { left
   const includeList = list !== null && cost <= budget.left
   if (includeList) {
     budget.left -= cost
-    fallback.push(...coreFallback([list!]))
+    append(fallback, coreFallback([list!]))
   }
   const slots: Record<string, Node[]> = { body, list: includeList ? [list!] : [] }
   if (directive.title !== undefined) slots['title'] = directive.title

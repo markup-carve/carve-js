@@ -30,6 +30,7 @@ import { flattenMediaText } from './gfm-media-text.ts'
 import { dollarMath } from './gfm-dollar-math.ts'
 import { passThroughSyntax } from './md-dialect.ts'
 import type { Sink } from './hub-sink.ts'
+import { append } from '../../src/append.ts'
 
 const ALERT_KINDS: Record<string, string> = { NOTE: 'note', TIP: 'tip', IMPORTANT: 'info', WARNING: 'warning', CAUTION: 'danger' }
 const ALERT = /^>[ \t]*\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]([ \t]*)(?:\r?\n|\r|$)/u
@@ -61,7 +62,7 @@ export function githubAlerts(nodes: Html.ChildNode[], eligible: readonly boolean
   while (pending.length > 0) {
     const node = pending.pop()
     if (node === undefined || !defaultTreeAdapter.isElementNode(node)) continue
-    pending.push(...defaultTreeAdapter.getChildNodes(node).slice().reverse())
+    append(pending, defaultTreeAdapter.getChildNodes(node).slice().reverse())
     if (node.tagName !== 'blockquote' || node.parentNode?.nodeName !== '#document-fragment') continue
     const index = converted.push(false) - 1
     if (eligible[index] !== true) continue
@@ -86,7 +87,7 @@ export function dropNoteLabelPointers(nodes: Html.ChildNode[]): void {
   while (pending.length > 0) {
     const node = pending.pop()
     if (node === undefined || !defaultTreeAdapter.isElementNode(node)) continue
-    pending.push(...defaultTreeAdapter.getChildNodes(node))
+    append(pending, defaultTreeAdapter.getChildNodes(node))
     if (node.tagName === 'a' && node.attrs.some(entry => entry.name === 'data-footnote-ref')) {
       node.attrs = node.attrs.filter(entry => !(entry.name === 'aria-describedby' && entry.value === 'footnote-label'))
     }

@@ -14,6 +14,7 @@ import {
 } from './write-form-tables.ts'
 import { type CellSpan, type RowLayout, lostColumnMarks, rowLayouts } from './write-spans.ts'
 import { isJoinedCaption, isLostWhole, lose, loseToComments, type RepairWriter } from './write-state.ts'
+import { append } from './append.ts'
 
 /** The fields that hold the content of a leaf. */
 const CONTENT_FIELDS: readonly string[] = ['value', 'href', 'src']
@@ -683,7 +684,7 @@ function splitItems(items: readonly CellItem[], back: readonly CellItem[],
   const open: CellItem[] = []
   for (const item of [...items.filter((each) => !named(each)), ...items.filter(named)]) {
     if (nodes.get(treeKey(item.node))?.pop() === undefined) open.push(item)
-    else given.push(...item.from)
+    else append(given, item.from)
   }
   return [given, open, [...nodes.values()].flat()]
 }

@@ -26,6 +26,11 @@ function refusedOption(run: () => unknown): string {
 }
 
 describe('fix', () => {
+  it('fixes a document with a paragraph of many lines', () => {
+    const lines = 'Status normal.\n'.repeat(65_000)
+    expect(fixSource(`**Priority**\n\n${lines}`, {}).output === `*Priority*\n\n${lines}`).toBe(true)
+  })
+
   it('pins a snippet heading id and updates links and cross-references', () => {
     const source = '{$v}: 2.4\n\n= Upgrade to Orbit {{ $v }}\n\n[go](#Upgrade-to-Orbit-2-4) and </#Upgrade-to-Orbit-2-4>\n'
     const output = fix(source).output

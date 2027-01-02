@@ -20,6 +20,7 @@ import { liveNotes, NoteWriter, releaseLabel, writeNotes } from './html-notes.ts
 import { ReferenceLog } from './note-references.ts'
 import { type Settings } from './options.ts'
 import { includeMessage } from './expand.ts'
+import { includedSnippets } from './included-definitions.ts'
 import { PROFILES } from './render-tables.ts'
 import { type Resolution } from './resolve.ts'
 import { isNotesDirective } from './resolve-views.ts'
@@ -331,7 +332,7 @@ function writeFragmentDocument(r: Render, document: DocumentNode, children: read
   own: Set<Node> | null, hasNotes: boolean, fragments: string[], rootOwners?: readonly number[]): void {
   let placed = false
   const owners = children === document.children ? rootOwners ?? null
-    : document.children.flatMap((node, index) => expandedNode(node).map(() => rootOwners?.[index] ?? index))
+    : document.children.flatMap((node, index) => flowOf(r, document, node).map(() => rootOwners?.[index] ?? index))
   for (let index = 0; index < children.length; index++) {
     const start = r.out.length
     const owner = owners?.[index] ?? index
@@ -354,11 +355,33 @@ function writeFragmentDocument(r: Render, document: DocumentNode, children: read
 /** The open sections a diff writes the blocks of a fragment in. */
 export const FRAGMENT_DEPTHS = new WeakMap<DocumentNode, number>()
 
+/** C2-N-077: under a profile without includes their blocks are not written. A diff writes its own runs. */
+function writesIncludedTemplates(r: Render, document: DocumentNode): boolean {
+  return r.settings.roundtrip && !FRAGMENT_DEPTHS.has(document) &&
+    (PROFILES.get(r.settings.profile)?.allowedBlock?.includes('include') ?? true)
+}
+
+/**
+ * C2-N-075: what stands in the flow for a child of the document. C2-H-187: a template is read only there, so the snippet
+ * definitions of an include in a container follow the outermost block, where `flatten` writes them too (C2-T-047).
+ */
+function flowOf(r: Render, document: DocumentNode, child: Node): readonly Node[] {
+  const nodes = expandedNode(child)
+  if (!writesIncludedTemplates(r, document)) return nodes
+  return nodes.flatMap((node) => node.type === 'snippet_definition' ? [node] : [node, ...includedSnippets(node, document.extensions)])
+}
+
+function flow(r: Render, document: DocumentNode): readonly Node[] {
+  if (!writesIncludedTemplates(r, document)) return expandedBlocks(document.children)
+  const nodes = document.children.flatMap((node) => flowOf(r, document, node))
+  return nodes.length === document.children.length && nodes.every((node, at) => node === document.children[at]) ? document.children : nodes
+}
+
 function writeDocument(r: Render, document: DocumentNode, fragments?: string[], rootOwners?: readonly number[]): void {
   // No heading closes a section of level -1.
   const open = Array<number>(FRAGMENT_DEPTHS.get(document) ?? 0).fill(-1)
   const hasNotes = r.resolution.notes.length > 0
-  const children = expandedBlocks(document.children)
+  const children = flow(r, document)
   // C2-N-079: the template covers the definitions of the document, and those of an included file get none.
   const own = children === document.children ? null : new Set<Node>(document.children)
   // The ordinary render keeps its original loop, with no per-block fragment bookkeeping.

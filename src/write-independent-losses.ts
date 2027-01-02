@@ -9,6 +9,7 @@ import { joinBlankLines } from './write-code-span.ts'
 import type { ReadbackWriter } from './write-state.ts'
 import { isWrittenSlot } from './write-source-places.ts'
 import { type BlockReadback, lineFeeds, readBlocks } from './write-taken-blocks.ts'
+import { append } from './append.ts'
 
 /** A block of blocks is not compared, since each level would read the ones below it. */
 const COMPARED: ReadonlySet<string> = new Set(['table', 'paragraph', 'heading', 'text', ...INLINE_KIND_NAMES])
@@ -105,7 +106,7 @@ function lineFeedLosses(node: Node, path: string): Diagnostic[] {
   const losses: Diagnostic[] = []
   forEachSlot(node, (children, step, isSingle) => {
     if (!isWrittenSlot(node, step)) return
-    children.forEach((child, at) => losses.push(...lineFeedLosses(child, isSingle ? `${path}/${step}` : `${path}/${step}/${at}`)))
+    children.forEach((child, at) => append(losses, lineFeedLosses(child, isSingle ? `${path}/${step}` : `${path}/${step}/${at}`)))
   })
   return losses
 }

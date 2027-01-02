@@ -635,3 +635,9 @@ describe('strict render loss severity', () => {
     expect(result.diagnostics.filter(entry => entry.channel === 'render-loss').every(entry => entry.severity === 'error')).toBe(true)
   })
 })
+
+describe('a carriage return that is content of a code include', () => {
+  it.each([['\r', '\r\n'], ['a\r', 'a\r\n'], ['a\r\r\nb', 'a\r\nb\n'], ['a\rb\r\n', 'a\rb\n']])('C2-N-043: keeps it in %j', (text, value) => {
+    expect(includeAt('{{ a @code:txt }}', { a: text }).children).toMatchObject([{ type: 'code_block', value }])
+  })
+})

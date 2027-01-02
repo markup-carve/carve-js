@@ -15,6 +15,7 @@ import { gfmAutolinkTail } from './gfm-autolink-tail.ts'
 import { type GfmReferences, gfmReferences, restoreGfmReferences } from './gfm-references.ts'
 import type { AbbreviationEvidence, AbbreviationLine, AbbreviationParagraph } from './hub-sink.ts'
 import { parsedEvents } from './hub-markdown-patches.ts'
+import { append } from '../../src/append.ts'
 
 interface AbbreviationState {
   at: number, deferred: DocumentNode['children'], references: GfmReferences | undefined, restored: [number, number][]
@@ -331,7 +332,7 @@ function hasStrongInline(parts: readonly unknown[]): boolean {
     if (part === null || typeof part !== 'object') continue
     if (Reflect.get(part, 'type') === 'strong') return true
     const children: unknown = Reflect.get(part, 'children')
-    if (Array.isArray(children)) pending.push(...(children as unknown[]))
+    if (Array.isArray(children)) append(pending, children as unknown[])
   }
   return false
 }
@@ -366,7 +367,7 @@ function evidenceMatches(lines: readonly AbbreviationLine[], evidence: Abbreviat
 function paragraphRun(node: object, lines: readonly AbbreviationLine[]): unknown {
   const children: unknown[] = []
   for (let i = 0; i < lines.length; i++) {
-    children.push(...lines[i]!.parts)
+    append(children, lines[i]!.parts)
     if (i + 1 < lines.length && lines[i]!.separator !== undefined) children.push(lines[i]!.separator)
   }
   return { ...node, children }
@@ -398,13 +399,13 @@ function restoredParagraph(
     if (definitions === undefined) { pending.push(lines[i]!); continue }
     restored = true
     state.restored.push([evidence.lines[i]!.start, evidence.lines[i]!.end])
-    if (pending.length > 0) delayed.push(...definitions)
-    else if (root) result.push(...definitions)
-    else state.deferred.push(...definitions)
+    if (pending.length > 0) append(delayed, definitions)
+    else if (root) append(result, definitions)
+    else append(state.deferred, definitions)
   }
   appendParagraphRun(result, node, pending)
-  if (root) result.push(...delayed)
-  else state.deferred.push(...delayed)
+  if (root) append(result, delayed)
+  else append(state.deferred, delayed)
   return restored ? result : undefined
 }
 
@@ -417,7 +418,7 @@ function appendRestoredParagraph(
   state.at++
   const restored = restoredParagraph(node as object, lines, next, state, root)
   if (restored === undefined) return false
-  result.push(...restored)
+  append(result, restored)
   return true
 }
 
@@ -441,7 +442,7 @@ function restoreDefinitionChildren(
   const result: unknown[] = []
   for (const node of nodes) {
     if (!appendRestoredParagraph(result, node, evidence, state, root)) appendRestoredBranch(result, node, evidence, state)
-    if (root && state.deferred.length > 0) result.push(...state.deferred.splice(0))
+    if (root && state.deferred.length > 0) append(result, state.deferred.splice(0))
   }
   return result
 }

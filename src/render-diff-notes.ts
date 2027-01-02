@@ -1,9 +1,11 @@
 // renderDiff: the notes of a document and the definitions of its included files, which stand apart from the blocks.
+import { treeKey } from './ast-json.ts'
 import { DEFINITION_TYPES, type DocumentNode, forEachSlot, type Node } from './ast.ts'
 import { type Step } from './diff-align.ts'
 import type { RenderedDocument } from './html.ts'
 import { comparableValues } from './html-diff-values.ts'
 import { comparableCode } from './html-highlights.ts'
+import { includedSnippets } from './included-definitions.ts'
 import { indentHtml } from './render-diff-layout.ts'
 
 /** Blocks that write nothing but a template under `roundtrip`. */
@@ -33,6 +35,17 @@ function inTemplate(node: Node, included: ReadonlySet<Node> | undefined): node i
   return node.type === 'snippet_definition' || (node.type === 'abbreviation_def' && included?.has(node) !== true)
 }
 
+/** Each step with one for every definition that an include brought into its block, which `render` writes behind it. */
+function* withIncludedSnippets(steps: readonly Step<Node>[]): Generator<Step<Node>> {
+  for (const step of steps) {
+    yield step
+    if (step.next === undefined || step.next.type === 'snippet_definition') continue
+    const added = includedSnippets(step.next)
+    const known = new Set(added.length === 0 || step.old === undefined ? [] : includedSnippets(step.old).map(treeKey))
+    for (const next of added) yield { kind: known.has(treeKey(next)) ? 'same' : 'new', next }
+  }
+}
+
 /**
  * C2-H-178, C2-H-216: each run of definitions of the after tree as one step that holds them as a document, so render
  * writes one template. It stands at the first definition and is marked as that one is. A deleted block parts no run.
@@ -41,7 +54,7 @@ export function definitionRuns(steps: readonly Step<Node>[], included: ReadonlyS
   const out: Step<Node>[] = []
   let kind: Node['type'] | undefined
   let run: DocumentNode['children'] = []
-  for (const step of steps) {
+  for (const step of withIncludedSnippets(steps)) {
     const { next } = step
     if (next === undefined || !inTemplate(next, included)) {
       out.push(step)

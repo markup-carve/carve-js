@@ -17,6 +17,7 @@ import {
   SNIPPET_MARKS, type SnippetCarrier, TRANSFORM_DEFINITIONS,
 } from './snippet-marks.ts'
 import { type CoreReader, coreWrapper, detachFallback, extensionSnippets, isExtension } from './snippet-core.ts'
+import { HOLDS_NO_INCLUDE } from './included-definitions.ts'
 import { snippetUseSpelling } from './snippets.ts'
 import { FileScopes } from './source-scope.ts'
 import type { ReadInline } from './written-content.ts'
@@ -67,12 +68,6 @@ function registryChildren(node: Node, extensions: DocumentNode['extensions']): r
   else forEachSlot(node, enter, undefined, extensions)
   return below
 }
-
-/** The nodes no include stands inside, which the registry does not enter. */
-const HOLDS_NO_INCLUDE: ReadonlySet<string> = new Set([
-  'paragraph', 'heading', 'code_block', 'comment', 'raw_block', 'thematic_break', 'line_block', 'snippet_use',
-  'cell_paragraph', 'link_reference_definition', 'abbreviation_def', 'citation_definition', 'frontmatter',
-])
 
 /** Whether `document` holds a snippet use anywhere, definitions included. */
 export function holdsSnippetUse(document: DocumentNode, definitions = false): boolean {

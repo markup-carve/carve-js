@@ -6,6 +6,7 @@ import { restore, sameSnapshot, type Snapshot, snapshot } from './write-passes.t
 import { chargeParse, chargeText, WORK_FLOOR } from './write-readback.ts'
 import type { WorkLog, Writer } from './write-state.ts'
 import type { WriterPath, WriterRun, WriterStats } from './write.ts'
+import { append } from './append.ts'
 
 /** What a write adds to the caches that a later write of the group reads, by size: they only grow. */
 type Growth = readonly number[]
@@ -120,7 +121,7 @@ function replay(w: Writer, stats: WriterStats, known: ModeRecord): void {
   stats.planned += known.stats.planned
   stats.repaired += known.stats.repaired
   for (const [reason, count] of known.stats.reasons) stats.reasons.set(reason, (stats.reasons.get(reason) ?? 0) + count)
-  stats.work.push(...known.stats.work)
+  append(stats.work, known.stats.work)
 }
 
 interface StatsBefore extends Pick<WriterStats, 'planned' | 'repaired' | 'reasons'> { entries: number }

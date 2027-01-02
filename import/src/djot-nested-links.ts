@@ -3,6 +3,7 @@
 import type { HTMLRenderer, Link } from '@markup-carve/djot-importer'
 import type { DefaultTreeAdapterTypes as Html } from 'parse5'
 import { isElement } from './html-dom.ts'
+import { append } from '../../src/append.ts'
 
 export interface NestedLinks {
   render: (node: Link, renderer: HTMLRenderer, original: () => string) => string
@@ -51,7 +52,7 @@ export function djotNestedLinks(input: string, unresolved: (node: Link) => boole
     while (pending.length > 0) {
       const node = pending.pop()!
       if (!isElement(node)) continue
-      pending.push(...node.childNodes)
+      append(pending, node.childNodes)
       const at = node.attrs.findIndex(attribute => attribute.name === marker)
       if (at < 0 || node.tagName !== 'span') continue
       node.attrs.splice(at, 1)
