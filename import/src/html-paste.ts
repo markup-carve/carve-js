@@ -356,12 +356,17 @@ function lastValue(style: Declaration[], key: string): string | undefined {
   return style.filter(({ name }) => name === key).at(-1)?.value.toLowerCase()
 }
 
+/** A CSS number without a minus sign, or NaN. */
+function numericWeight(weight: string | undefined): number {
+  return weight !== undefined && /^\+?(?:\d+|\d*\.\d+)(?:e[+-]?\d+)?$/.test(weight) ? Number(weight) : Number.NaN
+}
+
 function normalWeight(weight: string | undefined): boolean {
-  return weight === 'normal' || weight !== undefined && /^\d+$/.test(weight) && Number(weight) < 600
+  return weight === 'normal' || numericWeight(weight) < 600
 }
 
 function boldWeight(weight: string | undefined): boolean {
-  return weight === 'bold' || weight !== undefined && /^\d+$/.test(weight) && Number(weight) >= 600
+  return weight === 'bold' || numericWeight(weight) >= 600
 }
 
 function unmappedDocsStyle(inherited: DocsState, style: Declaration[],

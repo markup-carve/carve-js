@@ -50,6 +50,20 @@ const cases: { id: string, input: string, mode?: 'aria' | 'static', html: string
       + '<label for="tabs-1-0">One</label><div class="tab-panel" href="" role="group" aria-label="One"><p>F</p></div></div>',
   },
   {
+    id: 'C2-X-044 in css mode',
+    input: ':::: tabs\n{lang=ar dir=rtl}\n::: tab "One"\nF\n:::\n::::\n',
+    html: '<div class="tabs" role="group" aria-label="Tabs"><input type="radio" name="tabs-1" id="tabs-1-0" checked>'
+      + '<label for="tabs-1-0" lang="ar" dir="rtl">One</label><div class="tab-panel" lang="ar" dir="rtl" role="group" aria-label="One"><p>F</p></div></div>',
+  },
+  {
+    id: 'C2-X-044 in aria mode',
+    input: ':::: tabs\n{lang=ar dir=rtl}\n::: tab "One"\nF\n:::\n::::\n',
+    mode: 'aria',
+    html: '<div class="tabs" role="tablist" aria-label="Tabs">'
+      + '<button type="button" role="tab" id="tabs-1-0" aria-selected="true" aria-controls="tabs-1-0-panel" lang="ar" dir="rtl">One</button>'
+      + '<div class="tab-panel" role="tabpanel" id="tabs-1-0-panel" aria-labelledby="tabs-1-0" lang="ar" dir="rtl"><p>F</p></div></div>',
+  },
+  {
     id: 'CC-9430',
     input: ':::: tabs\n{role=region aria-label=Mine}\n::: tab "One"\nF\n:::\n\n{aria-labelledby=h}\n::: tab "Two"\nS\n:::\n::::\n',
     mode: 'aria',

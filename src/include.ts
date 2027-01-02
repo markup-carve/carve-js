@@ -6,6 +6,7 @@ import {
   SLASH, SPACE, UNDERSCORE,
 } from './chars.ts'
 import { INCLUDE_OPTIONS } from './render-tables.ts'
+import { isSnippetName } from './snippet-name.ts'
 import { isSpaceOrTab } from './source.ts'
 import { isAsciiDigit, isAsciiLetter, isAsciiNameCharacter } from './unicode.ts'
 
@@ -429,5 +430,7 @@ export function includeSource(node: IncludeNode, spelling?: Record<string, strin
   }
   // C2-H-133, C2-W-058: the invalid options as the tree holds them, after the valid ones.
   for (const entry of node.invalid ?? []) parts.push(entry)
+  // C2-B-237: alone in the directive, a bare `$name` reads as a snippet use.
+  if (parts.length === 1 && path.startsWith('$') && isSnippetName(path.slice(1))) parts[0] = quoted(path)
   return `{{ ${parts.join(' ')} }}`
 }

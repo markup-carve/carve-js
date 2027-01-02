@@ -1,9 +1,9 @@
 // The two shapes of named snippets: the definition marker `{$name}:` (C2-B-236) and the use `{{ $name }}`
 // (C2-I-128, C2-B-237). The block pass, the inline scan, the writer and lint all read them here.
 import { readAttributeBlock, emptyMemo, type AttributeSink } from './attributes.ts'
-import { BRACE_CLOSE, BRACE_OPEN, COLON, CR, DOLLAR, HYPHEN, SPACE, TAB, UNDERSCORE } from './chars.ts'
+import { BRACE_CLOSE, BRACE_OPEN, COLON, CR, DOLLAR, SPACE, TAB } from './chars.ts'
 import { isAttributeLine } from './lines.ts'
-import { isAsciiDigit, isAsciiLetter } from './unicode.ts'
+import { snippetNameEnd } from './snippet-name.ts'
 
 const NONE = -1
 
@@ -13,23 +13,6 @@ export interface SnippetMarker {
   nameEnd: number
   markerEnd: number
   hasId: boolean
-}
-
-function isNameFirst(code: number): boolean {
-  return isAsciiLetter(code) || isAsciiDigit(code) || code === UNDERSCORE
-}
-
-/** C2-B-236: the end of the snippet name at `pos`, or NONE. */
-export function snippetNameEnd(src: string, pos: number, end: number): number {
-  if (pos >= end || !isNameFirst(src.charCodeAt(pos))) return NONE
-  let p = pos + 1
-  while (p < end && (isNameFirst(src.charCodeAt(p)) || src.charCodeAt(p) === HYPHEN)) p++
-  return p
-}
-
-/** C2-B-236: whether `text` is a snippet name. */
-export function isSnippetName(text: string): boolean {
-  return snippetNameEnd(text, 0, text.length) === text.length
 }
 
 const ID_SINK = (found: { id: boolean }): AttributeSink => ({

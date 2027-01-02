@@ -323,6 +323,13 @@ Commands: ast, diagnostics, fix, flatten, fmt, import, lint, merge, migrate-ast,
     expect(cli(['fmt', '--align-tables'], '| a | long |\n| xx | b |\n').stdout).toBe('| a  | long |\n| xx | b    |\n')
   })
 
+  it.each([
+    ['a file that gets a final newline', 'a  \nb', '@@ -1,2 +1,2 @@\n-a  \n-b\n\\ No newline at end of file\n+a\n+b\n'],
+    ['an empty file', '', '@@ -0,0 +1,1 @@\n+\n'],
+  ])('C2-W-100: fmt --diff prints a patch that applies for %s', (_name, source, hunk) => {
+    expect(cli(['fmt', '--diff'], source).stdout).toBe(`--- a/<stdin>\n+++ b/<stdin>\n${hunk}`)
+  })
+
   it('C2-A-172: diagnostics emits parse findings as text and JSON', () => {
     const source = '{#a}\nx\n\n{#a}\ny'
     const plain = cli(['diagnostics'], source)
