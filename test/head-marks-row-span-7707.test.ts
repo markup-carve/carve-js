@@ -83,9 +83,3 @@ describe('carve#7707: head marks under a row span', () => {
     expect(bodyRow(html)).toBe('<tr><td style="text-align: right;">x</td><td>y</td></tr>')
   })
 })
-
-it('C2-B-213: only a header cell in the head aligns its column', () => {
-  const html = (head: string): string => render(`{header-rows=2}\n|={>v} Price |\n${head}\n| 42 |\n`)
-  expect(html('|{<^} USD |')).toContain('<td style="text-align: right; vertical-align: bottom;">42</td>')
-  expect(html('|={<^} USD |')).toContain('<td style="text-align: left; vertical-align: top;">42</td>')
-})

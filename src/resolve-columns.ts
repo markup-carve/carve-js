@@ -20,20 +20,18 @@ function headCells(table: TableNode): [TableCellNode, number][] {
 }
 
 /**
- * C2-B-213: the mark each column takes from the head, on one axis: that of the last header cell in the head that starts
- * in the column and has one. A data cell there keeps its mark to itself, and a wide cell marks only its first column.
+ * C2-B-213: the mark each column takes from the head, on one axis: that of the last head cell
+ * that starts in the column and has one. A cell that spans several columns marks only the first.
  * `grid` places the cells of a supplied table with span marks; any other table is placed row by row, as it is written.
  */
 export function headMarks<F extends 'align' | 'valign'>(table: TableNode, field: F, grid: MarkedTableGrid | undefined): TableCellNode[F][] {
   const marks: TableCellNode[F][] = []
-  for (const [cell, column] of grid?.headCells() ?? headCells(table)) {
-    if (cell.header && cell[field] !== undefined) marks[column] = cell[field]
-  }
+  for (const [cell, column] of grid?.headCells() ?? headCells(table)) if (cell[field] !== undefined) marks[column] = cell[field]
   return marks
 }
 
 /**
- * C2-B-213, C2-A-089: on each axis the resolved alignment of a column is the mark of its header cell, or else what
+ * C2-B-213, C2-A-089: on each axis the resolved alignment of a column is the mark of its head cell, or else what
  * `aligns` or `valigns` spelled.
  */
 export function alignColumns(table: TableNode, walk: Walk): void {

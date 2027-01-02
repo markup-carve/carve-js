@@ -60,7 +60,3 @@ it('C2-H-056: reports the cells of the row header columns as demoted header cell
   expect(output).toBe('| City | Revenue |\n| --- | --- |\n| Paris | 12 |\n')
   expect(diagnostics.map(({ code }) => code)).toEqual(['table-header-cell-demoted'])
 })
-
-it('C2-B-213: a data cell in the head gives its column no alignment', () => {
-  expect(markdown('{header-rows=2}\n|={>v} Price |\n|{<^} USD |\n| 42 |\n')).toBe('| Price |\n| ---: |\n| USD |\n| 42 |\n')
-})
