@@ -9,6 +9,45 @@ Releases up to 0.1.6 are in [CHANGELOG-0.1.md](CHANGELOG-0.1.md).
 
 ## [Unreleased]
 
+## [0.2.6] - 2027-01-02
+
+### Fixes
+
+- Markdown, GFM and Djot files with CRLF line ends import in linear time. A file that starts with `---` and never closes it could take seconds at 20 lines and hang at more. The same applied to a link definition between two indented code blocks (#7100).
+- An image that spans lines is no longer lost in a long paragraph with many unclosed notes or delimiters (#7107, markup-carve/carve#8723, markup-carve/carve#8743).
+- `lint --fix` keeps the document when it moves the line options of a code fence. The attribute line could land in a heading or definition above, or start a second list item. It now also fixes fences in task items and footnotes. Check headings, ids and lists in files that `lint --fix` changed this way (#7112).
+- `lint --fix` writes `{*car*}s` for `**car**s`, repairs marks around an abbreviation, keeps a byte-order mark, and goes on when one plus bullet cannot be fixed. Aligned lists in a quote no longer give `uneven-list-indent` (#7086, #7090, #7091).
+- `renderDiff` marks every change of a table: rows that are merged away, later bodies and edited captions. Long tables compare much faster (#7111).
+- `renderDiff` marks a change inside an included file. Before, the new text appeared without a mark. With `roundtrip`, it writes one template for a run of definitions, as `render` does (#7091, #7092, #7102).
+- Headings of included files are numbered and appear in the table of contents. Reports name the included file and the place in it, and long chains of included files no longer end in an internal error (#7086, #7087, #7090, #7091).
+- `carve flatten` and the writer handle an included file inside a list, quote, div or note: its definitions move behind the block, an emptied body keeps a comment, and a div keeps its number of colons (#7105, #7108).
+- A report path that leads to an included file is refused before anything is written (#7094, markup-carve/carve#9003).
+- A quote directly behind `=` opens also in front of punctuation, as in `path="./data"`. Re-check pinned HTML with such quotes (#7094, markup-carve/carve#8989).
+- Extension renderers nest at most 256 calls. A renderer that returns its own node gives its fallback and a report instead of a crash (#7094).
+- A table row keeps its cells when a code span closes in the row attribute, or when the attribute holds an escaped pipe (#7072, #7088, #7090).
+- HTML import: a `<br>` in code is a line feed or a space and no longer joins two lines. A raw span that stands alone in a list item or quote no longer shows its tags as text, and a footnote section keeps its place (#7087, #7091, #7102).
+- Markdown and GFM import: a byte-order mark no longer breaks the first task list, alert or autolink, and a table row with too many cells is reported (#7084, #7090, #7100).
+- Markdown export: a title without a destination, a false header report, a span mark that joins nothing, email addresses in plain text and fences around code in lists are written right. A leading `---` no longer reads as frontmatter (#7083, #7085, #7090, #7091, #7100).
+- Markdown export leaves out abbreviation definitions and metadata blocks behind the start of the document, and reports what is lost. `--strict-losses` can now refuse documents that passed before (#7085, #7086).
+- ANSI export writes a tab in a table cell as a space, so the borders line up (#7085).
+- The autolink extension reads the scheme of a bare address in any case (#7085).
+- The writer keeps more of a supplied tree next to a part it cannot write, and reports each loss once, at the node that is lost. `carve fmt` keeps a long line block fence that is never closed, hard breaks at the start of a caption and at the end of a leaf label (#7083, #7086, #7089, #7090, #7091, #7095, #7101, #7102, #7103, #7104).
+- Under the `comment` profile, refused links are written as text that stays text, and references to removed headings are no links (#7090, #7091, #7104).
+- The mark of a resolved heading reference survives tree JSON, so host transforms keep the class of `headingReference()` (#7109).
+- The line about escaped raw HTML comes from the render itself, so it also covers included files (#7089).
+- `broken-crossref` no longer recommends an id that only a snippet value has (#7098).
+- CLI help: `fix --help` no longer lists `--llms`, `git` is listed, and `git diff --help` prints its help. `carve render FILE | head` ends quietly (#7072, #7086).
+- BBCode that is not valid UTF-8 is refused. `fixEdits` takes the options of `fix` (#7072).
+- The library runs without `TextEncoder.encodeInto`, `isWellFormed` and `toWellFormed` (#7088, #7091).
+
+### Improvements
+
+- A table cell can span rows and columns at once: `^` below the first column of a wide cell, then `<` for each further column. Before, this `^` was text, and lint reported it (#7097, markup-carve/carve#8906).
+- An include can name a section with letters outside ASCII, as in `{{ a.crv #Übersicht }}` (#7097, markup-carve/carve#9010).
+- The HTML import keeps the text of every `<code>` in a `<pre>` and reports other text there (#7097, markup-carve/carve#8933).
+- `carve import --from gfm --directory` finds the headings that links such as `#intro-1` mean on GitHub (#7094, markup-carve/carve#8832).
+- Tables with one lossy cell, tables whose caption needs a repair, and documents with unexpanded includes are written or parsed faster than in 0.2.5 (#7086, #7096, #7099, #7101).
+
 ## [0.2.5] - 2026-12-31
 
 ### Fixes
@@ -1033,7 +1072,8 @@ references and external fragment links need manual review. See the
 - Two touching backtick runs, such as adjacent code spans, are separated by an empty comment `{%  %}` (#1818, #1833) in the Carve writer and the HTML importer, instead of merging into one span.
 - The Markdown importer ends a fence in a list item where the item ends (#1823), measures a fence's indent from its item's content column (#1825), and writes a fence on an item's first line as code without converting its body (#1836).
 
-[Unreleased]: https://github.com/markup-carve/carve-js/compare/0.2.5...HEAD
+[Unreleased]: https://github.com/markup-carve/carve-js/compare/0.2.6...HEAD
+[0.2.6]: https://github.com/markup-carve/carve-js/compare/0.2.5...0.2.6
 [0.2.5]: https://github.com/markup-carve/carve-js/compare/0.2.4...0.2.5
 [0.2.4]: https://github.com/markup-carve/carve-js/compare/0.2.3...0.2.4
 [0.2.3]: https://github.com/markup-carve/carve-js/compare/0.2.2...0.2.3
