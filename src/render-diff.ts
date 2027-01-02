@@ -282,7 +282,8 @@ function cellStep(step: Step<Node>, oldHtml: string, nextHtml: string, oldDoc: R
   const text = inlineDiff(a, b, oldDoc, nextDoc, options)
   const content = inside(nextHtml)
   // C2-H-200: a paragraph of a supplied tree keeps its own element in the cell.
-  return withInside(nextHtml, /^<p[\s>]/.test(content) ? withInside(content, text) : text)
+  const keepsParagraph = step.next?.type === 'table_cell' && step.next.children[0]?.type === 'paragraph' && /^<p[\s>]/.test(content)
+  return withInside(nextHtml, keepsParagraph ? withInside(content, text) : text)
 }
 
 /** C2-H-220: the new row with the cells of both rows, also where a span covers all of the new one. */
@@ -340,8 +341,12 @@ function tableDiff(old: TableNode, next: TableNode, oldDoc: ResolvedTree, nextDo
   const html = tableFragment(nextDoc, next)
   const oldHtml = fragment(oldDoc, old, options, true)
   const [before, after] = [tableHtml(old, oldHtml), tableHtml(next, html)]
-  if (before === null || after === null) return sameRendered(oldHtml, html) ? shownRaw(html) : replacedBlock(oldHtml, shownRaw(html))
-  const live = tableHtml(old, tableFragment(liveOld(oldDoc, nextDoc, options), old))
+  const liveHtml = tableFragment(liveOld(oldDoc, nextDoc, options), old)
+  if (before === null || after === null) {
+    const isSame = sameRendered(oldHtml, html) || sameRendered(liveHtml, html)
+    return isSame ? shownRaw(html) : replacedBlock(oldHtml, shownRaw(html))
+  }
+  const live = tableHtml(old, liveHtml)
   let groups = ''
   let oi = 0
   let ni = 0
@@ -359,8 +364,13 @@ function captionOf(node: Node): CaptionNode | undefined {
   return 'caption' in node ? node.caption : undefined
 }
 
+/** The written blocks of a caption. An expanded include is one block here, as in `captionLine`. */
+function captionBlocks(caption: CaptionNode): Node[] {
+  return caption.children.filter((block) => !isSilentBlock(block))
+}
+
 function captionInlines(caption: CaptionNode): Inline[] | null {
-  const blocks = writtenBlocks(caption.children)
+  const blocks = captionBlocks(caption)
   const child = blocks.length === 1 ? blocks[0] : undefined
   return child?.type === 'paragraph' && child.caption === undefined ? child.children : null
 }
@@ -391,7 +401,7 @@ function captionSlotDiff(html: string, old: Node, next: Node, oldDoc: ResolvedTr
   const oldFound = ownCaption(old, oldHtml)
   const oldText = captionInlines(a)
   const nextText = captionInlines(b)
-  const written = [a, b].map(({ children }) => ({ ...a, children: writtenBlocks(children) }))
+  const written = [a, b].map((caption) => ({ ...a, children: captionBlocks(caption) }))
   if (equal(written[0], written[1]) && sameRendered(liveOldCaption?.text ?? '', found.text)) return html
   const content = oldText !== null && nextText !== null
     ? inlineDiff(oldText, nextText, oldDoc, nextDoc, options)

@@ -487,6 +487,34 @@ describe('renderDiff of the rows and bodies of a table (C2-H-220)', () => {
     expect(html).toMatch(/^<del class="carve-diff">\n {2}<table>[^]*<\/table>\n<\/del>\n<ins class="carve-diff">\n {2}<table>[^]*<\/ins>$/)
   })
 
+  it('does not take the paragraph of a renderer for that of the cell', () => {
+    const before = (value: string): ReturnType<typeof decodeTree> => {
+      const document = tree(1, { type: 'table_body', children: [row({ children: [{ type: 'cell_paragraph',
+        children: [{ type: 'text', value: 'B' }, { type: 'text', value }] }] })] })
+      return decodeTree(JSON.stringify({ ...document, extensions: [{ name: 'ex.badge', version: '1', required: false, slots: [] }] })
+        .replace('{"type":"text","value":"B"}', '{"type":"inline_extension","name":"ex.badge","version":"1","children":[],"fallback":[]}'))
+    }
+    const options = { renderers: { 'ex.badge': { version: '1', render: () => element('p', [], [text('B')]) } } }
+    expect(renderDiff(before('b'), before('c'), options)).toBe(table(body(`<td><p>B</p>${del('b')}${ins('c')}</td>`)))
+  })
+
+  it('leaves a table alone whose only change is hidden, beside raw HTML with cell tags', () => {
+    const group = cellOf({ type: 'raw_block', format: 'html', value: '<span title="</td><td>">a</span>' })
+    const next = tree(2, group, { ...comment, value: 'other' })
+    expect(renderDiff(tree(2, group, comment), next, { rawHtml: true })).toBe(render(next, { rawHtml: true }))
+  })
+
+  it('keeps the paragraph of an include in a caption', () => {
+    const captioned = (cell: string): ReturnType<typeof decodeTree> => {
+      const document = JSON.parse(JSON.stringify(tree(1, { type: 'table_body', children: [row(cell)] }))) as { children: object[] }
+      const include = { type: 'include', path: 'f', file: 'f',
+        children: [{ type: 'paragraph', attrs: { id: 'z' }, children: [{ type: 'text', value: 'in' }] }] }
+      document.children[0] = { ...document.children[0], caption: { type: 'caption', children: [include] } }
+      return decodeTree(JSON.stringify(document))
+    }
+    expect(renderDiff(captioned('a'), captioned('b'))).toContain('<p id="z">in</p>')
+  })
+
   it('compares the written blocks of a caption', () => {
     const captioned = (word: string, value: string): ReturnType<typeof decodeTree> => decodeTree(JSON.stringify({ type: 'document',
       astVersion: '3.0', children: [{ type: 'table', columns: [{ type: 'table_column' }], children: [{ type: 'table_body', children: [row('a')] }],
