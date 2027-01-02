@@ -153,10 +153,13 @@ function wordItem(node: Html.ChildNode): WordItem | undefined {
 /** Whether `wordPaste` makes a list item of the paragraph. */
 export function isWordItem(node: Html.Element): boolean { return wordItem(node) !== undefined }
 
-function markerBoundary(node: Html.ChildNode): 'start' | 'end' | null {
+/** Whether generated marker content follows the comment `node`, by `generated` before it; null for no marker comment. */
+function markerRegion(node: Html.ChildNode, generated: boolean): boolean | null {
   if (!isComment(node)) return null
-  if (/\[if !supportLists\]/i.test(node.data)) return 'start'
-  return /\[endif\]/i.test(node.data) ? 'end' : null
+  const start = node.data.search(/\[if !supportLists\]/i)
+  // A browser keeps a region that no browser shows as one comment, its end included.
+  if (start >= 0) return generated || !/\[endif\]/i.test(node.data.slice(start))
+  return /\[endif\]/i.test(node.data) ? false : null
 }
 
 function dropWordMarker(parent: Parent): boolean {
@@ -164,8 +167,8 @@ function dropWordMarker(parent: Parent): boolean {
   let removed = false
   const kept: Html.ChildNode[] = []
   for (const child of parent.childNodes) {
-    const boundary = markerBoundary(child)
-    if (boundary !== null) { generated = boundary === 'start'; removed = true; continue }
+    const region = markerRegion(child, generated)
+    if (region !== null) { generated = region; removed = true; continue }
     if (generated) { removed = true; continue }
     if (isElement(child)) {
       if (styleOf(child, 'mso-list')?.toLowerCase() === 'ignore') { removed = true; continue }
@@ -252,7 +255,7 @@ class WordRun {
     this.baseLevel ??= info.level
     const level = Math.min(Math.max(1, info.level - this.baseLevel + 1), this.frames.length + 1)
     const previous = this.frames[level - 1]
-    const hint = (previous?.key === info.key ? previous.style : undefined) ?? sequenceHint(info, next)
+    const hint = previous?.key === info.key ? followingStyle(previous, info, next) : sequenceHint(info, next)
     const resolved = { ...info, ...orderedMarker(info.marker, hint) }
     this.frames.length = Math.min(this.frames.length, level)
     const frame = this.frameFor(resolved, level)
@@ -284,6 +287,18 @@ function sequenceHint(info: WordItem, next?: WordItem): OrderedStyle | undefined
   if (alphabeticSuccessor(first.value, second.value)) return upper ? 'A' : 'a'
   if (romanSuccessor(first.value, second.value)) return upper ? 'I' : 'i'
   return undefined
+}
+
+/**
+ * C2-M-102: the style to read a marker by behind `previous`. An alphabetic list hands its style on only to its next
+ * value, as in `h.` and `i.`; any other marker begins a list and is read on its own.
+ */
+function followingStyle(previous: ListFrame, info: WordItem, next?: WordItem): OrderedStyle | undefined {
+  const { style, delimiter } = previous
+  if (style === undefined) return sequenceHint(info, next)
+  const read = orderedMarker(info.marker, style)
+  if (read.style === style && read.delimiter === delimiter && read.start === previous.next) return style
+  return sequenceHint(info, next) ?? (style === 'i' || style === 'I' ? style : undefined)
 }
 
 function wordLists(parent: Parent, rawHtml: boolean): void {

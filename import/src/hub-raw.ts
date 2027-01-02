@@ -6,13 +6,22 @@ import { RAW_LINE_END_SPACE, type RawEntry, type RawPlaceholders } from './raw-p
 import { escapeHtml, type HubFormat, type Sink } from './hub-sink.ts'
 
 const GFM_COMMENT = /^[ \t]*<!--[ \t]*([\s\S]*?)[ \t]*-->[ \t]*(?:\r?\n|\r)?$/u
-const GFM_INLINE_TAG = /^<\/?(?:b|del|em|i|ins|mark|s|strike|strong|sub|sup|u)(?:\s[^<>]*)?\s*>$/iu
+/** Text without ASCII punctuation, tabs and line breaks. */
+const PLAIN = String.raw`[^\0\t\n\r\x21-\x2f\x3a-\x40\x5b-\x60\x7b-\x7f]*`
+const REFERENCE = '(?:<!---->&#10;<!---->|&#64;<!---->|&#[0-9]{1,7};)'
+/**
+ * The `<code>` of the Markdown export. It writes each ASCII punctuation character in it as a reference, so nothing in it can
+ * be Markdown; a `<code>` around anything else stays raw HTML.
+ */
+const CODE_ELEMENT = new RegExp(String.raw`<code>(?!<\/)(${PLAIN}(?:${REFERENCE}${PLAIN})*)<\/code>`, 'gu')
+const CODE_GUARD = '<!---->'
 const DEFINITION_LINE = /^(?:[ \t]*>[ \t]?)*[ \t]*\*\[[^\]\r\n]+\]:/u
 const TAG_NAME = /^<(\/?)((?:b|del|em|i|ins|mark|s|strike|strong|sub|sup|u))(?:\s[^<>]*)?\s*>$/iu
 
 export function pairedSemanticTags(events: readonly Event[], input: string): Set<number> {
   const pairs = new Set<number>()
-  const open: { name: string, at: number }[] = []
+  const codeElements = codeElementTags(input)
+  const open: OpenTag[] = []
   const definition: DefinitionTags = { start: 0, tags: [], strongLines: new Set(),
     lines: input.includes('*[') ? lineStarts(input) : undefined }
   for (const [action, token] of events) {
@@ -24,18 +33,43 @@ export function pairedSemanticTags(events: readonly Event[], input: string): Set
       continue
     }
     if (token.type !== 'htmlText') continue
-    const tag = TAG_NAME.exec(input.slice(token.start.offset, token.end.offset))
-    if (tag === null) continue
-    const name = tag[2]!.toLowerCase()
-    if (tag[1] === '') { open.push({ name, at: token.start.offset }); continue }
-    const last = open.at(-1)
-    if (last?.name !== name) { open.length = 0; continue }
-    pairs.add(last.at)
-    pairs.add(token.start.offset)
-    definition.tags.push(last.at, token.start.offset)
-    open.pop()
+    // An escaped `<code>` is text, and so is one in a code span or a link destination.
+    for (const at of codeElements.get(token.start.offset) ?? []) pairs.add(at)
+    const start = closedBy(open, token, input.slice(token.start.offset, token.end.offset))
+    if (start !== undefined) addPair(pairs, definition, start, token.start.offset)
   }
   return pairs
+}
+
+interface OpenTag { name: string, at: number }
+
+/** The start of the last tag in `open` where `token` closes it. */
+function closedBy(open: OpenTag[], token: Token, html: string): number | undefined {
+  const tag = TAG_NAME.exec(html)
+  if (tag === null) return undefined
+  const name = tag[2]!.toLowerCase()
+  if (tag[1] === '') { open.push({ name, at: token.start.offset }); return undefined }
+  if (open.at(-1)?.name === name) return open.pop()?.at
+  open.length = 0
+  return undefined
+}
+
+/** The offsets of the tags of each code element and of the empty comments between them, by the offset of the element. */
+function codeElementTags(input: string): Map<number, number[]> {
+  const elements = new Map<number, number[]>()
+  for (const { 0: { length }, 1: content = '', index } of input.matchAll(CODE_ELEMENT)) {
+    const tags = [index, index + length - '</code>'.length]
+    const from = index + '<code>'.length
+    for (let at = content.indexOf(CODE_GUARD); at >= 0; at = content.indexOf(CODE_GUARD, at + 1)) tags.push(from + at)
+    elements.set(index, tags)
+  }
+  return elements
+}
+
+function addPair(pairs: Set<number>, definition: DefinitionTags, from: number, to: number): void {
+  pairs.add(from)
+  pairs.add(to)
+  definition.tags.push(from, to)
 }
 
 /** `lines` holds the line starts, only where the input can hold an abbreviation definition. */
@@ -116,11 +150,17 @@ export function rawHtmlCarrier(sink: Sink, format: 'markdown' | 'gfm'): HtmlExte
       htmlText(this: CompileContext, token: Token) {
         this.setData('ignoreEncode')
         const value = this.resume()
-        this.tag(format === 'gfm' && GFM_INLINE_TAG.test(value) && sink.semanticTags?.has(token.start.offset) === true ? value
+        this.tag(format === 'gfm' && sink.semanticTags?.has(token.start.offset) === true ? semanticTag(value)
           : `<span data-carve-raw="html">${escapeHtml(trimmedRawSpan(sink, value, token.start.line))}</span>`)
       },
     },
   }
+}
+
+/** The space keeps the element apart from the code spans that `gfmTableCodeBackslashes` counts. */
+function semanticTag(tag: string): string {
+  if (tag === CODE_GUARD) return ''
+  return tag === '<code>' ? '<code >' : tag
 }
 
 /** carve#2804: a raw span cannot end a content line in whitespace, so the span keeps its text without it. */

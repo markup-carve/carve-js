@@ -4,7 +4,7 @@ import { maxOf } from '../arrays.ts'
 
 import {
   clean, escapeHtml, escapeRawHtml, escapeText, inlineLiteral, escapeTitle, destinationText,
-  hasAttributes, delimited, inlines, verseLine, singleLine
+  type Around, hasAttributes, delimited, inlines, NOTHING_AROUND, verseLine, singleLine
 } from './markdown-inline.ts'
 import { trimEndLine, trimLine } from './markdown-line.ts'
 
@@ -64,6 +64,10 @@ export interface MarkdownState {
   combinedStrong: boolean
   /** Inside a table cell or a heading, which hold one line: a hard break is `<br>` and a soft break a space. */
   singleLine: number
+  /** Inside a table cell, whose pipes are escaped once its text is written. */
+  inCell: boolean
+  /** What stands before the next inline list, where that is the content of a flattened node. */
+  around: Around
   /** Literal underscores that could pair across flattened inline nodes. */
   underscorePairs: Map<Inline, ReadonlySet<number>> | undefined
   /** Whether any text of the document could open a GFM autolink, so a document without one skips the line views. */
@@ -588,8 +592,11 @@ function itemContent(m: MarkdownState, children: readonly Block[], tight: boolea
 
 function cellText(m: MarkdownState, cell: TableCellNode): string {
   for (const host of flattenedCaptionHosts(cell)) loss(m.x, host, 'markdown-caption-flattened', 'Flattened a caption in Markdown')
+  const { inCell } = m
+  m.inCell = true
   const text = singleLine(m, () => cell.children.map((child) =>
     child.type === 'cell_paragraph' ? inlines(m, child.children) : cellBlockText(m, child)).join(' '))
+  m.inCell = inCell
   return escapePipes(trimLine(text.replace(/[\r\n]/gu, ' ')))
 }
 
@@ -824,7 +831,7 @@ export function exportMarkdown(x: Exporter, roundtrip = false): string {
   for (const label of noteLabels.values()) keys.reservedFootnoteKeys.add(label)
   const m: MarkdownState = {
     x, slugs: headingSlugs(x), abbrDepth: 0, usedExpansions: new Set(), inlineLevel: 0, open: [], starSeparated: false, htmlBoundary: false,
-    starChildren: undefined, combinedStrong: false, singleLine: 0, quoteDepth: 0, containerDepth: 0,
+    starChildren: undefined, combinedStrong: false, singleLine: 0, inCell: false, around: NOTHING_AROUND, quoteDepth: 0, containerDepth: 0,
     roundtrip, carrierDepth: 0, admonitionDepth: 0,
     underscorePairs: undefined, autolinks: undefined, autolinkLine: false, verse: false, noteLabels,
     inlineNotes: new Map(), nextInlineNote: 1, ...keys,

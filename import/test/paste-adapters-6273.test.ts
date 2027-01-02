@@ -400,3 +400,25 @@ describe('Google Docs effective style overrides (carve#8233)', () => {
     }
   })
 })
+
+describe('Word markers that were misread', () => {
+  const word = (...markers: string[]): string => read(markers.map((marker) =>
+    `<p style="mso-list:l0 level1 lfo1"><span style="mso-list:Ignore">${marker} </span>T</p>`).join(''), 'word')
+
+  it('keeps the text behind a marker that one comment holds', () => {
+    const marker = '<!--[if !supportLists]><span style="mso-list:Ignore">1. </span><![endif]-->'
+    expect(read(`<p style="mso-list:l0 level1 lfo1">${marker}Review</p>`, 'word')).toBe('- Review\n')
+    expect(read(`<p style="mso-list:l0 level1 lfo1"><!--[if !supportLists]-->${marker}1.<!--[endif]-->Review</p>`, 'word'))
+      .toBe('- Review\n')
+  })
+
+  it.each([
+    [['A.', 'II)', 'III)'], 'A.  T\n\nII) T\nIII) T\n'],
+    [['A.', 'I)', 'II)'], 'A.  T\n\nI) T\nII) T\n'],
+    [['A.', 'II.', 'III.'], 'A.  T\nII.  T\nIII.  T\n'],
+    [['h.', 'i.', 'j.'], 'h. T\ni. T\nj. T\n'],
+    [['III.', 'V.'], 'III.  T\n\n\n\n{start=5}\nI.  T\n'],
+  ])('reads the markers %j', (markers, expected) => {
+    expect(word(...markers)).toBe(expected)
+  })
+})
