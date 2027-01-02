@@ -739,12 +739,14 @@ function codeSpan(value: string, inCell: boolean): string {
   return pad ? `${fence} ${content} ${fence}` : `${fence}${content}${fence}`
 }
 
+const MATH_BLOCK_OPENER = /\n[ \t]*(?=>|(?:[*+-]|#{1,6}|1[.)])[ \t\n]|[=-]+[ \t]*\n|[*_-]{3}|```|~~~)/gu
+
 /**
- * A math reader decodes no reference, so the value stays as it is. TeX skips spaces, so one keeps a `<` from opening a tag
- * for a reader without math, and a `>` joins the line above instead of opening a quote.
+ * A math reader decodes no reference, so the value stays as it is. An empty TeX group writes nothing: it keeps a `<` from
+ * opening a tag, and the start of a line from opening a block.
  */
 function mathText(value: string): string {
-  return clean(value).replace(/<(?=[A-Za-z!?/])/gu, '< ').replace(/\n[ \t]*(?=>)/gu, ' ')
+  return clean(value).replace(/<(?=[A-Za-z!?/])/gu, '<{}').replace(MATH_BLOCK_OPENER, '$&{}')
 }
 
 function linkDestination(m: MarkdownState, href: string, node: Node): string {

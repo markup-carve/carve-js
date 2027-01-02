@@ -18,7 +18,7 @@ import { collectNoteLabels } from './note-labels.ts'
 import { displayWidth, toSubscript, toSuperscript } from './terminal.ts'
 
 const RESET = '\x1b[0m'
-const INNER_RESET = /(?:\x1b\[0m)+(?!\x1b\[0m|$)/gu
+const INNER_RESET = /(?:\x1b\[0m)+((?:\x1b\[[1-9][0-9]*m)*)/gu
 const BOLD = '\x1b[1m'
 const DIM = '\x1b[2m'
 const ITALIC = '\x1b[3m'
@@ -69,7 +69,9 @@ interface TextState {
 function style(s: TextState, text: string, codes: string): string {
   if (!s.ansi) return text
   // A reset inside the text ends this style too, so the text behind it takes the codes again.
-  return `${codes}${text.replace(INNER_RESET, `${RESET}${codes}`)}${RESET}`
+  const inner = text.replace(INNER_RESET, (run: string, open: string, at: number) =>
+    at + run.length === text.length || open.includes(codes) ? run : `${RESET}${codes}${open}`)
+  return `${codes}${inner}${RESET}`
 }
 
 /**

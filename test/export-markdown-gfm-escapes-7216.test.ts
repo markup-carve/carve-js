@@ -75,13 +75,16 @@ describe('inlines that other readers of GFM split or join', () => {
 
   it('reads its own code elements back as code', () => {
     checkReadback('|= R |= M |\n| `a\\|b` `x \\| y` | c |')
-    expect(importDocument('<code>a\\|b</code> <code>x<br></code> <code></code>\n', { from: 'gfm' }).source)
-      .toBe('`a|b` `<code>`{=html}x`<br>`{=html}`</code>`{=html} `<code>`{=html}`</code>`{=html}\n')
+    checkReadback('|= `X` |= `a@b\\|c` |\n| `a\\\\|b` | `X` `a\\|b` |')
+    expect(importDocument('| <code>X</code> | `a\\\\|b` |\n|-|-|\n', { from: 'gfm' }).source).toBe('|= `X` |= `a\\|b` |\n')
+    expect(importDocument('<code>x</code><br>\n', { from: 'gfm' }).source).toBe('`x`{%%}`<br>`{=html}\n')
+    expect(importDocument('<code>x^2^</code> <code>x<br></code> <code></code>\n', { from: 'gfm', superscript: true }).source)
+      .toBe('`<code>`{=html}x{^2^}`</code>`{=html} `<code>`{=html}x`<br>`{=html}`</code>`{=html} `<code>`{=html}`</code>`{=html}\n')
   })
 
   it('writes a formula as it is, and never as a tag', () => {
-    expect(markdown('$`x < y` $`a & b` $`a<b c>d`')).toBe('$x < y$ $a & b$ $a< b c>d$\n')
+    expect(markdown('$`x < y` $`a & b` $`a<b c>d`')).toBe('$x < y$ $a & b$ $a<{}b c>d$\n')
     expect(importDocument('$x < y$ $a & b$\n', { from: 'gfm', math: true }).source).toBe('$`x < y` $`a & b`\n')
-    expect(markdown('$`a\n> b`')).toBe('$a > b$\n')
+    expect(markdown('$`a\n> b\n- c\n-d`')).toBe('$a\n{}> b\n{}- c\n-d$\n')
   })
 })
