@@ -2,7 +2,7 @@
 import { generatedValue } from './html-diff-values.ts'
 import { pushAll } from './arrays.ts'
 import {
-  type AbbreviationNode, type Attrs, type AutolinkNode, type CaptionNumberNode, type FootnoteRefNode, type ImageNode,
+  type AbbreviationNode, type Attrs, type AutolinkNode, type CaptionNumberNode, type DocumentNode, type FootnoteRefNode, type ImageNode,
   type Inline, type InlineExtensionNode, type InlineFootnoteNode, type InlineParent, type LinkNode,
   type LinkReferenceDefinitionNode, type LiteralInlineNode, type MathNode, type MentionNode, type Node, type NodeOfType,
   type RawInlineNode, type RubyNode, type SpanNode, type SymbolNode, type TagNode, type XrefNode,
@@ -501,6 +501,14 @@ function math(node: MathNode, r: Render): string {
   return `<span${tag}>${display ? `\\[${value}\\]` : `\\(${value}\\)`}</span>${numbered}`
 }
 
+const HIDDEN_LESS = '\0carve-less\0'
+/** Fragments that `shownRaw` completes: each `<` of raw inline HTML is `HIDDEN_LESS` there, as no rendered text holds NUL. */
+export const HIDDEN_RAW = new WeakSet<DocumentNode>()
+
+export function shownRaw(html: string): string {
+  return html.replaceAll(HIDDEN_LESS, '<')
+}
+
 /** C2-H-051, C2-H-053, C2-H-054: raw HTML is escaped unless `rawHtml` is on, and any other format is dropped. */
 function rawInline(node: RawInlineNode, r: Render): string {
   if (node.format !== 'html') {
@@ -508,7 +516,7 @@ function rawInline(node: RawInlineNode, r: Render): string {
     return ''
   }
   // C2-H-051: with `rawHtml` on the payload is verbatim, with no carrier also under `roundtrip`.
-  if (r.settings.rawHtml) return node.value
+  if (r.settings.rawHtml) return HIDDEN_RAW.has(r.document) ? node.value.replaceAll('<', HIDDEN_LESS) : node.value
   r.rawEscaped = true
   // C2-H-172: only raw content written unescaped keeps its bidirectional controls.
   const text = escapeText(node.value)

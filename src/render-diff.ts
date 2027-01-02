@@ -1,6 +1,6 @@
 // C2-H-219 to C2-H-222: a readable HTML change view over two resolved trees.
 import { type CaptionNode, type DefinitionListNode, type DocumentNode, expandedBlocks, type Inline, type LinkNode,
-  type ListItemNode, type ListNode, type Node } from './ast.ts'
+  type ListItemNode, type ListNode, type Node, type TableNode, type TableRowNode } from './ast.ts'
 import { withFallbacks } from './resolve-extension.ts'
 import { includedTreesEqual, treeKey, TreeKeys, treesEqual } from './ast-json.ts'
 import { render, renderTreeOutput, resolveDiffView, type ResolvedTree } from './api.ts'
@@ -16,9 +16,12 @@ import { closeSections, containsNestedType, headingSection, indentBody, indentHt
   recursiveBlock, replaceItemText, replaceQuoteBody, replaceTextElement, taskCheckbox, withInside } from './render-diff-layout.ts'
 import { inert, safeRenderer } from './render-diff-inert.ts'
 import { atMargin, fragment, hasRenderers, insideContainer, isOwnHtml, keepNode, levelOf, placedFragment,
-  type PlacedTree, shell } from './render-diff-place.ts'
+  type PlacedTree, shell, tableFragment } from './render-diff-place.ts'
+import { shownRaw } from './html-inline.ts'
 import { carried, carriedHtml, type InlineHtml, type InlineTree, LinkNoteMarks } from './render-diff-link.ts'
-import { blockMarker, hasMarks, markedCell, markInline, markRowCells, replacedBlock } from './render-diff-marks.ts'
+import { blockMarker, hasMarks, markedCell, markInline, replacedBlock } from './render-diff-marks.ts'
+import { type GroupHtml, groupHtml, isRow, markedRow, type RowHtml, tableCaption, type TableHtml, tableHtml,
+  writtenCells } from './render-diff-tables.ts'
 import { admitsType } from './profile.ts'
 import { PROFILES } from './render-tables.ts'
 import { type NestedWriter, writeNested } from './nested-writer.ts'
@@ -261,151 +264,126 @@ function cellInlines(node: Node | undefined): Inline[] | null {
   if (node?.type !== 'table_cell') return null
   if (node.children.length !== 1) return null
   const first = node.children[0]
-  return first?.type === 'cell_paragraph' || first?.type === 'paragraph' ? first.children : null
-}
-
-function rowHtml(table: Node, group: Node, row: Node, document: ResolvedTree,
-  options: RenderOptions | undefined, deleted = false): string {
-  if (table.type !== 'table' || !('children' in group)) return ''
-  const oneGroup = { ...group, children: [row] }
-  const oneTable = { ...table, children: table.children.map((part) => part === group ? oneGroup : part) } as Node
-  const html = fragment(document, oneTable, options, deleted)
-  const tag = group.type === 'table_head' ? 'thead' : group.type === 'table_body' ? 'tbody' : 'tfoot'
-  const section = html.slice(html.indexOf(`<${tag}`))
-  const start = section.indexOf('<tr')
-  const end = section.indexOf('</tr>', start) + 5
-  return start < 0 || end < 5 ? '' : section.slice(start, end)
-}
-
-function cellHtmlParts(html: string): string[] {
-  return Array.from(html.matchAll(/<t[dh]\b[^>]*>.*?<\/t[dh]>/gs), (match) => match[0])
+  return first?.type === 'cell_paragraph' || (first?.type === 'paragraph' && first.caption === undefined) ? first.children : null
 }
 
 function cellStep(step: Step<Node>, oldHtml: string, nextHtml: string, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
-  options: RenderOptions | undefined): string[] {
-  if (step.kind === 'old') return [markedCell(oldHtml, 'old')]
-  if (step.kind === 'new') return [markedCell(nextHtml, 'new')]
-  if (step.kind === 'same' && sameRendered(oldHtml, nextHtml)) return [nextHtml]
+  options: RenderOptions | undefined): string {
+  if (step.kind === 'old') return markedCell(oldHtml, 'old')
+  if (step.kind === 'new') return markedCell(nextHtml, 'new')
+  if (step.kind === 'same' && sameRendered(oldHtml, nextHtml)) return nextHtml
   const a = cellInlines(step.old)
   const b = cellInlines(step.next)
   if (a === null || b === null) {
     // C2-H-220: the cell stays one cell, and its marks stand inside it.
     const removed = inside(markedCell(oldHtml, 'old'))
-    return [withInside(nextHtml, removed + inside(markedCell(nextHtml, 'new')))]
+    return withInside(nextHtml, removed + inside(markedCell(nextHtml, 'new')))
   }
-  return [nextHtml.replace(/^(<t[dh]\b[^>]*>)(.*?)(<\/t[dh]>)$/s,
-    (_whole, open: string, _body: string, close: string) =>
-      open + inlineDiff(a, b, oldDoc, nextDoc, options) + close)]
+  const text = inlineDiff(a, b, oldDoc, nextDoc, options)
+  const content = inside(nextHtml)
+  // C2-H-200: a paragraph of a supplied tree keeps its own element in the cell.
+  const keepsParagraph = step.next?.type === 'table_cell' && step.next.children[0]?.type === 'paragraph' && /^<p[\s>]/.test(content)
+  return withInside(nextHtml, keepsParagraph ? withInside(content, text) : text)
 }
 
-function pairedRowHtml(old: Node, next: Node, oldTable: Node, nextTable: Node, oldGroup: Node, nextGroup: Node,
-  oldDoc: ResolvedTree, nextDoc: ResolvedTree, options: RenderOptions | undefined): string {
-  const before = rowHtml(oldTable, oldGroup, old, oldDoc, options, true)
-  const after = rowHtml(nextTable, nextGroup, next, nextDoc, options)
-  if (old.type !== 'table_row' || next.type !== 'table_row') return after
-  const left = old.children.filter((cell) => cell.span === undefined)
-  const right = next.children.filter((cell) => cell.span === undefined)
-  const oldParts = cellHtmlParts(before)
-  const nextParts = cellHtmlParts(after)
-  if (oldParts.length !== left.length || nextParts.length !== right.length) return after
+/** C2-H-220: the new row with the cells of both rows, also where a span covers all of the new one. */
+function pairedRow(old: TableRowNode, next: TableRowNode, before: RowHtml, after: RowHtml, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
+  options: RenderOptions | undefined): string {
   let oi = 0
   let ni = 0
-  const cells: string[] = []
-  for (const step of align(left, right, NODES)) {
-    const oldHtml = step.old === undefined ? '' : oldParts[oi++]!
-    const nextHtml = step.next === undefined ? '' : nextParts[ni++]!
-    cells.push(...cellStep(step, oldHtml, nextHtml, oldDoc, nextDoc, options))
+  let cells = ''
+  for (const step of align<Node>(writtenCells(old), writtenCells(next), NODES)) {
+    const oldHtml = step.old === undefined ? '' : before.cells[oi++]!
+    const nextHtml = step.next === undefined ? '' : after.cells[ni++]!
+    cells += cellStep(step, oldHtml, nextHtml, oldDoc, nextDoc, options)
   }
-  const first = after.search(/<t[dh]\b/)
-  const lastCell = nextParts.at(-1)
-  const last = lastCell === undefined ? -1 : after.lastIndexOf(lastCell)
-  const end = last < 0 ? -1 : last + lastCell!.length
-  return first < 0 || end < 0 ? after : after.slice(0, first) + cells.join('') + after.slice(end)
+  return `${after.open}${cells}</tr>`
 }
 
-function changedRows(old: Node, next: Node, oldTable: Node, nextTable: Node, oldGroup: Node, nextGroup: Node,
-  oldDoc: ResolvedTree, nextDoc: ResolvedTree, options: RenderOptions | undefined): string[] {
-  const left = 'children' in old ? old.children.length : 0
-  const right = 'children' in next ? next.children.length : 0
-  if (left === right) return [pairedRowHtml(old, next, oldTable, nextTable, oldGroup, nextGroup, oldDoc, nextDoc, options)]
-  return [markRowCells(rowHtml(oldTable, oldGroup, old, oldDoc, options, true), 'old'),
-    markRowCells(rowHtml(nextTable, nextGroup, next, nextDoc, options), 'new')]
+function unchangedRow(before: RowHtml, live: RowHtml | undefined, after: RowHtml): boolean {
+  return sameRendered(before.html, after.html) || (live !== undefined && sameRendered(live.html, after.html))
 }
 
-function groupRows(oldTable: Node, nextTable: Node, oldGroup: Node, nextGroup: Node,
+/** Gives the HTML of each row of `group` in turn, and nothing for a comment. */
+function rowsOf(group: GroupHtml | undefined): (node: Node | undefined) => RowHtml | undefined {
+  let at = 0
+  return (node) => isRow(node) ? group?.rows[at++] : undefined
+}
+
+/** The rows of two groups, `live` with the old ones as the new document writes them. */
+function groupRows(before: GroupHtml | undefined, after: GroupHtml | undefined, live: GroupHtml | undefined,
   oldDoc: ResolvedTree, nextDoc: ResolvedTree, options: RenderOptions | undefined): string[] {
-  const a = 'children' in oldGroup ? oldGroup.children as Node[] : []
-  const b = 'children' in nextGroup ? nextGroup.children as Node[] : []
-  const result: string[] = []
-  for (const step of align(a, b, NODES)) {
-    if (step.kind === 'old' && step.old) result.push(markRowCells(
-      rowHtml(oldTable, oldGroup, step.old, oldDoc, options, true), 'old'))
-    else if (step.kind === 'new' && step.next) result.push(markRowCells(
-      rowHtml(nextTable, nextGroup, step.next, nextDoc, options), 'new'))
-    else if (step.kind === 'same' && step.old && step.next) {
-      const before = rowHtml(oldTable, oldGroup, step.old, liveOld(oldDoc, nextDoc, options), options)
-      const after = rowHtml(nextTable, nextGroup, step.next, nextDoc, options)
-      result.push(sameRendered(before, after) ? after : pairedRowHtml(step.old, step.next, oldTable, nextTable,
-        oldGroup, nextGroup, oldDoc, nextDoc, options))
-    }
-    else if (step.old && step.next) result.push(...changedRows(step.old, step.next, oldTable, nextTable,
-      oldGroup, nextGroup, oldDoc, nextDoc, options))
+  const rows: string[] = []
+  const [olds, lives, nexts] = [rowsOf(before), rowsOf(live), rowsOf(after)]
+  for (const { kind, old, next } of align<Node>(before?.node.children ?? [], after?.node.children ?? [], NODES)) {
+    const [left, liveRow, right] = [olds(old), lives(old), nexts(next)]
+    if (isRow(old) && isRow(next) && left && right) {
+      rows.push(kind === 'same' && unchangedRow(left, liveRow, right) ? right.html
+        : pairedRow(old, next, left, right, oldDoc, nextDoc, options))
+    } else if (left) rows.push(markedRow(left, 'old'))
+    else if (right) rows.push(markedRow(right, 'new'))
   }
-  return result
+  return rows
 }
 
-function renderGroup(name: 'table_head' | 'table_body' | 'table_foot', rows: readonly string[]): string {
-  const tag = name === 'table_head' ? 'thead' : name === 'table_body' ? 'tbody' : 'tfoot'
-  return `  <${tag}>\n${rows.map((row) => indentHtml(row, 2)).join('\n')}\n  </${tag}>`
+/** A table has one head and one foot, which correspond. Its bodies are aligned as the children of any block. */
+function groupSteps(before: TableHtml, after: TableHtml): Step<Node>[] {
+  const nodes = ({ groups }: TableHtml, type: Node['type']): Node[] => groups.map(({ node }) => node).filter((node) => node.type === type)
+  const only = (type: Node['type']): Step<Node>[] => {
+    const [old, next] = [nodes(before, type)[0], nodes(after, type)[0]]
+    return [{ kind: 'pair', ...(old && { old }), ...(next && { next }) }]
+  }
+  return [...only('table_head'), ...align(nodes(before, 'table_body'), nodes(after, 'table_body'), NODES), ...only('table_foot')]
 }
 
-function insertGroup(html: string, name: 'table_head' | 'table_body' | 'table_foot', rows: readonly string[]): string {
-  const anchor = name === 'table_head' ? /^  <(?:tbody|tfoot)\b/m : name === 'table_body' ? /^  <tfoot\b/m : null
-  const group = renderGroup(name, rows)
-  if (anchor !== null && anchor.test(html)) return html.replace(anchor, (match) => `${group}\n${match}`)
-  return html.replace('</table>', () => `${group}\n</table>`)
-}
-
-function tableDiff(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
+function tableDiff(old: TableNode, next: TableNode, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
   options: RenderOptions | undefined): string {
-  let html = fragment(nextDoc, next, options)
-  if (old.type !== 'table' || next.type !== 'table') return html
-  for (const name of ['table_head', 'table_body', 'table_foot'] as const) {
-    const oldGroup = old.children.find((part) => part.type === name)
-    const nextGroup = next.children.find((part) => part.type === name)
-    if (oldGroup === undefined && nextGroup === undefined) continue
-    const tag = name === 'table_head' ? 'thead' : name === 'table_body' ? 'tbody' : 'tfoot'
-    const pattern = new RegExp(`(<${tag}\\b[^>]*>)(.*?)(<\\/${tag}>)`, 's')
-    const empty = { type: name, children: [] } as Node
-    const rows = groupRows(old, next, oldGroup ?? empty, nextGroup ?? empty, oldDoc, nextDoc, options)
-    if (nextGroup === undefined) html = insertGroup(html, name, rows)
-    else html = html.replace(pattern, (_whole, open: string, _body: string, close: string) =>
-      `${open}\n${rows.map((row) => indentHtml(row, 2)).join('\n')}\n  ${close}`)
+  const html = tableFragment(nextDoc, next)
+  const oldHtml = fragment(oldDoc, old, options, true)
+  const [before, after] = [tableHtml(old, oldHtml), tableHtml(next, html)]
+  const liveHtml = tableFragment(liveOld(oldDoc, nextDoc, options), old)
+  if (before === null || after === null) {
+    const isSame = sameRendered(oldHtml, html) || sameRendered(liveHtml, html)
+    return isSame ? shownRaw(html) : replacedBlock(oldHtml, shownRaw(html))
   }
-  return html
+  const live = tableHtml(old, liveHtml)
+  let groups = ''
+  let oi = 0
+  let ni = 0
+  for (const step of groupSteps(before, after)) {
+    const liveGroup = live?.groups[oi]
+    const left = step.old && before.groups[oi++]
+    const right = step.next && after.groups[ni++]
+    const shown = right ?? left
+    if (shown !== undefined) groups += groupHtml(shown, groupRows(left, right, liveGroup, oldDoc, nextDoc, options))
+  }
+  return captionSlotDiff(shownRaw(after.start + groups + after.end), old, next, oldDoc, nextDoc, options)
 }
 
 function captionOf(node: Node): CaptionNode | undefined {
   return 'caption' in node ? node.caption : undefined
 }
 
-function captionInlines(caption: CaptionNode): Inline[] | null {
-  const child = caption.children.length === 1 ? caption.children[0] : undefined
-  return child?.type === 'paragraph' ? child.children : null
+/** The written blocks of a caption. An expanded include is one block here, as in `captionLine`. */
+function captionBlocks(caption: CaptionNode): Node[] {
+  return caption.children.filter((block) => !isSilentBlock(block))
 }
 
-/** Raw HTML in a caption can hold `</caption>` too, but what follows it is no line of the table. */
-const CAPTION_END = /<\/caption>(?=\n(?: {2}<(?:colgroup|thead|tbody|tfoot)[ >]|<\/table>))/u
+function captionInlines(caption: CaptionNode): Inline[] | null {
+  const blocks = captionBlocks(caption)
+  const child = blocks.length === 1 ? blocks[0] : undefined
+  return child?.type === 'paragraph' && child.caption === undefined ? child.children : null
+}
 
 /**
  * The content of the caption of `node` in its HTML: that of a table stands before its cells, any other last in its figure,
  * on a line of its own. A figure or raw HTML in it stands deeper or within a line.
  */
 function ownCaption(node: Node, html: string): { at: number, text: string } | null {
-  const table = node.type === 'table'
-  const open = table ? html.indexOf('<caption') : html.lastIndexOf('\n  <figcaption')
+  if (node.type === 'table') return tableCaption(html)
+  const open = html.lastIndexOf('\n  <figcaption')
   const at = open < 0 ? 0 : html.indexOf('>', open) + 1
-  const end = at === 0 ? -1 : table ? html.slice(at).search(CAPTION_END) + at : html.lastIndexOf('</figcaption>')
+  const end = at === 0 ? -1 : html.lastIndexOf('</figcaption>')
   return end < at ? null : { at, text: html.slice(at, end) }
 }
 
@@ -423,6 +401,8 @@ function captionSlotDiff(html: string, old: Node, next: Node, oldDoc: ResolvedTr
   const oldFound = ownCaption(old, oldHtml)
   const oldText = captionInlines(a)
   const nextText = captionInlines(b)
+  const written = [a, b].map((caption) => ({ ...a, children: captionBlocks(caption) }))
+  if (equal(written[0], written[1]) && sameRendered(liveOldCaption?.text ?? '', found.text)) return html
   const content = oldText !== null && nextText !== null
     ? inlineDiff(oldText, nextText, oldDoc, nextDoc, options)
     : markInline('old', oldFound?.text ?? '') + markInline('new', found.text)
@@ -813,8 +793,7 @@ function pairedBlock(old: Node, next: Node, oldDoc: ResolvedTree, nextDoc: Resol
   options: RenderOptions | undefined): string {
   const nested = nestedBlockChange(old, next, oldDoc, nextDoc, options)
   if (nested !== null) return nested
-  if (next.type === 'table') return captionSlotDiff(tableDiff(old, next, oldDoc, nextDoc, options),
-    old, next, oldDoc, nextDoc, options)
+  if (old.type === 'table' && next.type === 'table') return tableDiff(old, next, oldDoc, nextDoc, options)
   if (next.type === 'list') return listDiff(old, next, oldDoc, nextDoc, options)
   if (next.type === 'definition_list') return definitionDiff(old, next, oldDoc, nextDoc, options)
   if (next.type === 'block_quote') return captionSlotDiff(quoteDiff(old, next, oldDoc, nextDoc, options),
