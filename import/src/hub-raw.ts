@@ -6,19 +6,21 @@ import { RAW_LINE_END_SPACE, type RawEntry, type RawPlaceholders } from './raw-p
 import { escapeHtml, type HubFormat, type Sink } from './hub-sink.ts'
 
 const GFM_COMMENT = /^[ \t]*<!--[ \t]*([\s\S]*?)[ \t]*-->[ \t]*(?:\r?\n|\r)?$/u
-/** Text without ASCII punctuation and control characters. */
-const PLAIN = String.raw`[^\0-\x1f\x21-\x2f\x3a-\x40\x5b-\x60\x7b-\x7f]*`
+/** Text without ASCII punctuation, tabs and line breaks. */
+const PLAIN = String.raw`[^\0\t\n\r\x21-\x2f\x3a-\x40\x5b-\x60\x7b-\x7f]*`
+const REFERENCE = '(?:<!---->&#10;<!---->|&#64;<!---->|&#[0-9]{1,7};)'
 /**
  * The `<code>` of the Markdown export. It writes each ASCII punctuation character in it as a reference, so nothing in it can
  * be Markdown; a `<code>` around anything else stays raw HTML.
  */
-const CODE_ELEMENT = new RegExp(String.raw`<code>(?!<\/)(${PLAIN}(?:(?:&#[0-9]{1,7};|<!---->)${PLAIN})*)<\/code>`, 'gu')
+const CODE_ELEMENT = new RegExp(String.raw`<code>(?!<\/)(${PLAIN}(?:${REFERENCE}${PLAIN})*)<\/code>`, 'gu')
 const CODE_GUARD = '<!---->'
 const DEFINITION_LINE = /^(?:[ \t]*>[ \t]?)*[ \t]*\*\[[^\]\r\n]+\]:/u
 const TAG_NAME = /^<(\/?)((?:b|del|em|i|ins|mark|s|strike|strong|sub|sup|u))(?:\s[^<>]*)?\s*>$/iu
 
 export function pairedSemanticTags(events: readonly Event[], input: string): Set<number> {
-  const pairs = codeElementTags(input)
+  const pairs = new Set<number>()
+  const codeElements = codeElementTags(input)
   const open: OpenTag[] = []
   const definition: DefinitionTags = { start: 0, tags: [], strongLines: new Set(),
     lines: input.includes('*[') ? lineStarts(input) : undefined }
@@ -31,6 +33,8 @@ export function pairedSemanticTags(events: readonly Event[], input: string): Set
       continue
     }
     if (token.type !== 'htmlText') continue
+    // An escaped `<code>` is text, and so is one in a code span or a link destination.
+    for (const at of codeElements.get(token.start.offset) ?? []) pairs.add(at)
     const start = closedBy(open, token, input.slice(token.start.offset, token.end.offset))
     if (start !== undefined) addPair(pairs, definition, start, token.start.offset)
   }
@@ -50,16 +54,16 @@ function closedBy(open: OpenTag[], token: Token, html: string): number | undefin
   return undefined
 }
 
-/** The tags of the code elements and the empty comments between them, by offset. */
-function codeElementTags(input: string): Set<number> {
-  const tags = new Set<number>()
+/** The offsets of the tags of each code element and of the empty comments between them, by the offset of the element. */
+function codeElementTags(input: string): Map<number, number[]> {
+  const elements = new Map<number, number[]>()
   for (const { 0: { length }, 1: content = '', index } of input.matchAll(CODE_ELEMENT)) {
-    tags.add(index)
-    tags.add(index + length - '</code>'.length)
+    const tags = [index, index + length - '</code>'.length]
     const from = index + '<code>'.length
-    for (let at = content.indexOf(CODE_GUARD); at >= 0; at = content.indexOf(CODE_GUARD, at + 1)) tags.add(from + at)
+    for (let at = content.indexOf(CODE_GUARD); at >= 0; at = content.indexOf(CODE_GUARD, at + 1)) tags.push(from + at)
+    elements.set(index, tags)
   }
-  return tags
+  return elements
 }
 
 function addPair(pairs: Set<number>, definition: DefinitionTags, from: number, to: number): void {

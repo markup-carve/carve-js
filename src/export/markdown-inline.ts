@@ -739,14 +739,16 @@ function codeSpan(value: string, inCell: boolean): string {
   return pad ? `${fence} ${content} ${fence}` : `${fence}${content}${fence}`
 }
 
-const MATH_BLOCK_OPENER = /\n[ \t]*(?=>|(?:[*+-]|#{1,6}|1[.)])[ \t\n]|[=-]+[ \t]*\n|[*_-]{3}|```|~~~)/gu
+const MATH_BLOCK_OPENER = /(%[^%\n]*)?\n[ \t]*(?=>|(?:[*+-]|#{1,6}|1[.)])[ \t\n]|[=-]+[ \t]*\n|[*_-]{3}|```|~~~)/gu
 
 /**
- * A math reader decodes no reference, so the value stays as it is. An empty TeX group writes nothing: it keeps a `<` from
- * opening a tag, and the start of a line from opening a block.
+ * A math reader decodes no reference, so the value stays as it is. An empty TeX group writes nothing and keeps a `<` from
+ * opening a tag. A line that would open a block joins the line above, as TeX reads a line break as a space. After a `%`,
+ * which can start a comment, the line break stays.
  */
 function mathText(value: string): string {
-  return clean(value).replace(/<(?=[A-Za-z!?/])/gu, '<{}').replace(MATH_BLOCK_OPENER, '$&{}')
+  return clean(value).replace(/<(?=[A-Za-z!?/])/gu, '<{}').replace(MATH_BLOCK_OPENER, (opener: string, comment?: string) =>
+    comment === undefined ? ' ' : `${opener}{}`)
 }
 
 function linkDestination(m: MarkdownState, href: string, node: Node): string {

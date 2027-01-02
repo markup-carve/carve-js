@@ -77,6 +77,10 @@ describe('inlines that other readers of GFM split or join', () => {
     checkReadback('|= R |= M |\n| `a\\|b` `x \\| y` | c |')
     checkReadback('|= `X` |= `a@b\\|c` |\n| `a\\\\|b` | `X` `a\\|b` |')
     expect(importDocument('| <code>X</code> | `a\\\\|b` |\n|-|-|\n', { from: 'gfm' }).source).toBe('|= `X` |= `a\\|b` |\n')
+    checkReadback('|= `a\\|b` |= `c\f\\|d` |')
+    for (const raw of ['\\<code>x</code>', '<code>x<!---->y</code>', '<code><!----></code>']) {
+      expect(importDocument(`${raw}\n`, { from: 'gfm' }).source).toContain('`</code>`{=html}')
+    }
     expect(importDocument('<code>x</code><br>\n', { from: 'gfm' }).source).toBe('`x`{%%}`<br>`{=html}\n')
     expect(importDocument('<code>x^2^</code> <code>x<br></code> <code></code>\n', { from: 'gfm', superscript: true }).source)
       .toBe('`<code>`{=html}x{^2^}`</code>`{=html} `<code>`{=html}x`<br>`{=html}`</code>`{=html} `<code>`{=html}`</code>`{=html}\n')
@@ -85,6 +89,7 @@ describe('inlines that other readers of GFM split or join', () => {
   it('writes a formula as it is, and never as a tag', () => {
     expect(markdown('$`x < y` $`a & b` $`a<b c>d`')).toBe('$x < y$ $a & b$ $a<{}b c>d$\n')
     expect(importDocument('$x < y$ $a & b$\n', { from: 'gfm', math: true }).source).toBe('$`x < y` $`a & b`\n')
-    expect(markdown('$`a\n> b\n- c\n-d`')).toBe('$a\n{}> b\n{}- c\n-d$\n')
+    expect(markdown('$`a\n> b\n- c\n-d`')).toBe('$a > b - c\n-d$\n')
+    expect(markdown('$`a % b\n> c\n> d`')).toBe('$a % b\n{}> c > d$\n')
   })
 })
