@@ -14,8 +14,10 @@ import { SeenSigns } from './seen-signs.ts'
 const FREE_CHARACTERS = 1 << 14
 const EXACT_READS = 8
 
-// So many runs of comments may end early in a part without counting towards the bound on its reads.
+// So many runs of comments may end early in a part without counting towards the bound on its reads. More of them count, and
+// end early only while that many more reads are left for the others.
 const SHORT_RUNS = 12
+const READS_KEPT = 3
 /** The reads past the exact ones. After the last of them every `%%` that is left is a comment. */
 export const HASTY_READS = 8
 // The attempts of a content may read this many characters, and this many times its length.
@@ -82,15 +84,9 @@ class ReadBound {
     this.spent += characters
   }
 
-  /** A read of as many characters does not count. */
-  giveBack(characters: number): void {
-    this.reads--
-    this.spent -= characters
-  }
-
-  /** Whether no read of as many characters may follow the next one. */
-  isLast(characters: number): boolean {
-    return this.reads + 1 >= EXACT_READS && this.spent + 2 * characters > FREE_CHARACTERS
+  /** Whether fewer than `more` reads of as many characters may follow the next one. */
+  isLast(characters: number, more = 1): boolean {
+    return this.reads + more >= EXACT_READS && this.spent + (1 + more) * characters > FREE_CHARACTERS
   }
 }
 
@@ -106,6 +102,8 @@ export class AltImages {
   private texts: Set<number> | null = null
   private exact = new ReadBound()
   private shortRuns = 0
+  /** Whether the last run ended early at no cost. */
+  private isFree = false
   /**
    * The first line in doubt starts an attempt: each run ends at such a line. Where the attempt takes too many reads, what
    * it settled is taken back, and the rest of the part is read as if no line were in doubt.
@@ -761,17 +759,17 @@ export class AltImages {
       this.commentsBefore = comments
       this.careful.start()
       this.countAside(end)
-    } else this.exact.add(this.charged(end))
+    } else if (!this.isFree) this.exact.add(this.charged(end))
   }
 
   /** Settles the next run of the attempt, or takes the attempt back. */
   private goOn(attempt: Attempt, misread: readonly number[], end: ReadEnd): void {
-    const last = this.careful.isLast(this.charged(end))
-    this.countAside(end)
-    if (!last) {
+    if (!this.careful.isLast(this.charged(end))) {
       this.settleRun(misread, end, true)
+      this.countAside(end)
       return
     }
+    this.aside += end.read
     for (const at of this.settledHere.splice(attempt.settled)) this.comments.delete(at)
     this.forgetLines()
     this.settledTo = attempt.settledTo
@@ -781,13 +779,13 @@ export class AltImages {
   }
 
   private countAside(end: ReadEnd): void {
-    this.careful.add(this.charged(end))
+    if (!this.isFree) this.careful.add(this.charged(end))
     this.aside += end.read
   }
 
-  /** Whether the part may not be read once more within its bound after the read that ended so. */
-  isLastRead(end: ReadEnd): boolean {
-    return (this.attempt === null ? this.exact : this.careful).isLast(this.charged(end))
+  /** Whether the part may not be read `more` times within its bound after the read that ended so. */
+  isLastRead(end: ReadEnd, more = 1): boolean {
+    return (this.attempt === null ? this.exact : this.careful).isLast(this.charged(end), more)
   }
 
   private charged({ from, to }: ReadEnd): number {
@@ -820,11 +818,11 @@ export class AltImages {
    * another note may be the first that stays open, and its pass may show that one.
    */
   private upToUnshown(misread: readonly number[], end: ReadEnd): readonly number[] {
-    if (!this.partsInNotes || this.shortRuns >= SHORT_RUNS) return misread
+    this.isFree = false
+    if (!this.partsInNotes || (this.shortRuns >= SHORT_RUNS && this.isLastRead(end, 1 + READS_KEPT))) return misread
     const [hidden] = this.unshownIn(misread[0] ?? 0, misread.at(-1) ?? 0, 1)
     if (hidden === undefined) return misread
-    this.shortRuns++
-    ;(this.attempt === null ? this.exact : this.careful).giveBack(this.charged(end))
+    this.isFree = this.shortRuns++ < SHORT_RUNS
     return misread.slice(0, firstAbove(misread, hidden))
   }
 

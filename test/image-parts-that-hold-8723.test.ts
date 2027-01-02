@@ -38,7 +38,7 @@ describe('the cost of a reading in parts', () => {
   const images = (source: string) => render(source).split('<img ').length - 1
   const inSpans = (count: number) => 'x %%\n` %%`\n'.repeat(count)
 
-  it.each([0, 4, 10])('settles no percent sign ahead of its turn behind %i code spans', (spans) => {
+  it.each([0, 4, 10, 12, 14])('settles no percent sign ahead of its turn behind %i code spans', (spans) => {
     expect(images(`${LONG}![^[${inSpans(spans)} %%\n^[[^]\n[![^[[^[][[\`\`]] %%[[\n\`\`] %%]()`)).toBe(1)
   })
 
