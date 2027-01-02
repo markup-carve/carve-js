@@ -40,6 +40,25 @@ describe('a definition that an include brings into a container (C2-T-047, C2-A-0
     expect(flat(source)).toEqual({ source: expected, same: true })
   })
 
+  it.each([
+    ['an item', '- {{ only.crv }}\n- b\n', '- %%\n- b\n'],
+    ['a task item', '- [x] {{ only.crv }}\n', '- [x] %%\n'],
+    ['an item that held an empty file', '- {{ empty.crv }}\n- b\n', '- %%\n- b\n'],
+    ['a description', ':: t\n: {{ only.crv }}\n', ':: t\n: %%\n'],
+    ['a note', 'x[^q]\n\n[^q]: {{ only.crv }}\n', 'x[^q]\n\n[^q]: {%%}\n'],
+  ])('leaves an empty comment in %s that held nothing else (C2-M-063, C2-M-116)', (_name, source, expected) => {
+    const moved = source.includes('only.crv') ? NOTE : ''
+    expect(flat(source)).toEqual({ source: expected + moved, same: true })
+  })
+
+  it.each([
+    ['its text without its note', '- [x] {{ a.crv }}\n', 'hi'],
+    ['the text of a nested block without its note', '- [x] > {{ a.crv }}\n', 'hi'],
+    ['the default where only a note is included', '- [x] {{ only.crv }}\n', 'Task'],
+  ])('names a task item by %s (C2-H-032, C2-H-174)', (_name, source, label) => {
+    expect(render(source, { includes })).toContain(`aria-label="${label}"`)
+  })
+
   it('stays at its place for an include at the top level', () => {
     expect(flat('{{ all.crv }}\n\n> q\n')).toEqual({ source: `${files['all.crv']!}\n> q\n`, same: true })
   })
@@ -62,14 +81,6 @@ describe('a definition that an include brings into a container (C2-T-047, C2-A-0
     }
     return []
   }
-
-  it('refuses an item or a description that becomes empty, as for an empty file', () => {
-    for (const [open, path] of [['- ', '/children/0/children/0'], [':: t\n: ', '/children/0/children/1']]) {
-      for (const file of ['only.crv', 'empty.crv']) {
-        expect(losses(() => flat(`${open}{{ ${file} }}\n`)), open! + file).toEqual([['structure-unspellable', path]])
-      }
-    }
-  })
 
   const supplied = (children: Node[]): DocumentNode => ({ type: 'document', astVersion: '3.0', children } as unknown as DocumentNode)
   const tree = (source: string): Node[] => parse(source, { positions: false }).children as Node[]
