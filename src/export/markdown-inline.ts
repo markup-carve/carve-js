@@ -744,10 +744,11 @@ const MATH_BLOCK_OPENER = /(%[^%\n]*)?\n[ \t]*(?=>|(?:[*+-]|#{1,6}|1[.)])[ \t\n]
 /**
  * A math reader decodes no reference, so the value stays as it is. An empty TeX group writes nothing and keeps a `<` from
  * opening a tag. A line that would open a block joins the line above, as TeX reads a line break as a space. After a `%`,
- * which can start a comment, the line break stays.
+ * which can start a comment, the line break stays. TeX allows no blank line in a formula, and Markdown would end it there.
  */
 function mathText(value: string): string {
-  return clean(value).replace(/<(?=[A-Za-z!?/])/gu, '<{}').replace(MATH_BLOCK_OPENER, (opener: string, comment?: string) =>
+  const lines = clean(value).replace(/\n(?:[ \t]*\n)+/gu, '\n')
+  return lines.replace(/<(?=[A-Za-z!?/])/gu, '<{}').replace(MATH_BLOCK_OPENER, (opener: string, comment?: string) =>
     comment === undefined ? ' ' : `${opener}{}`)
 }
 

@@ -90,6 +90,8 @@ describe('inlines that other readers of GFM split or join', () => {
     expect(markdown('$`x < y` $`a & b` $`a<b c>d`')).toBe('$x < y$ $a & b$ $a<{}b c>d$\n')
     expect(importDocument('$x < y$ $a & b$\n', { from: 'gfm', math: true }).source).toBe('$`x < y` $`a & b`\n')
     expect(markdown('$`a\n> b\n- c\n-d`')).toBe('$a > b - c\n-d$\n')
+    const tree = JSON.parse(JSON.stringify(parse('$`xQ`')).replaceAll('xQ', String.raw`x\n\n* y`)) as ReturnType<typeof parse>
+    expect(toMarkdown(tree).output).toBe('$x * y$\n')
     expect(markdown('$`a % b\n> c\n> d`')).toBe('$a % b\n{}> c > d$\n')
   })
 })
