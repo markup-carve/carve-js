@@ -214,7 +214,7 @@ export function headingReferences(view: DocumentNode): LinkNode[] {
       const files = definitions.get(node.key) ?? new Set<IncludeNode | null>()
       definitions.set(node.key, files.add(fileOf(node, ancestors)))
     } else if (node.type === 'link' && node.href?.startsWith('#') === true &&
-      (node.key !== undefined || frozenHeadingUse(node, view)?.kind === 'reference')) {
+      (node.key !== undefined || frozenHeadingUse(node)?.kind === 'reference')) {
       links.push({ link: node, file: fileOf(node, ancestors) })
     }
   }, true)
@@ -237,12 +237,11 @@ const REFERENCE = 'heading-reference\x1f'
 const FORMS = new Map<string, LinkNode['refForm']>([['c', 'collapsed'], ['s', 'shortcut'], ['f', undefined]])
 
 /** Source spelling carried through the copy between document transforms and the profile render. */
-export function frozenHeadingUse(link: LinkNode, view: DocumentNode): FrozenHeadingUse | undefined {
+export function frozenHeadingUse(link: LinkNode): FrozenHeadingUse | undefined {
   if (link.data === undefined) return undefined
   for (const owner of [NUMBERS, PERMALINKS]) {
     const mark = link.data[owner]
-    // Data under another version of the extension is not of this engine.
-    if (typeof mark !== 'string' || !view.extensions?.some(({ name, version }) => name === owner && version === '1')) continue
+    if (typeof mark !== 'string') continue
     if (mark.startsWith(XREF)) return { kind: 'xref', key: mark.slice(XREF.length) }
     const form = mark.charAt(REFERENCE.length)
     if (!mark.startsWith(REFERENCE) || !FORMS.has(form)) continue

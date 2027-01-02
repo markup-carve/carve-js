@@ -22,13 +22,22 @@ describe('the marks of frozen heading references (C2-H-083, C2-H-177)', () => {
     expect(comment).toContain('[A][] [A] [x][A] &lt;/#A&gt;')
   })
 
+  it('are read where the tree declares another version of the extension', () => {
+    const declaring = host((view) => {
+      view.extensions = [{ name: 'carve.headingNumbers', version: '2', required: false, slots: [] }]
+      return view
+    })
+    const numbers = TRANSFORMS[0][1]
+    expect(html([declaring, numbers])).toBe(html([numbers]))
+    expect(render(SOURCE, { profile: 'comment', extensions: [declaring, numbers] })).toContain('[A][] [A] [x][A] &lt;/#A&gt;')
+  })
+
   it.each([
-    ['an unknown form', 'carve.headingNumbers', '1', 'heading-reference\x1fzA'],
-    ['another version', 'carve.headingNumbers', '2', 'heading-reference\x1ffA'],
-    ['another owner', 'ex.host', '1', 'heading-reference\x1ffA'],
-  ])('are not read from data of %s', (_name, owner, version, mark) => {
+    ['an unknown form', 'carve.headingNumbers', 'heading-reference\x1fzA'],
+    ['another owner', 'ex.host', 'heading-reference\x1ffA'],
+  ])('are not read from data of %s', (_name, owner, mark) => {
     const marked = host((view) => {
-      view.extensions = [...view.extensions ?? [], { name: owner, version, required: false, slots: [] }]
+      view.extensions = [...view.extensions ?? [], { name: owner, version: '1', required: false, slots: [] }]
       const link: LinkNode = { type: 'link', href: '#A', children: [{ type: 'text', value: 'own' }], data: { [owner]: mark } }
       visitTree(view, (node) => { if (node.type === 'paragraph') node.children.push(link) }, false)
       return view
