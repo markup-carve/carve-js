@@ -13,6 +13,9 @@ import { SeenSigns } from './seen-signs.ts'
 // writer adds one (C2-A-074), and what it wrote has to get as many reads as the source had.
 const FREE_CHARACTERS = 1 << 14
 const EXACT_READS = 8
+
+// So many runs of comments may end early in a part without counting towards the bound on its reads.
+const SHORT_RUNS = 12
 /** The reads past the exact ones. After the last of them every `%%` that is left is a comment. */
 export const HASTY_READS = 8
 // The attempts of a content may read this many characters, and this many times its length.
@@ -79,6 +82,12 @@ class ReadBound {
     this.spent += characters
   }
 
+  /** A read of as many characters does not count. */
+  giveBack(characters: number): void {
+    this.reads--
+    this.spent -= characters
+  }
+
   /** Whether no read of as many characters may follow the next one. */
   isLast(characters: number): boolean {
     return this.reads + 1 >= EXACT_READS && this.spent + 2 * characters > FREE_CHARACTERS
@@ -96,6 +105,7 @@ export class AltImages {
   /** After the last read: the `%%` that are text, all in front of the first one not settled. The rest are comments. */
   private texts: Set<number> | null = null
   private exact = new ReadBound()
+  private shortRuns = 0
   /**
    * The first line in doubt starts an attempt: each run ends at such a line. Where the attempt takes too many reads, what
    * it settled is taken back, and the rest of the part is read as if no line were in doubt.
@@ -340,6 +350,7 @@ export class AltImages {
   /** Starts a part of the content with a bound of its own. Returns whether the content may be read in parts. */
   startPart(): boolean {
     this.exact.start()
+    this.shortRuns = 0
     this.attempt = null
     this.mayAttempt = this.aside <= FREE_ASIDE + READS_ASIDE * this.text.length
     this.settledHere.length = 0
@@ -790,7 +801,7 @@ export class AltImages {
   private settleRun(misread: readonly number[], end: ReadEnd, careful: boolean): boolean {
     const lineOf = this.lineTest(end, this.inParts && this.partsInNotes && !careful)
     let lineEnd = -1
-    for (const at of this.upToUnshown(misread)) {
+    for (const at of this.upToUnshown(misread, end)) {
       this.settle(at)
       if (at < lineEnd) continue
       if (this.inLabels.has(at)) return false
@@ -808,10 +819,13 @@ export class AltImages {
    * The leading ones of `misread` up to the first `%%` between them that no pass shows. Once one in front is a comment,
    * another note may be the first that stays open, and its pass may show that one.
    */
-  private upToUnshown(misread: readonly number[]): readonly number[] {
-    if (!this.partsInNotes) return misread
+  private upToUnshown(misread: readonly number[], end: ReadEnd): readonly number[] {
+    if (!this.partsInNotes || this.shortRuns >= SHORT_RUNS) return misread
     const [hidden] = this.unshownIn(misread[0] ?? 0, misread.at(-1) ?? 0, 1)
-    return hidden === undefined ? misread : misread.slice(0, firstAbove(misread, hidden))
+    if (hidden === undefined) return misread
+    this.shortRuns++
+    ;(this.attempt === null ? this.exact : this.careful).giveBack(this.charged(end))
+    return misread.slice(0, firstAbove(misread, hidden))
   }
 
   /** The end of the line of `at`. Many parts may settle a `%%` of the same long line. */

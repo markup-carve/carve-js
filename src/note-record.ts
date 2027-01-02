@@ -1,6 +1,7 @@
 // C2-I-089 with C2-I-118: the brackets that were read behind a note, those past the depth cap included. Inside a note
 // that closes each caret pair is an ordinary bracket, as it is inside every later note read on its own. So once a note
 // stays open, its brackets tell of each later note whether it closes, and one more pass settles all of them.
+import { pushAll } from './arrays.ts'
 import { DEPTH_CAP } from './inline-tables.ts'
 import { BACKSLASH, BACKTICK, BRACKET_CLOSE, BRACKET_OPEN, LF } from './chars.ts'
 
@@ -392,12 +393,13 @@ export class NoteRecord {
     this.joined = null
     if (this.opened !== null) this.spare.push(this.opened)
     this.opened = null
-    if (this.whole.length > 0) this.spare.push(...this.whole.splice(0))
+    if (this.whole.length > 0) pushAll(this.spare, this.whole.splice(0))
   }
 
   /** Gives back the memory of a content that needed it. */
   release(): void {
     this.forget()
+    this.inFront.clear()
     if (this.spare.length === 0) return
     this.spare.length = 0
     this.current = new BracketReading()

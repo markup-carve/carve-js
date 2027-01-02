@@ -1,6 +1,7 @@
 // C2-I-089: the notes that would close only because a caret pair inside them opens. Each is text, and inside the span
 // it closed over when every caret pair was read, a caret pair is an ordinary bracket; behind that span reading goes on
 // as usual.
+import { pushAll } from './arrays.ts'
 
 /** A start, and the furthest end of the spans up to it. */
 interface Reach {
@@ -129,7 +130,7 @@ export class TextNotes extends OffsetSpans {
 
   /** Adds the starts of the notes to `into`, in source order. */
   collect(into: number[]): void {
-    into.push(...[...this.spans.keys()].sort((a, b) => a - b))
+    pushAll(into, [...this.spans.keys()].sort((a, b) => a - b))
   }
 
   /** The starts of the notes in `[from, to)`, in source order. */

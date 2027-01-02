@@ -33,3 +33,46 @@ describe('a reading in parts whose comments change what was recorded', () => {
     if (source.includes('![')) expect(readInNotes(() => render(source))).toBe(literally(source))
   })
 })
+
+describe('the cost of a reading in parts', () => {
+  const images = (source: string) => render(source).split('<img ').length - 1
+  const inSpans = (count: number) => 'x %%\n` %%`\n'.repeat(count)
+
+  it.each([0, 4, 10])('settles no percent sign ahead of its turn behind %i code spans', (spans) => {
+    expect(images(`${LONG}![^[${inSpans(spans)} %%\n^[[^]\n[![^[[^[][[\`\`]] %%[[\n\`\`] %%]()`)).toBe(1)
+  })
+
+  it('settles no percent sign ahead of its turn behind comments that took reads', () => {
+    const comments = `${'a'.repeat(2200)}${'x %% ]\n'.repeat(4)}`
+    expect(images(`${LONG}![^[${comments} %%\n^[[^]\n[![^[[^[][[\`\`]] %%[[\n\`\`] %%]()`)).toBe(1)
+  })
+
+  it('keeps the images in front of many percent signs in code spans', () => {
+    const groups = '^[![a %% ]\nx %% [^\n![b %% [[]](u)\n'.repeat(35)
+    expect(images(`${groups}^[![${inSpans(10)}${'a'.repeat(2200)}]`)).toBe(35)
+  })
+
+  it('takes no reads from an image in front for runs that end early', () => {
+    const front = LONG.replace(']]\n', 'x ![a %% [\ny %% ](u)\n]]\n')
+    const source = `${front}![^[${'a'.repeat(2200)}${'x %% ]\n'.repeat(4)}${inSpans(4)} %%\n^[]`
+    expect(images(source)).toBe(1)
+  })
+
+  it('takes any number of notes that are text', () => {
+    expect(images(`${LONG}^[${'^[[^[]]'.repeat(130_000)}\n![x %% ]\nx\nx`)).toBe(0)
+  }, 60_000)
+
+  it('reads on the side without a copy of the closed notes for each read', () => {
+    const source = (count: number) => `${LONG}^[${'^[a] '.repeat(count)}\n![x %% ]\nx\n${'` %%`![a %%](u)\n'.repeat(count)}`
+    const time = (count: number) => {
+      const text = source(count)
+      const from = performance.now()
+      render(text)
+      return performance.now() - from
+    }
+    time(1000)
+    const fastest = (count: number) => Math.min(time(count), time(count), time(count))
+    // A copy for each read makes eight times the length cost about 50 times as much.
+    expect(fastest(16_000) / fastest(2000)).toBeLessThan(25)
+  }, 60_000)
+})

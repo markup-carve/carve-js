@@ -31,12 +31,13 @@ export class NoteAside {
   private depthStar = new Int32Array(MOST_OPEN)
   /** Once a part ended in the note: where the pass goes on, and the notes that close in front of it. */
   private mark: FirstMark | null = null
-  private closed: readonly number[] = []
+  private closed = new Map<number, number>()
 
   /** A part ended in the note that the pass keeps open. It started at `mark`, or with the content, with the notes `closed`. */
   endPart(mark: FirstMark | null, closed: Iterable<number>): void {
     this.mark = mark ?? new FirstMark()
-    this.closed = [...closed]
+    this.closed = new Map()
+    for (const at of closed) this.closed.set(at, NONE)
   }
 
   /**
@@ -46,11 +47,16 @@ export class NoteAside {
   read(state: InlineState, step: Passes['step'], mark: ScanMark, note: number, to: number): ReadonlySet<number> {
     const before = { ...state }
     const goesOn = note < mark.pos ? this.mark : null
-    this.lend(state, [...goesOn === null ? state.closedNotes?.keys() ?? [] : this.closed, note])
+    const closed = goesOn === null ? state.closedNotes ?? new Map<number, number>() : this.closed
+    // The pass only looks notes up. A copy for each read would cost the square of the length.
+    const isAdded = !closed.has(note)
+    if (isAdded) closed.set(note, NONE)
+    this.lend(state, closed)
     if (goesOn !== null) this.goOn(state, step, goesOn, note, mark.pos)
     this.pass(state, step, goesOn ?? mark.onSide, note, (pos) => pos <= to)
     const shown = new Set(this.images.takeKept())
     this.images.leave()
+    if (isAdded) closed.delete(note)
     this.takeBack(state)
     const { charactersRead } = state
     Object.assign(state, before, { charactersRead })
@@ -87,11 +93,11 @@ export class NoteAside {
     state.charactersRead += pos - from
   }
 
-  private lend(state: InlineState, notes: readonly number[]): void {
+  private lend(state: InlineState, closedNotes: Map<number, number>): void {
     const { images, noteRecord, tokens, brackets, depthClass, depthToken, depthSlash, depthStar } = this
     Object.assign(state, {
       images: state.images.onSide(images), noteRecord, tokens, brackets, depthClass, depthToken, depthSlash, depthStar,
-      closedNotes: new Map(notes.map((at) => [at, NONE])), textNotes: null, passNotes: new Map(), openEntries: null,
+      closedNotes, textNotes: null, passNotes: new Map(), openEntries: null,
       labelComments: [], mark: null, ownReadsLeft: 0, depthPeak: 0, refusedFrom: Infinity,
     })
   }

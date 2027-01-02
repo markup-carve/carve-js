@@ -1,6 +1,7 @@
 // C2-I-074 with C2-I-089: the `%%` inside a note that closes for now. One that becomes a comment may take the closer of
 // the note away, and then the note closes further out. Reading the whole part again for each of them costs the square of
 // its length, so they are settled from inside the note, in the order in which the reads of the part would settle them.
+import { pushAll } from './arrays.ts'
 import type { InlineState } from './inline-state.ts'
 import { NONE, OPEN_FOOTNOTE, TOKEN_A, TOKEN_START } from './inline-state.ts'
 import { FirstMark } from './first-mark.ts'
@@ -127,7 +128,7 @@ export class NoteWalk {
   private enter(start: ScanMark): boolean {
     const { state, passes, note } = this
     for (const at of this.textNotes?.startsIn(start.pos, note) ?? []) this.inFront.push(at)
-    this.unclosed.push(...this.inFront.filter((at) => this.textNotes?.wasUnclosed(at) === true))
+    pushAll(this.unclosed, this.inFront.filter((at) => this.textNotes?.wasUnclosed(at) === true))
     if (this.inFront.length > MOST_IN_FRONT || !state.noteRecord.keepInFront(this.inFront, note)) return false
     const from = start.first
     if (from !== null && from.pos > note) return false
