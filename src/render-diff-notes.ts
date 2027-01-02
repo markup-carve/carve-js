@@ -1,4 +1,5 @@
 // renderDiff: the notes of a document and the definitions of its included files, which stand apart from the blocks.
+import { treeKey } from './ast-json.ts'
 import { DEFINITION_TYPES, type DocumentNode, forEachSlot, type Node } from './ast.ts'
 import { type Step } from './diff-align.ts'
 import type { RenderedDocument } from './html.ts'
@@ -39,7 +40,9 @@ function* withIncludedSnippets(steps: readonly Step<Node>[]): Generator<Step<Nod
   for (const step of steps) {
     yield step
     if (step.next === undefined || step.next.type === 'snippet_definition') continue
-    for (const next of includedSnippets(step.next)) yield { kind: step.old === undefined ? 'new' : 'same', next }
+    const added = includedSnippets(step.next)
+    const known = new Set(added.length === 0 || step.old === undefined ? [] : includedSnippets(step.old).map(treeKey))
+    for (const next of added) yield { kind: known.has(treeKey(next)) ? 'same' : 'new', next }
   }
 }
 

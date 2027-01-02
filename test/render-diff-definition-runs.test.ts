@@ -59,4 +59,10 @@ describe('the definition runs of a diff', () => {
         .toEqual(templates(render(after, { roundtrip: true })))
     }
   })
+
+  it('marks a definition that an include adds to a container', () => {
+    const read = (source: string): DocumentNode => parse(source, { includes: { resolver: () => ({ text: '{$v}: k\n', id: 'f' }) } })
+    expect(renderDiff(read('> x'), read('> x\n>\n> {{ f }}'), { roundtrip: true }))
+      .toContain('<ins class="carve-diff">\n  <template data-carve-snippets')
+  })
 })
