@@ -48,3 +48,10 @@ it('a reference in an extension slot that no export writes uses no definition', 
   })
   for (const write of [toMarkdown, toPlainText]) expect(write(tree).output).toBe('[r]: /outer\n\nq\n\nx\n')
 })
+
+it('a reference in metadata, which no export writes, uses no definition', () => {
+  const tree = parse('[r]: /outer\n\n{{ q }}\n\nx\n', { includes: { file: 'main.crv', resolver: () => ({ id: 'q', text: 'q\n' }) } })
+  const text = { type: 'text', value: 't' } as const
+  tree.children.at(-1)!.metadata = { title: [{ type: 'link', href: '/outer', key: 'r', namespace: 'link', refForm: 'full', children: [text] }] }
+  for (const write of [toMarkdown, toPlainText]) expect(write(tree).output).toBe('[r]: /outer\n\nq\n\nx\n')
+})

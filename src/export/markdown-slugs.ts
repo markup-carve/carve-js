@@ -56,7 +56,7 @@ function slugBlocks(node: Node, place: Place): { blocks: readonly Node[], inner:
 }
 
 /** The headings whose containing block contributes to the rendered Markdown document; `captions` takes the captions of list tables. */
-function slugHeadings(x: Exporter, used: ReadonlySet<Node | null>, captions: Node[]): SlugHeadings {
+function slugHeadings(x: Exporter, used: ReadonlySet<Node | null>, captions: (readonly Node[])[]): SlugHeadings {
   const found: SlugHeadings = { source: [], body: [], noted: new Map() }
   // A stack: a chain of includes is deeper than the call stack (C2-A-171).
   const pending: { node: Node, place: Place }[] = []
@@ -76,8 +76,8 @@ function slugHeadings(x: Exporter, used: ReadonlySet<Node | null>, captions: Nod
       visit(node.children, { written, resolves: true })
       return
     }
-    if (node.type === 'block_extension') captions.push(...listTableCaption(node))
-    else if (node.type === 'div' && node.title !== undefined && listTableRows(node) !== undefined) captions.push(...node.title)
+    if (node.type === 'block_extension') captions.push(listTableCaption(node))
+    else if (node.type === 'div' && node.title !== undefined && listTableRows(node) !== undefined) captions.push(node.title)
     // An expanded include writes the caption of its content.
     const caption = node.type === 'include' && node.children !== undefined ? undefined : captionOf(node)
     // The caption stands behind the content, so it is stacked first.
@@ -114,10 +114,10 @@ function headingAnchors(x: Exporter, written: readonly HeadingNode[]): Map<Headi
  */
 export function headingSlugs(x: Exporter): Map<string, string> {
   let used: ReadonlySet<Node | null> = x.notes?.referenced ?? new Set(x.resolution.notes.map(({ definition }) => definition))
-  const captions: Node[] = []
+  const captions: (readonly Node[])[] = []
   let headings = slugHeadings(x, used, captions)
   // Resolution and the labels read the caption of a list table before its rows or not at all, and Markdown writes it behind them.
-  if (captions.some(holdsNote)) {
+  if (captions.some((caption) => caption.some(holdsNote))) {
     used = collectNoteLabels(x, true).referenced
     headings = slugHeadings(x, used, [])
   }

@@ -126,3 +126,10 @@ describe('the references of a list table in the exports, with and without its ex
     expect(toMarkdown(claimed!).output).toBe(toMarkdown(core!).output)
   })
 })
+
+it('escapes a bare URL in the label of a container in a cell', () => {
+  const source = ':::: list-table\n- - ::: box [https://example.com]\n    x\n    :::\n::::\n'
+  for (const extensions of [[], listTable().extensions]) {
+    expect(toMarkdown(parse(source, { extensions })).output).toContain('| **https\\://example.com** x |')
+  }
+})

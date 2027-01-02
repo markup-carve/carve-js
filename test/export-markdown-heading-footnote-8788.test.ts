@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { listTable } from '../extensions/blocks/list-table.ts'
 import { parse } from '../src/api.ts'
+import type { ParagraphNode } from '../src/ast.ts'
 import { toMarkdown } from '../src/export/index.ts'
 
 describe('the anchor of an exported heading with a footnote', () => {
@@ -26,4 +27,22 @@ it('numbers a heading in the note of a list table caption behind those of its ro
       expect(toMarkdown(parse(include + source, { extensions, includes })).output).toContain('\n[H](#h-1) [H](#h) [H](#h-2)\n')
     }
   }
+})
+
+it('does not count the notes of a long description, which Markdown does not write', () => {
+  for (const first of ['y[^a]\n', '::: list-table "C[^a]"\n- - D\n:::\n']) {
+    const tree = parse(`![i](a.png)\n\n${first}\nx[^b]\n\n</#a> </#b>\n\n[^a]: {#a}\n  = H\n\n[^b]: {#b}\n  = H\n`)
+    const [image] = (tree.children[0] as ParagraphNode).children
+    if (image?.type !== 'image') throw new Error('no image')
+    image.longDescription = [{ type: 'paragraph', children: [{ type: 'footnote_ref', key: 'b', namespace: 'footnote' }] }]
+    expect(toMarkdown(tree).output).toContain('\n[H](#h) [H](#h-1)\n')
+  }
+})
+
+it('numbers the headings of notes beside a list table with a very wide caption', () => {
+  const tree = parse('::: list-table "C"\n- - D\n:::\n\nx[^a] </#a>\n\n[^a]: {#a}\n  = H\n')
+  const [table] = tree.children
+  if (table?.type !== 'div') throw new Error('no div')
+  table.title = Array.from({ length: 150_000 }, () => ({ type: 'text', value: 'x' }))
+  expect(toMarkdown(tree).output).toContain('[H](#h)')
 })

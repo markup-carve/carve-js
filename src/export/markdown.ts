@@ -9,7 +9,7 @@ import { trimEndLine, trimLine } from './markdown-line.ts'
 import { trimSpaceTabEnd } from '../source.ts'
 
 import {
-  type Block, type BlockExtensionNode, type CaptionNode, type CodeBlockNode, type FrontmatterNode, type HeadingNode,
+  type Block, type BlockExtensionNode, type DivNode, type CaptionNode, type CodeBlockNode, type FrontmatterNode, type HeadingNode,
   type Inline,
   type InlineFootnoteNode, type ListNode, type Node, type NodeHandlers, SOURCE_ORDER, type TableCellNode, type TableNode,
   forEachSlot
@@ -19,7 +19,7 @@ import { opensFrontmatter } from '../markdown-frontmatter.ts'
 import { write } from '../write.ts'
 
 import {
-  fillRows, flattenedLosses, listTableAsTable, listTableCaption, listTableDivAsTable, listTableRows, listTableSpanSource,
+  fillRows, flattenedLosses, listTableAsTable, listTableCaption, listTableDivAsTable, listTableLabel, listTableRows, listTableSpanSource,
 } from './list-table.ts'
 
 import { isCandidate } from './markdown-autolinks.ts'
@@ -794,19 +794,27 @@ function collectKeys(x: Exporter): {
     else if (node.type === 'include') includes ||= node.children !== undefined
     else if (node.type === 'block_extension') {
       extensions.push(node)
+      autolinkCandidates ||= mayLabelAutolink(node)
       if (listTableRows(node) !== undefined) for (const inline of listTableCaption(node)) eachNode(inline, visit)
     } else if (node.type === 'caption_number') numbered = true
     else if ((node.type === 'link' || node.type === 'image') && node.key !== undefined && !isUnresolved(node)) referenced.add(node.key)
-    else if (!autolinkCandidates) autolinkCandidates = mayAutolink(x, node as Inline)
+    else if (!autolinkCandidates) autolinkCandidates = mayAutolink(x, node as Inline | DivNode)
   }
   eachNode(x.document, visit)
   return { footnotes, reservedFootnoteKeys, referenced, autolinkCandidates, includes, numbered, extensions }
 }
 
+/** A flattened cell writes the label of a container as text. */
+function mayLabelAutolink(node: DivNode | BlockExtensionNode): boolean {
+  const label = node.type === 'div' ? node.groupLabel : listTableLabel(node)
+  return label !== undefined && isCandidate(label)
+}
+
 /** Whether a node's text could take part in a bare autolink; an inline extension's fallback is no child of the walk. */
-function mayAutolink(x: Exporter, node: Inline): boolean {
+function mayAutolink(x: Exporter, node: Inline | DivNode): boolean {
   if (node.type === 'text' || node.type === 'literal_inline') return isCandidate(node.value)
   if (node.type === 'inline_extension') return true
+  if (node.type === 'div') return mayLabelAutolink(node)
   const value = inlineLiteral(x, node)
   return value !== undefined && isCandidate(value)
 }

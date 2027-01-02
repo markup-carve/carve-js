@@ -40,7 +40,7 @@ export function writtenLists(x: Exporter, node: Node): (readonly Node[])[] {
   if (node.type === 'include' && node.children !== undefined) return [node.children]
   if (node.type === 'snippet_definition') return []
   const lists: (readonly Node[])[] = []
-  forEachSlot(node, (nodes) => { lists.push(nodes) }, SOURCE_ORDER)
+  forEachSlot(node, (nodes, path) => { if (!path.startsWith('metadata/')) lists.push(nodes) }, SOURCE_ORDER)
   return lists
 }
 
@@ -151,6 +151,8 @@ class NoteCollector {
   }
 
   private lists(node: Node): (readonly Node[])[] {
+    // Markdown writes no long description, so its references do not count for the order on the page.
+    if (this.captionsLast && node.type === 'image') return []
     const lists = writtenLists(this.x, node)
     const isSwapped = this.captionsLast && lists.length === 2
       && (node.type === 'block_extension' || node.type === 'div') && listTableRows(node) !== undefined
