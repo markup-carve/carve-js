@@ -406,12 +406,19 @@ function extentOf({ type, pos }: Node): string {
   return `${type} ${pos?.startOffset} ${pos?.endOffset} ${pos?.file}`
 }
 
+function rootOwners(source: DocumentNode, resolved: DocumentNode): number[] {
+  return resolved.children.length === source.children.length ? source.children.map((_, index) => index)
+    : transformedRootOwners(source, resolved)
+}
+
 /**
  * Resolves a copy of `tree` as `render` resolves its source: with the markup lines that the parse gave the nodes of
  * `tree`, and without positions, which the host callbacks of `render` see only under `sourceLines`.
  */
-function resolvedCopy(tree: DocumentNode, options?: RenderOptions, lines?: MarkupLines): ResolvedTree {
+function resolvedCopy(tree: DocumentNode, options?: RenderOptions, lines?: MarkupLines, owners?: number[]): ResolvedTree {
   const resolved = resolveTree(cloneTree(tree), options)
+  // The owners are found by position, so before the positions go.
+  if (owners !== undefined) append(owners, rootOwners(tree, resolved.document))
   if (lines === undefined) return resolved
   if (!resolved.settings.sourceLines) dropPositions(resolved.document)
   if (!resolved.settings.sourceLines || lines.size === 0) return resolved
@@ -799,9 +806,8 @@ export function resolveDiffView(document: DocumentNode, options?: RenderOptions,
   const settings = readOptions(options, 'render')
   const transforms = registeredTransforms(settings)
   if (transforms.length === 0) return resolveTree(document, options)
-  const resolved = resolvedCopy(document, options, lines)
-  const owners = sourceOwners === undefined ? undefined : resolved.document.children.length === document.children.length
-    ? document.children.map((_, index) => index) : transformedRootOwners(document, resolved.document)
+  const owners: number[] | undefined = sourceOwners === undefined ? undefined : []
+  const resolved = resolvedCopy(document, options, lines, owners)
   if (early !== undefined) recordSource(resolved, early)
   markTransformBaseline(document, resolved.document)
   const transformed = withFallbacks(resolved.resolution, () =>

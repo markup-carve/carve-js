@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { type CarveRenderError, createStreamingSession, parse, render } from '../src/index.ts'
 import { renderBlockFragments } from '../src/api.ts'
+import { citations } from '../src/extensions/citations.ts'
 import { type StreamingOptions } from '../src/streaming-session.ts'
 import { type ExtensionDefinition } from '../src/extensions/types.ts'
 
@@ -463,6 +464,13 @@ describe('one append reads and renders the document once', () => {
       const all: StreamingOptions = { ...options, codeBlockRenderer: (node) => `<pre>${node.pos?.startOffset}</pre>` }
       expect(createStreamingSession(all).append('```\na\n```').html).toBe(render('```\na\n```', all))
     }
+  })
+
+  it('reports only the changed blocks when a transform rebuilds several', () => {
+    const standard = citations()
+    const session = createStreamingSession({ extensions: [...standard.extensions!], renderers: standard.renderers! })
+    session.append('*[doe]: exp\n\nSee :cite[doe].\n\n::: references\n:: doe\n: D')
+    expect(session.append('oe').changed).toEqual([2])
   })
 
   it('runs a document transform on 130,000 blocks', () => {
