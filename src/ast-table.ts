@@ -201,20 +201,20 @@ function rowCells(ctx: TreeContext, row: BlockNode, covered: Covered, rowEnd: nu
       for (let more = 1; more < (covered.columns[column] ?? 1); more++) cells.push(coveredCell(ctx, 'colspan', marks))
     }
   }
-  const formed: TableCellNode[] = []
+  const formed = new Set<TableCellNode>()
   const last = row.children!.length - 1
   for (const [index, node] of row.children!.entries()) {
     takeCovered()
     const cell = compactEmptyCell(ctx, node, index, last, rowEnd, bodyHeader) ?? cellNode(ctx, node, rowEnd)
     const column = cells.length
     cells.push(cell)
-    if (node.start >= rowEnd) formed.push(cell)
+    if (node.start >= rowEnd) formed.add(cell)
     for (let more = 1; more < (cell.colspan ?? 1); more++) cells.push(coveredCell(ctx, 'colspan', marks))
     covered.rows[column] = (cell.rowspan ?? 1) - 1
     if (cell.rowspan !== undefined) covered.columns[column] = cell.colspan ?? 1
   }
   takeCovered()
-  if (formed.length > 0 && isHeaderRow(cells.filter((cell) => !formed.includes(cell)))) for (const cell of formed) cell.header = true
+  if (formed.size > 0 && isHeaderRow(cells.filter((cell) => !formed.has(cell)))) for (const cell of formed) cell.header = true
   return cells
 }
 

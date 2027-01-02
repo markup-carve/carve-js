@@ -25,6 +25,9 @@ describe('attachment region end', () => {
     // Three blank lines held back by an unclosed body end the list, so the marker is a sibling (C2-B-052, carve#8478).
     ['- +\n:: x\n: ```\n\n\n\n:: y\n', '<ul>\n  <li>\n    <dl>\n      <dt>x</dt>\n      <dd>\n        <pre><code></code></pre>\n      </dd>\n    </dl>\n  </li>\n</ul>\n<dl>\n  <dt>y</dt>\n</dl>\n'],
     ['- +\n1. ```\n\n\n\n2. y\n', '<ul>\n  <li>\n    <ol>\n      <li>\n        <pre><code></code></pre>\n      </li>\n    </ol>\n  </li>\n</ul>\n<ol start="2">\n  <li>y</li>\n</ol>\n'],
+    // An attribute line that pends in the target quote leaves the quote open, not the region.
+    ['- a\n+\n> {.b}\n# h\n', '<ul>\n  <li>a\n    <blockquote><p>{.b}</p></blockquote>\n  </li>\n</ul>\n<section id="h">\n  <h1>h</h1>\n</section>\n'],
+    ['- a\n+\n- {.b}\n# h\n', '<ul>\n  <li>a\n    <ul>\n      <li>{.b}</li>\n    </ul>\n  </li>\n</ul>\n<section id="h">\n  <h1>h</h1>\n</section>\n'],
   ])('ends the region before the sibling in %j', (source, html) => {
     expect(render(source)).toBe(html.trimEnd())
   })

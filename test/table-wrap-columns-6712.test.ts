@@ -29,6 +29,18 @@ describe('the covered column of a wrap (carve#6712)', () => {
     ]) expect(format(src)).toBe(src)
   })
 
+  it('writes each fragment of a covered row back below that row', () => {
+    for (const src of [
+      '|= Month |= Total |\n| January | 1 |\n| ^ | 2 |\n+ and so on | 3 |\n',
+      '| a | b |\n+ c | |\n| ^ | d |\n+ e | f |\n',
+      '| a | < | b |\n| ^ | < | c |\n+ | d | |\n',
+    ]) {
+      const { tree, layout } = parseWithLayout(src)
+      expect(format(src)).toBe(src)
+      expect(write(tree, { layout })).toBe(src)
+    }
+  })
+
   it('refuses wraps of one line that are not sorted by col (C2-L-058)', () => {
     const { layout } = parseWithLayout('| a | < |\n+ b | c |\n')
     const node = layout.nodes.find((entry) => entry.wraps !== undefined)!

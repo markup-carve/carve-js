@@ -81,10 +81,10 @@ function resetPlus(state: BlockState): void {
   if (plus.blankLines.length > 0) plus.blankLines = []
 }
 
-/** C2-B-165: a byte-order mark is skipped before line 1 is read, whatever the line holds. No attachment region is open yet. */
+/** C2-B-165: a byte-order mark is skipped before line 1 of a file is read, whatever the line holds. No attachment region is open yet. */
 function scanFirstLine(state: BlockState, end: number): void {
   if (state.frontmatterOpens && openFrontmatter(state, end)) return
-  const start = state.src.charCodeAt(0) === BYTE_ORDER_MARK ? 1 : 0
+  const start = state.frontmatterOpens && state.src.charCodeAt(0) === BYTE_ORDER_MARK ? 1 : 0
   scanMatched(state, matchContainers(state, start, end), start, end)
 }
 

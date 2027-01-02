@@ -70,3 +70,18 @@ describe('a span mark behind a cell prefix', () => {
     }
   })
 })
+
+describe('a cell that a continuation line forms in the head', () => {
+  const FORMED = '|= A |= B |\n|= ^ |= C |\n+ | | D |\n'
+
+  it('C2-B-174, C2-B-185: is a cell of a head row, so a mark below it spans it', () => {
+    const html = render(`${FORMED}|= x |= y | ^ |\n| 1 | 2 | 3 |\n`)
+    expect(html).toContain('<tr><th scope="col">C</th><td rowspan="2">D</td></tr>\n    <tr><th scope="col">x</th><th scope="col">y</th></tr>\n  </thead>')
+    expect(html.slice(html.indexOf('<tbody>'))).not.toContain('<th')
+  })
+
+  it('C2-B-176: ends the head above a row where it is a data cell', () => {
+    const html = render('|= A |\n|= B |\n+ | D |\n| ^ |= C |\n+ | | E |\n')
+    expect(html.indexOf('<tbody>')).toBeLessThan(html.indexOf('C'))
+  })
+})

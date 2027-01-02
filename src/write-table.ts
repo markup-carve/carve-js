@@ -320,20 +320,33 @@ class RowGrid {
   readonly table: TableNode
   private readonly indices = new Map<TableRowNode, number>()
   private readonly rows: TableRowNode[] = []
+  private readonly columns = new Map<TableCellNode, number>()
+  private readonly joins: boolean
 
-  constructor(writer: Writer, table: TableNode) {
+  /** `joins`: the fragments of covered rows are written in the cell's own row. */
+  constructor(writer: Writer, table: TableNode, joins = false) {
     this.writer = writer
     this.table = table
+    this.joins = joins
   }
 
   continuationCount(row: TableRowNode, offset: number): number {
-    if (!offset) return this.writer.facts?.get(row)?.continuationLines ?? 0
-    // Ordinary emission joins cross-row fragments. Only a source trial can restore their physical rows.
-    if (!this.writer.trialSpellings) return 0
+    const target = offset ? this.below(row, offset) : row
+    return target ? this.writer.facts?.get(target)?.continuationLines ?? 0 : 0
+  }
+
+  /** Whether the row at `place` has a span mark for the fragment, so that the fragment reads back into `cell`. */
+  covers(row: TableRowNode, cell: TableCellNode, place: Place): boolean {
+    if (!place.row) return true
+    if (!this.columns.has(cell)) row.children.forEach((child, column) => this.columns.set(child, column))
+    return this.below(row, place.row)?.children[(this.columns.get(cell) ?? 0) + place.col]?.span !== undefined
+  }
+
+  private below(row: TableRowNode, offset: number): TableRowNode | undefined {
+    if (this.joins) return undefined
     if (!this.rows.length) this.index()
     const index = this.indices.get(row)
-    const target = index === undefined ? undefined : this.rows[index + offset]
-    return target ? this.writer.facts?.get(target)?.continuationLines ?? 0 : 0
+    return index === undefined ? undefined : this.rows[index + offset]
   }
 
   private index(): void {
@@ -358,6 +371,7 @@ function fragmentPlaces(grid: RowGrid, row: TableRowNode, cell: TableCellNode, c
     if (!place) return null
     const previous = places.at(-1) ?? { row: 0, line: 0, col: 0 }
     if (contradicts(place, grid.continuationCount(row, place.row), cell.colspan ?? 1, previous)) return null
+    if (!grid.covers(row, cell, place)) return null
     places.push(place)
   }
   return places
@@ -365,7 +379,7 @@ function fragmentPlaces(grid: RowGrid, row: TableRowNode, cell: TableCellNode, c
 
 /** The line of each of the `count` fragments of `cell` in its row, or null where no record fits. */
 export function fragmentLines(w: Writer, table: TableNode, row: TableRowNode, cell: TableCellNode, count: number): number[] | null {
-  const places = count > 1 ? fragmentPlaces(new RowGrid(w, table), row, cell, count - 1) : null
+  const places = count > 1 ? fragmentPlaces(new RowGrid(w, table, true), row, cell, count - 1) : null
   return places && [0, ...places.map((place) => place.line)]
 }
 
@@ -606,8 +620,8 @@ function lineComment(w: PlanWriter & RepairWriter, node: CommentNode, prefix: st
 }
 
 /** The written rows of `table` and the comments between them, in source order (C2-A-086). */
-function tableEntries(w: Writer, table: TableNode, flags: number, split: boolean): (WrittenRow | CommentNode)[] {
-  const grid = new RowGrid(w, table)
+function tableEntries(grid: RowGrid, flags: number, split: boolean): (WrittenRow | CommentNode)[] {
+  const table = grid.table
   const entries: (WrittenRow | CommentNode)[] = []
   for (const group of table.children) {
     if (group.type === 'comment') entries.push(group)
@@ -620,15 +634,34 @@ function tableEntries(w: Writer, table: TableNode, flags: number, split: boolean
   return entries
 }
 
-/** C2-L-020: a row span names the continuation of the covered row, independent of comments and groups. */
-function placeCoveredRows(rows: readonly WrittenRow[]): void {
+function writtenRows(entries: readonly (WrittenRow | CommentNode)[]): WrittenRow[] {
+  return entries.filter((entry): entry is WrittenRow => 'lines' in entry)
+}
+
+/**
+ * C2-L-020: a row span names the continuation of the covered row, independent of comments and groups.
+ * Returns whether each line that takes one still splits at its own pipes (C2-B-169).
+ */
+function placeCoveredRows(rows: readonly WrittenRow[]): boolean {
+  const targets = new Set<string[]>()
   for (const [at, row] of rows.entries()) {
-    if (!row.covered) continue
-    for (const { row: offset, line, col, part } of row.covered) {
+    for (const { row: offset, line, col, part } of row.covered ?? []) {
       const target = rows[at + offset]?.lines[line]
-      if (target?.[col] === ' ') target[col] = part
+      if (target?.[col] !== ' ') continue
+      target[col] = part
+      targets.add(target)
     }
   }
+  return !splitsOtherwise({ lines: [...targets], attribute: '' })
+}
+
+/** The entries of `table`, each fragment of a covered row below that row, or in the cell's own where that splits a row otherwise. */
+function placedEntries(w: Writer, table: TableNode, flags: number, split: boolean): (WrittenRow | CommentNode)[] {
+  const mark = markLosses(w)
+  const entries = tableEntries(new RowGrid(w, table), flags, split)
+  if (placeCoveredRows(writtenRows(entries)) || w.trialSpellings !== null) return entries
+  rollBackLosses(w, mark)
+  return tableEntries(new RowGrid(w, table, true), flags, split)
 }
 
 function pipeTable(w: Writer, table: TableNode, prefix: string, flags: number): void {
@@ -636,9 +669,8 @@ function pipeTable(w: Writer, table: TableNode, prefix: string, flags: number): 
   const block = braceBlock(table, tableKeys(w, table, [], pipeHeaderRows(table, plan), plan))
   if (w.prewrittenAttributes === table) w.prewrittenAttributes = null
   else if (block !== '') emit(w, prefix, block)
-  const entries = tableEntries(w, table, flags, plan.split)
-  const rows = entries.filter((entry): entry is WrittenRow => 'lines' in entry)
-  if (w.trialSpellings) placeCoveredRows(rows)
+  const entries = placedEntries(w, table, flags, plan.split)
+  const rows = writtenRows(entries)
   // C2-A-086: a comment that ends the last group stands before a continuation row; an empty one adds nothing (C2-B-184).
   const closing = endsWithGroupComment(table)
   const last = rows[rows.length - 1]

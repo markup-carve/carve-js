@@ -124,7 +124,6 @@ class InlineText {
     this.push(nodes)
     for (let node = this.pending.pop(); node !== undefined; node = this.pending.pop()) {
       if (typeof node === 'string') out += node
-      else if (symbols !== undefined && (node.type === 'ruby' || node.type === 'inline_extension')) out += plainText([node])
       else if (node.type === 'ruby') this.ruby(node)
       else if (source && node.type === 'smart_punctuation') out += node.source
       else if (node.type === 'symbol' && symbols !== undefined) out += symbolText(node.name, symbols)

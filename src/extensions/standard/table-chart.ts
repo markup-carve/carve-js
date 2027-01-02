@@ -101,46 +101,47 @@ function badValue(cell: TableCellNode): string | undefined {
   return value !== undefined && PLAIN_NUMBER.test(value) ? undefined : 'is not a plain number'
 }
 
-/** The first cell for which `test` gives a reason, named by its row and column in the table, both from 1. */
-function findCell(rows: readonly TableRowNode[], test: (cell: TableCellNode, row: TableRowNode, column: number) => string | undefined):
-  Refusal | undefined {
-  for (const [at, row] of rows.entries()) {
-    for (const [column, cell] of row.children.entries()) {
-      const reason = test(cell, row, column)
-      if (reason !== undefined) return { node: cell, reason: `row ${at + 1}, column ${column + 1} ${reason}` }
-    }
-  }
-  return undefined
+/** What the conditions of the renderer compare each row with (C2-X-091). */
+interface Shape {
+  type: string
+  header: TableRowNode | undefined
+  /** Every header row after the first. */
+  extra: ReadonlySet<TableRowNode>
+  body: ReadonlySet<TableRowNode>
 }
 
-function shapeRefusal(table: TableNode, type: string, { head, body, all }: Rows): Refusal | undefined {
-  const [header, more] = head
-  if (header === undefined) return { node: table, reason: 'the table has no header row' }
-  if (more !== undefined) return { node: more, reason: 'the table has more than one header row' }
-  const width = header.children.length
-  if (width < 2) return { node: header, reason: 'the table has no data column' }
-  const second = header.children[2]
-  if (type === 'pie' && second !== undefined) {
-    return { node: second, reason: `row ${all.indexOf(header) + 1}, column 3 is a second data column of a pie chart` }
-  }
-  if (body.length === 0) return { node: table, reason: 'the table has no data row' }
-  const uneven = body.find((row) => row.children.length !== width)
-  if (uneven === undefined) return undefined
-  return { node: uneven, reason: `row ${all.indexOf(uneven) + 1} has another number of cells than the header row` }
+function rowReason(row: TableRowNode, number: number, { header, extra, body }: Shape): string | undefined {
+  if (extra.has(row)) return 'the table has more than one header row'
+  if (row === header) return row.children.length < 2 ? 'the table has no data column' : undefined
+  return header !== undefined && body.has(row) && row.children.length !== header.children.length
+    ? `row ${number} has another number of cells than the header row` : undefined
 }
 
+function cellReason(cell: TableCellNode, row: TableRowNode, column: number, { type, header, body }: Shape): string | undefined {
+  if (isMerged(cell)) return 'is a merged cell'
+  if (row === header) {
+    if (type === 'pie' && column === 2) return 'is a second data column of a pie chart'
+    return column > 0 ? badName(cell) : undefined
+  }
+  if (header === undefined || !body.has(row)) return undefined
+  return column > 0 ? badValue(cell) : badName(cell)
+}
+
+/** C2-X-091: the first cell or row that breaks a condition, else the table. A row stands before its cells. */
 function refusalOf(table: TableNode, type: string): Refusal | undefined {
   if (!CHART_TYPES.includes(type)) return { node: table, reason: `the chart type is not one of ${CHART_TYPES.join(', ')}` }
-  const rows = rowsOf(table)
-  const [header] = rows.head
-  const body = new Set(rows.body)
-  return findCell(rows.all, (cell) => isMerged(cell) ? 'is a merged cell' : undefined)
-    ?? shapeRefusal(table, type, rows)
-    ?? findCell(rows.all, (cell, row, column) => {
-      if (row === header) return column > 0 ? badName(cell) : undefined
-      if (!body.has(row)) return undefined
-      return column > 0 ? badValue(cell) : badName(cell)
-    })
+  const { head, body, all } = rowsOf(table)
+  const shape: Shape = { type, header: head[0], extra: new Set(head.slice(1)), body: new Set(body) }
+  for (const [at, row] of all.entries()) {
+    const reason = rowReason(row, at + 1, shape)
+    if (reason !== undefined) return { node: row, reason }
+    for (const [column, cell] of row.children.entries()) {
+      const broken = cellReason(cell, row, column, shape)
+      if (broken !== undefined) return { node: cell, reason: `row ${at + 1}, column ${column + 1} ${broken}` }
+    }
+  }
+  if (shape.header === undefined) return { node: table, reason: 'the table has no header row' }
+  return body.length === 0 ? { node: table, reason: 'the table has no data row' } : undefined
 }
 
 function chartNode(table: TableNode): BlockExtensionNode {
