@@ -32,32 +32,46 @@
   },
   "exports": {
     ".": {
-      "types": "./dist/types/public/index.d.ts",
-      "import": "./dist/index.js"
+      "import": {
+        "types": "./dist/types/public/index.d.ts",
+        "default": "./dist/index.js"
+      }
     },
     "./node": {
-      "types": "./dist/types/public/node.d.ts",
-      "import": "./dist/node.js"
+      "import": {
+        "types": "./dist/types/public/node.d.ts",
+        "default": "./dist/node.js"
+      }
     },
     "./extensions": {
-      "types": "./dist/types/public/extensions.d.ts",
-      "import": "./dist/extensions.js"
+      "import": {
+        "types": "./dist/types/public/extensions.d.ts",
+        "default": "./dist/extensions.js"
+      }
     },
     "./import": {
-      "types": "./dist/types/public/formats.d.ts",
-      "import": "./dist/import.js"
+      "import": {
+        "types": "./dist/types/public/formats.d.ts",
+        "default": "./dist/import.js"
+      }
     },
     "./export": {
-      "types": "./dist/types/public/export.d.ts",
-      "import": "./dist/export.js"
+      "import": {
+        "types": "./dist/types/public/export.d.ts",
+        "default": "./dist/export.js"
+      }
     },
     "./prettier": {
-      "types": "./dist/types/public/prettier.d.ts",
-      "import": "./dist/prettier.js"
+      "import": {
+        "types": "./dist/types/public/prettier.d.ts",
+        "default": "./dist/prettier.js"
+      }
     },
     "./upgrade": {
-      "types": "./dist/types/public/upgrade.d.ts",
-      "import": "./dist/upgrade.js"
+      "import": {
+        "types": "./dist/types/public/upgrade.d.ts",
+        "default": "./dist/upgrade.js"
+      }
     },
     "./package.json": "./package.json"
   },

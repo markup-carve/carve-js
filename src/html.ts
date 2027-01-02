@@ -327,6 +327,16 @@ function placementPositions(fragments: readonly string[], owner: number): [numbe
   return [[owner, fragments[owner]?.length ?? 0]]
 }
 
+/** What `write` adds to the output. A slice of the output so far would copy all of it for every block. */
+function added(r: Render, write: () => void): string {
+  const previous = r.out
+  r.out = ''
+  write()
+  const output = r.out
+  r.out = previous + output
+  return output
+}
+
 function writeFragmentDocument(r: Render, document: DocumentNode, children: readonly Node[], open: number[],
   own: Set<Node> | null, hasNotes: boolean, fragments: string[], rootOwners?: readonly number[]): void {
   let placed = false
@@ -335,20 +345,21 @@ function writeFragmentDocument(r: Render, document: DocumentNode, children: read
   for (let index = 0; index < children.length; index++) {
     const start = r.out.length
     const owner = owners?.[index] ?? index
-    const result = writeDocumentChild(r, document, children, index, open, own, hasNotes, placed)
-    if (!placed && result.placed && r.notePlacement) {
-      r.notePlacement.positions = placementPositions(fragments, owner)
-    }
-    placed = result.placed
-    index = result.end - 1
-    recordFragment(fragments, owner, r.out.slice(start))
+    const output = added(r, () => {
+      const result = writeDocumentChild(r, document, children, index, open, own, hasNotes, placed)
+      if (!placed && result.placed && r.notePlacement) {
+        r.notePlacement.offset += start
+        r.notePlacement.positions = placementPositions(fragments, owner)
+      }
+      placed = result.placed
+      index = result.end - 1
+    })
+    recordFragment(fragments, owner, output)
   }
-  const closing = r.out.length
-  closeSections(r, open, 0)
-  if (r.out.length > closing) recordFragment(fragments, sectionOwner(document, rootOwners), r.out.slice(closing))
-  const notes = r.out.length
-  if (hasNotes && !placed) writeNotes(r, 0, null)
-  if (r.out.length > notes) recordFragment(fragments, noteOwner(r, document, rootOwners), r.out.slice(notes))
+  const closers = added(r, () => { closeSections(r, open, 0) })
+  if (closers !== '') recordFragment(fragments, sectionOwner(document, rootOwners), closers)
+  const notes = hasNotes && !placed ? added(r, () => { writeNotes(r, 0, null) }) : ''
+  if (notes !== '') recordFragment(fragments, noteOwner(r, document, rootOwners), notes)
 }
 
 /** The open sections a diff writes the blocks of a fragment in. */

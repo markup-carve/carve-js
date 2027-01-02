@@ -9,13 +9,13 @@ import { createRequire } from 'node:module'
 const require = createRequire(import.meta.url)
 const root = join(import.meta.dirname, '..')
 const packageExports = (JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as {
-  exports: Record<string, string | { types?: string }>
+  exports: Record<string, string | { import: { types?: string } }>
 }).exports
 const publicSources = Object.entries(packageExports).flatMap(([subpath, entry]) => {
   if (subpath === './package.json') return []
-  if (typeof entry === 'string' || entry.types === undefined) throw new Error(`missing public declaration: ${subpath}`)
-  const match = /^\.\/dist\/types\/(.+)\.d\.ts$/u.exec(entry.types)
-  if (match === null) throw new Error(`unmapped public declaration: ${entry.types}`)
+  if (typeof entry === 'string' || entry.import.types === undefined) throw new Error(`missing public declaration: ${subpath}`)
+  const match = /^\.\/dist\/types\/(.+)\.d\.ts$/u.exec(entry.import.types)
+  if (match === null) throw new Error(`unmapped public declaration: ${entry.import.types}`)
   return [`${match[1]}.ts`]
 })
 

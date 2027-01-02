@@ -1,9 +1,9 @@
 // One interface for every output of a resolved 0.2 tree. HTML and Carve are built in. The Markdown, plain-text and
 // ANSI exports live in `@markup-carve/carve/export`, which registers them under their reserved targets.
-import { CarveRenderError, renderWithDiagnostics } from '../src/api.ts'
+import { capLosses, CarveRenderError, renderWithDiagnostics } from '../src/api.ts'
 import { type DocumentNode, type ReadonlyDocumentNode } from '../src/ast.ts'
 import { type Diagnostic } from '../src/diagnostics.ts'
-import { CarveOptionError, type RenderOptions } from '../src/options.ts'
+import { CarveOptionError, readOptions, type RenderOptions } from '../src/options.ts'
 import { CarveWriteError, writeReadingLayout, writerHasLoss } from '../src/write.ts'
 import { checkOptions } from './check.ts'
 import { type WriteOptions } from './write-options.ts'
@@ -68,9 +68,11 @@ const TARGET = /^[a-z][a-z0-9-]*$/u
 const htmlWriter: Writer = {
   target: 'html',
   write(document, options) {
-    const result = renderWithDiagnostics(document, options)
+    const strict = options?.strictLosses === true
+    // C2-H-205: the losses past `maxLosses` refuse the write too, so they are counted before the cap.
+    const result = renderWithDiagnostics(document, strict ? { ...options, maxLosses: Number.MAX_SAFE_INTEGER } : options)
     const losses = result.diagnostics.filter((entry) => entry.channel === 'render-loss')
-    if (options?.strictLosses === true && losses.length > 0) throw new CarveRenderError(losses)
+    if (strict && losses.length > 0) throw new CarveRenderError(capLosses(losses, readOptions(options, 'render')).diagnostics)
     return { output: result.html, diagnostics: result.diagnostics }
   },
 }

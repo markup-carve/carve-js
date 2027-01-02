@@ -54,6 +54,7 @@ describe('options per call follow read_by (C2-T-005)', () => {
   })
 
   it('refuses includes on renderDiff, which runs no parse', () => {
+    // @ts-expect-error the type leaves out the option as well
     expect(() => renderDiff(tree, tree, { includes: null })).toThrow(CarveOptionError)
   })
 })

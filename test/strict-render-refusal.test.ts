@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { CarveRenderError, type Diagnostic, parse, render, type RenderOptions, renderWithDiagnostics } from '../src/index.ts'
+import { CarveRenderError, type Diagnostic, parse, render, renderDiff, type RenderOptions, renderWithDiagnostics } from '../src/index.ts'
+import { writeDocument } from '../public/index.ts'
 import type { ExtensionDefinition } from '../src/extensions/types.ts'
 
 const fail = (): never => { throw new Error('no') }
@@ -57,5 +58,28 @@ describe('strictLosses with extensions', () => {
       codeBlockRenderer: (code) => `<pre>${JSON.stringify(code)}</pre>` }
     const source = '```js\nx\n```\n'
     expect(render(source, { ...options, strictLosses: true })).toBe(render(source, options))
+  })
+})
+
+describe('strictLosses without extensions', () => {
+  const tree = parse('= A\n\n= B')
+  const options = (maxLosses: number): RenderOptions => ({ profile: 'minimal', strictLosses: true, maxLosses })
+
+  it.each([0, 1, 2])('a cap of %i holds for the error of render', (maxLosses) => {
+    const errors = Array(maxLosses).fill('error')
+    expect(refusal(() => render(tree, options(maxLosses))).map((entry) => entry.severity)).toEqual(errors)
+    expect(refusal(() => render('= A\n\n= B', options(maxLosses)))).toHaveLength(maxLosses)
+  })
+
+  it.each([0, 1, 2])('a cap of %i does not let the HTML writer pass', (maxLosses) => {
+    expect(refusal(() => writeDocument('html', tree, options(maxLosses)).output)).toHaveLength(maxLosses)
+  })
+
+  it('renderDiff takes an allowed failure of a transform', () => {
+    const failing: RenderOptions = { extensions: [extensions['failing document']!], strictLosses: true }
+    const allowed: RenderOptions = { ...failing, allowLosses: ['extension-transform-failed'] }
+    expect(renderDiff(tree, tree, allowed)).toBe(render(tree, allowed))
+    expect(refusal(() => renderDiff(tree, tree, failing))).toHaveLength(1)
+    expect(refusal(() => renderDiff(tree, tree, { ...failing, maxLosses: 0 }))).toHaveLength(0)
   })
 })

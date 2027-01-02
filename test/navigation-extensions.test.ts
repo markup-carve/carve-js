@@ -369,6 +369,20 @@ describe('linkPolicy', () => {
 })
 
 describe('autolink', () => {
+  it.each([
+    ['https://x.org/Carve_(a_(b))', 'https://x.org/Carve_(a_(b))', ''],
+    ['https://x.org/Carve_(a).', 'https://x.org/Carve_(a)', '.'],
+    ['https://x.org/a(b', 'https://x.org/a', '(b'],
+    ['https://x.org/a)b', 'https://x.org/a', ')b'],
+    ['mailto:a@b.co?subject=Hi%20(x)&cc=c@d.org.', 'mailto:a@b.co?subject=Hi%20(x)&cc=c@d.org', '.'],
+    ['mailto:a@b.co?', 'mailto:a@b.co', '?'],
+    ['https://...', '', 'https://...'],
+  ])('links %s up to its end', (source, url, rest) => {
+    const href = url.replaceAll('&', '&amp;')
+    expect(render(source, { extensions: [autolink().extensions[0]!], smartTypography: false }))
+      .toBe(`<p>${url === '' ? '' : `<a href="${href}">${href}</a>`}${rest}</p>`)
+  })
+
   it('links bare URLs and email addresses, leaving trailing punctuation outside', () => {
     expect(render('Visit https://x.org/a. Mail a@b.co, or mailto:c@d.org!\n', { extensions: [autolink().extensions[0]!] })).toBe(
       '<p>Visit <a href="https://x.org/a">https://x.org/a</a>. Mail <a href="mailto:a@b.co">a@b.co</a>, or ' +

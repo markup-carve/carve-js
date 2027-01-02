@@ -343,7 +343,8 @@ export function renderWithDocumentTransforms(input: string | Uint8Array | Readon
 }
 
 /** HTML of the change between two trees, without changing either input. */
-export function renderDiff(before: ReadonlyDocumentNode, after: ReadonlyDocumentNode, options?: RenderOptions): string {
+export function renderDiff(before: ReadonlyDocumentNode, after: ReadonlyDocumentNode,
+  options?: Omit<RenderOptions, 'includes'>): string {
   readOptions(options, 'renderDiff')
   validateTreeImpl(before, undefined, undefined, options?.extensions ?? [])
   validateTreeImpl(after, undefined, undefined, options?.extensions ?? [])

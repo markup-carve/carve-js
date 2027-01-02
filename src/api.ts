@@ -38,7 +38,7 @@ import { append } from './append.ts'
 import { denseListHtml } from './fast-dense-list.ts'
 import { fastCoreHtml } from './fast-core-html.ts'
 import { firstAboveSix, HEADING_SHIFT_CODE, headingShiftMessage, shiftHeadings } from './heading-shift.ts'
-import { addedDuplicate, capDiagnostics, capIncludeDiagnostics, parseDiagnostics, transformedDiagnostics,
+import { addedDuplicate, capDiagnostics, capIncludeDiagnostics, capLosses, parseDiagnostics, transformedDiagnostics,
   transformedRootOwners, viewIdCounts } from './api-diagnostics.ts'
 
 export { type ParsedTree } from './ast-blocks.ts'
@@ -386,26 +386,54 @@ export function renderTree(resolved: ResolvedTree): string {
 // removed their nodes. Fragments of the resulting view share this record.
 const diffSources = new WeakMap<Findings, Diagnostic[]>()
 
-export function renderTreeOutput(resolved: ResolvedTree): RenderedDocument {
+export function renderTreeOutput(resolved: ResolvedTree, fragments?: string[], sourceOwners?: readonly number[]): RenderedDocument {
   const { settings } = resolved
   const source = diffSources.get(resolved.losses)
-  const rendered = renderStage(resolved, source === undefined)
+  const rendered = renderStage(resolved, source === undefined, fragments, sourceOwners)
   if (!settings.strictLosses || (!source?.length && !rendered.losses.entries.length)) return rendered
   const losses = locateFindings(resolved.document, rendered.losses)
-  if (!source) throw new CarveRenderError(losses)
+  for (const loss of losses) loss.severity = 'error'
+  if (!source) throw new CarveRenderError(capDiagnostics(losses, settings).diagnostics)
   const combined = transformedDiagnostics(settings, source, [], [], losses)
   const retained = capDiagnostics(combined, settings).diagnostics
   throw new CarveRenderError(retained)
 }
 
-/** Render top-level blocks with the complete document's resolution and neighboring blocks in scope. */
-export function renderBlockFragments(tree: DocumentNode, options?: RenderOptions): string[] {
+/** The line of the markup behind the attribute lines of a node, which only the parse of its source knows. */
+type MarkupLines = Resolution['markupLines']
+
+function extentOf({ type, pos }: Node): string {
+  return `${type} ${pos?.startOffset} ${pos?.endOffset} ${pos?.file}`
+}
+
+/** Resolves a copy of `tree`, which keeps the markup lines that the parse gave the nodes of `tree`. */
+function resolvedCopy(tree: DocumentNode, options?: RenderOptions, lines?: MarkupLines): ResolvedTree {
+  const resolved = resolveTree(cloneTree(tree), options)
+  if (lines === undefined || lines.size === 0) return resolved
+  // A snippet use makes the resolve stage expand on one more copy, so the nodes are known by their place in the source.
+  const places = new Map([...lines].map(([node, line]) => [extentOf(node), line]))
+  const pending: Node[] = [resolved.document]
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    const line = places.get(extentOf(node))
+    if (line !== undefined) resolved.resolution.markupLines.set(node, line)
+    forEachSlot(node, (children) => { append(pending, children) }, undefined, resolved.document.extensions)
+  }
+  return resolved
+}
+
+/** C2-T-057: the HTML of a resolved tree and of each of its top-level blocks, written by one render. */
+export function renderWithFragments(tree: DocumentNode, options?: RenderOptions, lines?: MarkupLines):
+  { html: string, fragments: string[] } {
   const fragments = Array<string>(tree.children.length).fill('')
   const transformed = options?.extensions?.some((entry) => entry.documentTransform !== undefined) === true
   const owners: number[] | undefined = transformed ? [] : undefined
-  const resolved = transformed ? resolveDiffView(tree, options, owners) : resolveTree(cloneTree(tree), options)
-  renderStage(resolved, true, fragments, owners)
-  return fragments
+  const resolved = transformed ? resolveDiffView(tree, options, owners, lines) : resolvedCopy(tree, options, lines)
+  return { html: renderTreeOutput(resolved, fragments, owners).html, fragments }
+}
+
+/** Render top-level blocks with the complete document's resolution and neighboring blocks in scope. */
+export function renderBlockFragments(tree: DocumentNode, options?: RenderOptions): string[] {
+  return renderWithFragments(tree, options).fragments
 }
 
 /** The resolved tree of `src` with its diagnostics. Positions are on unless `positions` is false (C2-A-138). */
@@ -419,8 +447,13 @@ export function parseWithDiagnostics(src: string | Uint8Array, options?: ParseOp
 
 /** The resolved tree of `src` (spec/0.2/ast.md). The diagnostics are not asked for, so none is given a position. */
 export function parse(src: string | Uint8Array, options?: ParseOptions): DocumentNode {
+  return parseResolved(src, options).document
+}
+
+/** `parse` with the record of its resolution. */
+export function parseResolved(src: string | Uint8Array, options?: ParseOptions): ResolvedTree {
   const settings = readOptions(options, 'parse')
-  return resolveStage(parseInput(sourceText(src), settings, options?.positions !== false), settings).document
+  return resolveStage(parseInput(sourceText(src), settings, options?.positions !== false), settings)
 }
 
 /**
@@ -434,7 +467,7 @@ export function parseWithLayout(src: string | Uint8Array, options?: ParseOptions
   return { tree, diagnostics, suppressedDiagnostics, layout }
 }
 
-function dropPositions(document: DocumentNode): void {
+export function dropPositions(document: DocumentNode): void {
   const pending: Node[] = [document]
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     delete node.pos
@@ -713,18 +746,22 @@ function rememberDiffSource(source: ResolvedTree, view: ResolvedTree): ResolvedT
 }
 
 /** The resolved render view that a two-tree renderer compares, including registered document transforms. */
-export function resolveDiffView(document: DocumentNode, options?: RenderOptions, sourceOwners?: number[]): ResolvedTree {
+export function resolveDiffView(document: DocumentNode, options?: RenderOptions, sourceOwners?: number[], lines?: MarkupLines):
+  ResolvedTree {
   const settings = readOptions(options, 'render')
   const transforms = registeredTransforms(settings)
   if (transforms.length === 0) return resolveTree(document, options)
-  const resolved = resolveTree(cloneTree(document), options)
+  const resolved = resolvedCopy(document, options, lines)
   const owners = sourceOwners === undefined ? undefined : resolved.document.children.length === document.children.length
     ? document.children.map((_, index) => index) : transformedRootOwners(document, resolved.document)
   markTransformBaseline(document, resolved.document)
   const transformed = withFallbacks(resolved.resolution, () =>
     withRenderText(settings, () => applyDocumentTransforms(transformView(resolved), transforms, settings.extensions, owners)))
-  if (settings.strictLosses && transformed.failures.length > 0) throw new CarveRenderError(transformed.failures)
-  if (sourceOwners !== undefined && owners !== undefined) sourceOwners.push(...owners)
+  if (settings.strictLosses && transformed.failures.some((entry) => !settings.allowLosses.has(entry.code))) {
+    const losses = transformed.failures.map((entry): Diagnostic => ({ ...entry, severity: 'error' }))
+    throw new CarveRenderError(capLosses(losses, settings).diagnostics)
+  }
+  if (sourceOwners !== undefined && owners !== undefined) append(sourceOwners, owners)
   if (!transformed.changed) return rememberDiffSource(resolved, resolved)
   const view = separatePlaces(transformed.view)
   const expanded = expandStage(view, inputStage(view, settings, true, transformed.validated),

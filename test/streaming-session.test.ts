@@ -396,3 +396,35 @@ describe('streaming session snapshots', () => {
     }
   })
 })
+
+describe('one append reads and renders the document once', () => {
+  it('calls the include resolver and the code renderer once per node', () => {
+    let reads = 0
+    let blocks = 0
+    const session = createStreamingSession({
+      includes: () => ({ id: 'chapter.crv', text: `Version ${++reads}` }),
+      codeBlockRenderer: (_node, html) => { blocks++; return html },
+    })
+    reads = 0
+    const snapshot = session.append('{{ chapter.crv }}\n\n```js\na\n```')
+    expect([reads, blocks]).toEqual([1, 1])
+    expect(JSON.stringify(snapshot.tree)).toContain('Version 1')
+    expect(snapshot.html).toContain('<p>Version 1</p>')
+  })
+
+  it('gives the source lines and the refusals of render', () => {
+    const source = '{:de}\n> x\n^ c\n\na {{ $s }}\n\n{$s}: t\n'
+    for (const positions of [true, false]) {
+      const { html, tree } = createStreamingSession({ sourceLines: true, positions }).append(source)
+      expect(html).toBe(render(source, { sourceLines: true }))
+      expect(tree).toEqual(parse(source, { positions }))
+    }
+    const strict = { strictLosses: true, profile: 'minimal' } as const
+    expect(() => createStreamingSession(strict).append('= A')).toThrow('the render lost content')
+  })
+
+  it('takes a document of 130,000 blocks in one chunk', () => {
+    const source = 'Status update.\n\n'.repeat(130_000)
+    expect(createStreamingSession().append(source).tree.children).toHaveLength(130_000)
+  }, 120_000)
+})

@@ -270,6 +270,12 @@ export interface AutolinkOptions {
 }
 
 const NOT_LINKED = new Set(['link', 'autolink', 'image', 'xref', 'code', 'raw_inline', 'math', 'literal_inline'])
+const URL_CHARS = '[^\\s<>\\[\\](){}]*'
+const INNER_PARENS = `\\(${URL_CHARS}\\)`
+/** A pair of parentheses in a URL, which can hold one more level. */
+const URL_PARENS = `\\(${URL_CHARS}(?:${INNER_PARENS}${URL_CHARS})*\\)`
+/** The rest of a URL: it ends before sentence punctuation and before a parenthesis without its partner. */
+const URL_TAIL = `${URL_CHARS}(?:${URL_PARENS}${URL_CHARS})*(?:[^\\s<>\\[\\](){}.,;:!?'"]|${URL_PARENS})`
 const EMAIL = '[a-zA-Z0-9._%+-]{1,64}@(?:[a-zA-Z0-9-]{1,63}\\.)+[a-zA-Z]{2,63}'
 
 function escapeRegExp(text: string): string {
@@ -278,16 +284,16 @@ function escapeRegExp(text: string): string {
 
 /**
  * Links bare URLs and email addresses in the text of the render view. Angle autolinks `<url>` are core; this extension
- * adds no delimiter (C2-X-013). Trailing sentence punctuation stays outside the link.
+ * adds no delimiter (C2-X-013). Trailing sentence punctuation and a parenthesis without its partner stay outside the link.
  */
 export function autolink(options: AutolinkOptions = {}): ExtensionBundle {
   const schemes = options.allowedSchemes ?? ['https', 'http', 'mailto']
   const urlSchemes = schemes.filter((scheme) => scheme !== 'mailto').map(escapeRegExp)
   const parts: string[] = []
   if (urlSchemes.length > 0) {
-    parts.push(`(?<![\\p{L}\\p{N}])(?:${urlSchemes.join('|')}):\\/\\/[^\\s<>\\[\\](){}]*[^\\s<>\\[\\](){}.,;:!?'"]`)
+    parts.push(`(?<![\\p{L}\\p{N}])(?:${urlSchemes.join('|')}):\\/\\/${URL_TAIL}`)
   }
-  if (schemes.includes('mailto')) parts.push(`(?<![\\p{L}\\p{N}._%+-])(?:mailto:)?${EMAIL}`)
+  if (schemes.includes('mailto')) parts.push(`(?<![\\p{L}\\p{N}._%+-])(?:mailto:${EMAIL}(?:\\?${URL_TAIL})?|${EMAIL})`)
   const pattern = parts.length === 0 ? null : new RegExp(parts.join('|'), 'giu')
   return bundleOf({
     name: 'carve.autolink', version: '1', props: {}, slots: {},

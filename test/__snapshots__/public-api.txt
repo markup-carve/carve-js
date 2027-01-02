@@ -1740,7 +1740,7 @@ type RegionResult = { ok: true, text: string, start: number, end: number } | { o
 
 function render(input: string | Uint8Array | ReadonlyDocumentNode, options?: RenderOptions): string
 
-function renderDiff(before: ReadonlyDocumentNode, after: ReadonlyDocumentNode, options?: RenderOptions): string
+function renderDiff(before: ReadonlyDocumentNode, after: ReadonlyDocumentNode, options?: Omit<RenderOptions, 'includes'>): string
 
 type RenderFunction = (node: BlockExtensionNode | InlineExtensionNode, host: ExtensionRenderHost) => OutputNode
 

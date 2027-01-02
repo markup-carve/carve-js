@@ -314,7 +314,8 @@ function exportSettings(args: ParsedArgs, target: ExportTarget): MarkdownExportO
   if (args.values['heading-shift'] !== undefined) settings.headingShift = args.values['heading-shift'] as number
   if (args.values['url-policy'] !== undefined) settings.urlPolicy = args.values['url-policy'] as NonNullable<ExportOptions['urlPolicy']>
   if (args.values['profile'] !== undefined) settings.profile = args.values['profile'] as NonNullable<ExportOptions['profile']>
-  if (target === 'markdown' && args.values['social'] !== undefined) settings.social = args.values['social'] as NonNullable<MarkdownExportOptions['social']>
+  // The plain-text and ANSI exports write no link, so they refuse it.
+  if (args.values['social'] !== undefined) settings.social = args.values['social'] as NonNullable<MarkdownExportOptions['social']>
   if (target === 'markdown' && args.values['roundtrip'] !== undefined) settings.roundtrip = args.values['roundtrip'] as boolean
   if (target === 'ansi' && args.values['color'] !== undefined) settings.useColors = args.values['color'] as boolean
   const { extensions } = registered()

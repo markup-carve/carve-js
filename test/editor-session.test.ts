@@ -104,3 +104,10 @@ describe('editor session', () => {
     expect(edits).toBeGreaterThan(1000)
   })
 })
+
+it('maps no node of an included file onto the source', () => {
+  const source = '{{ chapter.crv }}\n\nEnd'
+  const snapshot = createEditorSession(source, { includes: () => ({ id: 'chapter.crv', text: '= Café' }) }).snapshot()
+  expect(snapshot.nodes.filter((node) => node.path !== '').map((node) => [node.type, source.slice(node.start, node.end)]))
+    .toEqual([['include', '{{ chapter.crv }}'], ['paragraph', 'End'], ['text', 'End']])
+})
