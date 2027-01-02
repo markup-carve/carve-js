@@ -214,7 +214,7 @@ export function headingReferences(view: DocumentNode): LinkNode[] {
       const files = definitions.get(node.key) ?? new Set<IncludeNode | null>()
       definitions.set(node.key, files.add(fileOf(node, ancestors)))
     } else if (node.type === 'link' && node.href?.startsWith('#') === true &&
-      (node.key !== undefined || Object.values(node.data ?? {}).some((value) => frozenHeadingUse(value)?.kind === 'reference'))) {
+      (node.key !== undefined || frozenHeadingUse(node, view)?.kind === 'reference')) {
       links.push({ link: node, file: fileOf(node, ancestors) })
     }
   }, true)
@@ -228,14 +228,27 @@ export function headingReferences(view: DocumentNode): LinkNode[] {
 
 interface FrozenHeadingUse { kind: 'reference' | 'xref'; key: string; form?: LinkNode['refForm'] }
 
+export const PERMALINKS = 'carve.headingPermalinks'
+export const NUMBERS = 'carve.headingNumbers'
+
+// A host transform may pass the view through tree JSON, whose reader replaces U+0000 (C2-A-044).
+const XREF = 'heading-xref\x1f'
+const REFERENCE = 'heading-reference\x1f'
+const FORMS = new Map<string, LinkNode['refForm']>([['c', 'collapsed'], ['s', 'shortcut'], ['f', undefined]])
+
 /** Source spelling carried through the copy between document transforms and the profile render. */
-export function frozenHeadingUse(value: unknown): FrozenHeadingUse | undefined {
-  if (typeof value !== 'string') return undefined
-  if (value.startsWith('heading-xref\0')) return { kind: 'xref', key: value.slice(13) }
-  if (!value.startsWith('heading-reference\0')) return undefined
-  const form = value.charAt(18)
-  return { kind: 'reference', key: value.slice(19),
-    ...(form === 'c' ? { form: 'collapsed' } : form === 's' ? { form: 'shortcut' } : {}) }
+export function frozenHeadingUse(link: LinkNode, view: DocumentNode): FrozenHeadingUse | undefined {
+  if (link.data === undefined) return undefined
+  for (const owner of [NUMBERS, PERMALINKS]) {
+    const mark = link.data[owner]
+    // Data under another version of the extension is not of this engine.
+    if (typeof mark !== 'string' || !view.extensions?.some(({ name, version }) => name === owner && version === '1')) continue
+    if (mark.startsWith(XREF)) return { kind: 'xref', key: mark.slice(XREF.length) }
+    const form = mark.charAt(REFERENCE.length)
+    if (!mark.startsWith(REFERENCE) || !FORMS.has(form)) continue
+    return { kind: 'reference', key: mark.slice(REFERENCE.length + 1), form: FORMS.get(form) }
+  }
+  return undefined
 }
 
 /**
@@ -250,7 +263,7 @@ export function freezeReferences(view: DocumentNode, owner: string): void {
     delete link.key
     delete link.namespace
     delete link.refForm
-    link.data = { ...link.data, [owner]: `heading-reference\0${form === 'collapsed' ? 'c' : form === 'shortcut' ? 's' : 'f'}${key}` }
+    link.data = { ...link.data, [owner]: `${REFERENCE}${form === 'collapsed' ? 'c' : form === 'shortcut' ? 's' : 'f'}${key}` }
   }
 }
 
@@ -287,7 +300,7 @@ function titleReferenced(node: Node, texts: ReadonlyMap<string, Inline[]>): Inli
 export function crossReferenceLink(xref: XrefNode, children: Inline[], owner: string): LinkNode {
   const link: LinkNode = { type: 'link', href: `#${xref.key}`, children }
   if (xref.attrs !== undefined) link.attrs = xref.attrs
-  link.data = { ...xref.data, [owner]: `heading-xref\0${xref.key}` }
+  link.data = { ...xref.data, [owner]: `${XREF}${xref.key}` }
   return link
 }
 

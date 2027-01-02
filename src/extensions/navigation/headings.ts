@@ -1,7 +1,8 @@
 import { type DocumentNode, type Inline, type Node } from '../../ast.ts'
 import { bundleOf, type ExtensionBundle } from '../standard/bundle.ts'
 import { chrome, copiedTitle, crossReferenceLink, declare, derivedInlines, freezeCrossReferences, freezeReferences, headingId,
-  headingReferences, headingTexts, pinId, rewriteTree, topLevelHeadings, visitTree } from './common.ts'
+  headingReferences, headingTexts, pinId, rewriteTree, topLevelHeadings, visitTree,
+  NUMBERS, PERMALINKS } from './common.ts'
 
 /** Options of {@link headingPermalinks}. */
 export interface HeadingPermalinksOptions {
@@ -21,7 +22,6 @@ export interface HeadingPermalinksOptions {
   copyToClipboard?: boolean
 }
 
-const PERMALINKS = 'carve.headingPermalinks'
 
 /** Adds a link to its own id to each heading that has one. The anchor is a core link, so no renderer is needed. */
 export function headingPermalinks(options: HeadingPermalinksOptions = {}): ExtensionBundle {
@@ -64,8 +64,6 @@ export interface HeadingNumbersOptions {
   /** Text of a cross-reference to a numbered heading. Default `'number-title'`. */
   crossref?: 'number' | 'number-title' | 'title'
 }
-
-const NUMBERS = 'carve.headingNumbers'
 
 function hasClass(node: Node, name: string): boolean {
   return node.attrs?.classes?.includes(name) === true
