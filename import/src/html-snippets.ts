@@ -1,7 +1,7 @@
 // C2-H-215 to C2-H-217: the snippet carriers of a `roundtrip` render, read back as snippet uses.
 import { type DefaultTreeAdapterTypes as Html } from 'parse5'
 import { type Block, type Inline } from '../../src/index.ts'
-import { isSnippetName } from '../../src/snippets.ts'
+import { isSnippetName } from '../../src/snippet-name.ts'
 import { attr, has, ignoredCarrier, report, type HtmlContext } from './html-dom.ts'
 
 const VALUE = /^([1-9][0-9]*):(inline|block):\$(.+)$/u

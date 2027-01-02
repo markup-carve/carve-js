@@ -2,7 +2,8 @@
 // autolinks, cross-references, comments, the forms at an opening brace, and the sigil forms.
 // Each scanner takes the offset of its first character and returns the offset where the scan
 // goes on; it pushes a token when its form matched.
-import { snippetNameEnd, snippetUseEnd } from './snippets.ts'
+import { snippetNameEnd } from './snippet-name.ts'
+import { snippetUseEnd } from './snippets.ts'
 import { classRunEnd, readAttributeBlock } from './attributes.ts'
 import {
   AT_SIGN, BACKTICK, BRACE_CLOSE, BRACE_OPEN, BRACKET_OPEN, COLON, DOLLAR, DOT, EQUALS, GREATER, HASH, HYPHEN, LF,

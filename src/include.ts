@@ -6,7 +6,7 @@ import {
   SLASH, SPACE, UNDERSCORE,
 } from './chars.ts'
 import { INCLUDE_OPTIONS } from './render-tables.ts'
-import { isSnippetName } from './snippets.ts'
+import { isSnippetName } from './snippet-name.ts'
 import { isSpaceOrTab } from './source.ts'
 import { isAsciiDigit, isAsciiLetter, isAsciiNameCharacter } from './unicode.ts'
 
