@@ -451,12 +451,17 @@ function linesWithEndings(text: string): { raw: string, body: string }[] {
 }
 
 function unified(display: string, before: string, after: string): string {
-  const left = before.split('\n')
-  const right = after.split('\n')
-  if (before.endsWith('\n')) left.pop()
-  if (after.endsWith('\n')) right.pop()
-  return [`--- a/${display}`, `+++ b/${display}`, `@@ -1,${left.length} +1,${right.length} @@`,
-    ...left.map((line) => `-${line}`), ...right.map((line) => `+${line}`), ''].join('\n')
+  const left = patchSide('-', before)
+  const right = patchSide('+', after)
+  return `--- a/${display}\n+++ b/${display}\n@@ -${left.range} +${right.range} @@\n${left.text}${right.text}`
+}
+
+/** One side of a hunk that holds the whole file: its range and its lines. An empty file is the range `0,0`. */
+function patchSide(mark: '-' | '+', text: string): { range: string, text: string } {
+  if (text === '') return { range: '0,0', text: '' }
+  const closed = text.endsWith('\n')
+  const lines = (closed ? text.slice(0, -1) : text).split('\n')
+  return { range: `1,${lines.length}`, text: `${lines.map((line) => `${mark}${line}\n`).join('')}${closed ? '' : '\\ No newline at end of file\n'}` }
 }
 
 function formatted(path: string, bytes: Uint8Array, args: ParsedArgs): { before: string, after: string } {

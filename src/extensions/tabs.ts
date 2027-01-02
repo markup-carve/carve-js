@@ -120,9 +120,9 @@ function ariaPanel(tab: Node, host: ExtensionRenderHost, id: string, hidden: boo
   return { id: panelId, attributes }
 }
 
-/** The language and the direction of a tab, for its label. */
-function locale(tab: Node): OutputAttribute[] {
-  return [...(tab.lang === undefined ? [] : [['lang', tab.lang] as const]), ...(tab.dir === undefined ? [] : [['dir', tab.dir] as const])]
+/** C2-X-044: the language and the direction of a panel, for its label or button. */
+function locale(panel: readonly OutputAttribute[]): OutputAttribute[] {
+  return panel.filter(([name]) => name.toLowerCase() === 'lang' || name.toLowerCase() === 'dir')
 }
 
 function renderTab(tab: Node, at: number, selected: number, group: string, mode: 'css' | 'aria', host: ExtensionRenderHost): {
@@ -137,16 +137,17 @@ function renderTab(tab: Node, at: number, selected: number, group: string, mode:
   if (mode === 'aria') {
     const panel = ariaPanel(tab, host, id, at !== selected)
     const button: OutputAttribute[] = [['type', 'button'], ['role', 'tab'], ['id', id], ['aria-selected', String(at === selected)],
-      ['aria-controls', panel.id], ...locale(tab)]
+      ['aria-controls', panel.id], ...locale(panel.attributes)]
     if (at !== selected) button.push(['tabindex', '-1'])
     return { control: [element('button', button, [shownTitle])], panel: [element('div', panel.attributes, [host.blocks(body)])] }
   }
   // C2-X-048: the host maps the generated radio name as it maps the ids.
   const input: OutputAttribute[] = [['type', 'radio'], ['name', group], ['id', id]]
   if (at === selected) input.push(['checked', true])
+  const own = panelAttributes(tab, host, 'tab-panel')
   return {
-    control: [element('input', input), element('label', [['for', id], ...locale(tab)], [shownTitle])],
-    panel: [element('div', [...panelAttributes(tab, host, 'tab-panel'), ...unauthored(panelKeys(tab), 'group', ['aria-label', label])],
+    control: [element('input', input), element('label', [['for', id], ...locale(own)], [shownTitle])],
+    panel: [element('div', [...own, ...unauthored(panelKeys(tab), 'group', ['aria-label', label])],
       [host.blocks(body)])],
   }
 }

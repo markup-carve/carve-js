@@ -55,6 +55,12 @@ const WORD: Array<[string, string, string]> = [
 ]
 
 const DOCS: Array<[string, string, string]> = [
+  ['a weight with a fraction',
+    '<p>x <span style="font-weight:700.0">b</span> <span style="font-weight:+6e2">c</span> <span style="font-weight:400.5">d</span></p>',
+    'x *b* *c* d\n'],
+  ['a negative weight',
+    '<p>x <span style="font-weight:-700">b</span></p>',
+    'x [b]{style="font-weight: -700"}\n'],
   ['a disabled weight',
     '<p>x <span style="color:red;/* a;font-weight:bold; */">b</span></p>',
     'x [b]{style="color: red; /* a;font-weight:bold; */"}\n'],

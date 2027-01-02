@@ -635,3 +635,7 @@ describe('strict render loss severity', () => {
     expect(result.diagnostics.filter(entry => entry.channel === 'render-loss').every(entry => entry.severity === 'error')).toBe(true)
   })
 })
+
+it('C2-B-237, C2-W-058: an include of a path that reads as a snippet name keeps its quotes', () => {
+  for (const source of ['{{ "$intro" }}\n', '{{ $intro #x }}\n', '{{ $intro.crv }}\n']) expect(format(source)).toBe(source)
+})
