@@ -22,7 +22,7 @@ function includedBody(node: IncludeNode): readonly Node[] {
 }
 
 /** Copy only the objects and arrays on a declared slot's pointer path. */
-function replacePath(value: unknown, path: readonly string[], replacement: Node | Node[]): unknown {
+function replacePath(value: unknown, path: readonly string[], replacement: Node | readonly Node[]): unknown {
   if (path.length === 0) return replacement
   const [key, ...rest] = path
   if (key === undefined) return replacement
@@ -67,9 +67,16 @@ function* splicedList({ nodes, moved }: Spliced, extensions: DocumentNode['exten
   return result
 }
 
-/** What stands in a slot whose include held only definitions: a cell has at least one child (C2-A-091). */
-function slotContent(node: Node, expanded: readonly Node[]): Node[] {
-  return node.type === 'table_cell' && expanded.length === 0 ? [{ type: 'cell_paragraph', children: [] }] : [...expanded]
+/**
+ * What stands in a slot whose include left nothing there, as when it held only definitions. A cell has at least one child
+ * (C2-A-091), and the source of an item, a description or a note spells an empty body as a comment (C2-W-057).
+ */
+function slotContent(node: Node, expanded: readonly Node[]): readonly Node[] {
+  if (expanded.length > 0) return [...expanded]
+  const { type } = node
+  if (type === 'table_cell') return [{ type: 'cell_paragraph', children: [] }]
+  if (type === 'list_item' || type === 'definition_description') return [{ type: 'comment', form: 'line', value: '' }]
+  return type === 'footnote' ? [{ type: 'paragraph', children: [{ type: 'comment', form: 'braced', value: '' }] }] : []
 }
 
 /** `node` with `expanded` in place of the content of one slot, or null where the slot cannot hold it. */
