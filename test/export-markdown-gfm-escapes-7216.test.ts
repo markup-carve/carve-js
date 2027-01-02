@@ -11,8 +11,8 @@ function checkReadback(source: string): void {
 }
 
 describe('GFM escapes in Markdown export (carve#7216)', () => {
-  it('restores the 0.1.17 spelling of the reported examples', () => {
-    expect(markdown('|= `a\\|b` |= z |')).toBe('| `a\\\\|b` | z |\n| --- | --- |\n')
+  it('writes the reported examples', () => {
+    expect(markdown('|= `a\\|b` |= z |')).toBe('| <code>a&#92;&#124;b</code> | z |\n| --- | --- |\n')
     expect(markdown('/x/_y\nz_ w')).toBe('*x*\\_y\nz\\_ w\n')
     checkReadback('|= `a\\|b` |= z |')
     checkReadback('/x/_y\nz_ w')
@@ -56,5 +56,32 @@ describe('GFM escapes in Markdown export (carve#7216)', () => {
       }
     }
     expect(checked).toBe(1000)
+  })
+})
+
+describe('inlines that other readers of GFM split or join', () => {
+  it.each([
+    ['|= R |= M |\n| `a\\|b` | c |', '| R | M |\n| --- | --- |\n| <code>a&#92;&#124;b</code> | c |\n'],
+    ['See [use !`[id]` in](g.md).', 'See [use \\[id\\] in](g.md).\n'],
+    ['P `A`{.key}`B`{.key}.', 'P `A`<code>B</code>.\n'],
+    ['P `a`[]{.x}{%c%}[[`b`]{.x}]{.y}', 'P `a`<code>b</code>\n'],
+    ['P \\``C`', 'P \\``C`\n'],
+    ['C [*old*]{.old}[*new*]{.new}.', 'C **old**<strong>new</strong>.\n'],
+    ['*a*[*b* c]{.x}[{-d-}]{.y}{-e-}', '**a**<strong>b</strong> c~~d~~<del class="critic-delete">e</del>\n'],
+    ['a[*"b"*]{.x}', 'a<strong>“b”</strong>\n'],
+  ])('keeps the inlines of %j', (source, written) => {
+    expect(markdown(source)).toBe(written)
+  })
+
+  it('reads its own code elements back as code', () => {
+    checkReadback('|= R |= M |\n| `a\\|b` `x \\| y` | c |')
+    expect(importDocument('<code>a\\|b</code> <code>x<br></code> <code></code>\n', { from: 'gfm' }).source)
+      .toBe('`a|b` `<code>`{=html}x`<br>`{=html}`</code>`{=html} `<code>`{=html}`</code>`{=html}\n')
+  })
+
+  it('writes a formula as it is, and never as a tag', () => {
+    expect(markdown('$`x < y` $`a & b` $`a<b c>d`')).toBe('$x < y$ $a & b$ $a< b c>d$\n')
+    expect(importDocument('$x < y$ $a & b$\n', { from: 'gfm', math: true }).source).toBe('$`x < y` $`a & b`\n')
+    expect(markdown('$`a\n> b`')).toBe('$a > b$\n')
   })
 })

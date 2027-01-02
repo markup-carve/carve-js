@@ -272,6 +272,17 @@ function leaveAutolinkLine(m: MarkdownState): void {
   m.autolinks = undefined
 }
 
+/** What stands directly before an inline list: the end of the text, and the inline that wrote it. */
+export interface Around { text: string, last: Inline | undefined }
+
+export const NOTHING_AROUND: Around = { text: '', last: undefined }
+
+/** Tells the content of `node` what stands before it, where Markdown writes nothing around that content. */
+function passAround(m: MarkdownState, node: Inline, text: string, last: Inline | undefined): void {
+  const isMarkless = flattenedInlines(node) !== undefined && !node.attrs?.keyValues?.some(([key]) => key === 'abbr')
+  if (isMarkless) m.around = { text, last }
+}
+
 /** A mark yields its inline list and resumes with that list's Markdown. */
 type InlineWriter = NestedWriter<readonly Inline[]>
 
@@ -281,6 +292,8 @@ export function inlines(m: MarkdownState, list: readonly Inline[]): string {
 
 function* writeInlines(m: MarkdownState, list: readonly Inline[]): InlineWriter {
   descend(m.x)
+  const { around } = m
+  m.around = NOTHING_AROUND
   const inside = m.inlineLevel > 0
   const leadText = lineLeadText(m, list, inside)
   const previousPairs = m.underscorePairs
@@ -290,18 +303,22 @@ function* writeInlines(m: MarkdownState, list: readonly Inline[]): InlineWriter 
   // The end of the text so far. Only this part is read back: a read of `out` would copy all of it for every inline.
   let tail = ''
   let lastBreak = -1
+  let { last } = around
   m.inlineLevel++
   try {
     for (let at = 0; at < list.length; at++) {
       const node = list[at]!
       if (isBreak(node) && isSkippedBreak(list, at, inside)) continue
+      const before = tail || around.text
+      passAround(m, node, before, last)
       const inline = inlineAt(m, list, at, inside, leadText)
       const own = typeof inline === 'string' ? inline : yield* inline
-      const written = seamSafe(node, own, tail, list, at)
+      const written = seamSafe(node, own, before, last)
       if (node.type === 'hard_break' && written === '\\\n') lastBreak = out.length + tail.length
-      const safe = flankingSafe(node, written, tail, () => firstCharacter(m, list, at + 1, node))
+      const safe = flankingSafe(node, written, before, () => firstCharacter(m, list, at + 1, node))
       tail = bangBeforeLink(tail, safe)
-      tail += node.type === 'delete' || node.type === 'strike' ? adjacentTildeFallback(node, tail, safe) : safe
+      tail += adjacentTildeFallback(node, before, safe)
+      last = lastWritten(node, safe) ?? last
       const settled = settledLength(tail)
       out += tail.slice(0, settled)
       tail = tail.slice(settled)
@@ -314,6 +331,18 @@ function* writeInlines(m: MarkdownState, list: readonly Inline[]): InlineWriter 
   }
   out += tail
   return lastBreak < 0 ? out : terminalBreak(out, lastBreak)
+}
+
+/** The last inline of `node` that writes something, also inside flattened nodes, where all of it is `written`. */
+function lastWritten(node: Inline, written?: string): Inline | undefined {
+  if (written === '') return undefined
+  const flattened = flattenedInlines(node)
+  if (flattened === undefined) return node.type === 'comment' || (node.type === 'text' && node.value === '') ? undefined : node
+  for (let at = flattened.length - 1, child = flattened[at]; child !== undefined; child = flattened[--at]) {
+    const last = lastWritten(child)
+    if (last !== undefined) return last
+  }
+  return undefined
 }
 
 /** The most characters a check against the next inline reads back, past a run of backslashes. */
@@ -449,34 +478,24 @@ function terminalBreak(out: string, at: number): string {
 /** The delimiter run of each mark the export can write with one. */
 const MARK_DELIMITERS: Readonly<Record<string, string>> = { emphasis: '*', strong: '**', strike: '~~', delete: '~~' }
 
-/** The sibling before `at`, past comments and empty text, which write nothing. */
-function previousSibling(list: readonly Inline[], at: number): Inline | undefined {
-  for (let before = at - 1; before >= 0; before--) {
-    const node = list[before]!
-    if (node.type !== 'comment' && !(node.type === 'text' && node.value === '')) return node
-  }
-  return undefined
-}
-
 /** Whether `node` and `previous` are marks whose delimiters are made of one character. */
 function sharesRun(node: Inline, previous: Inline | undefined): boolean {
   return previous !== undefined && MARK_DELIMITERS[previous.type]?.[0] === MARK_DELIMITERS[node.type]![0]
-}
-
-/** The sibling before the mark at `at` if the delimiters of both are made of one character. */
-function runNeighbor(node: Inline, list: readonly Inline[], at: number): Inline | undefined {
-  if (MARK_DELIMITERS[node.type] === undefined) return undefined
-  const previous = previousSibling(list, at)
-  return sharesRun(node, previous) ? previous : undefined
 }
 
 /**
  * carve#2045: touching delimiter runs of one character read as one run. The right of two adjacent marks takes its
  * HTML element, unless they are an emphasis and a strong whose joined run can both close the left and open the right.
  */
-function seamSafe(node: Inline, written: string, out: string, list: readonly Inline[], at: number): string {
-  const previous = runNeighbor(node, list, at)
-  if (previous === undefined) return written
+function seamSafe(node: Inline, written: string, out: string, previous: Inline | undefined): string {
+  if (previous !== undefined && MARK_DELIMITERS[node.type] !== undefined && sharesRun(node, previous)) {
+    return markSeam(node, written, out, previous)
+  }
+  const joins = node.type === 'code' && previous?.type === 'code' && written.startsWith('`') && out.endsWith('`')
+  return joins ? codeElement(clean(node.value)) : written
+}
+
+function markSeam(node: Inline, written: string, out: string, previous: Inline): string {
   const delimiter = MARK_DELIMITERS[node.type]!
   const closing = MARK_DELIMITERS[previous.type]!
   if (!written.startsWith(delimiter) || !out.endsWith(closing)) return written
@@ -697,22 +716,35 @@ function flankingFallback(node: Inline, core: string): string {
   return `<${tag}>${core}</${tag}>`
 }
 
+/**
+ * Markdown reads the text between two HTML tags, so every ASCII punctuation character is a reference there; an empty
+ * comment around a line break keeps the line from opening a block, and after `@` from forming an autolink.
+ */
+function codeElement(content: string): string {
+  return `<code>${content.replace(/[\n\t\x20-\x2f\x3a-\x40\x5b-\x60\x7b-\x7e]/gu, (ch) =>
+    ch === '\n' ? '<!---->&#10;<!---->' : `&#${ch.charCodeAt(0)};${ch === '@' ? '<!---->' : ''}`)}</code>`
+}
+
 /** A code span whose fence is longer than any backtick run inside; a tab or a line break needs the HTML element. */
-function codeSpan(value: string): string {
+function codeSpan(value: string, inCell: boolean): string {
   const content = clean(value)
   if (content === '') return '<code></code>'
-  // Markdown reads the text between two HTML tags, so every ASCII punctuation character is a reference there; an
-  // empty comment around a line break keeps the line from opening a block, and after `@` from forming an autolink.
-  if (/[\n\t]/u.test(content)) {
-    return `<code>${content.replace(/[\n\t\x20-\x2f\x3a-\x40\x5b-\x60\x7b-\x7e]/gu, (ch) =>
-      ch === '\n' ? '<!---->&#10;<!---->' : `&#${ch.charCodeAt(0)};${ch === '@' ? '<!---->' : ''}`)}</code>`
-  }
+  // In a table cell `\|` takes the element too: readers disagree on which backslash of `\\|` keeps the pipe in the cell.
+  if (/[\n\t]/u.test(content) || (inCell && content.includes('\\|'))) return codeElement(content)
   let longest = 0
   for (const match of content.matchAll(/`+/gu)) longest = Math.max(longest, match[0].length)
   const fence = '`'.repeat(longest + 1)
   const spaced = content.startsWith(' ') && content.endsWith(' ') && /[^ ]/u.test(content)
   const pad = content.startsWith('`') || content.endsWith('`') || spaced
   return pad ? `${fence} ${content} ${fence}` : `${fence}${content}${fence}`
+}
+
+/**
+ * A math reader decodes no reference, so the value stays as it is. TeX skips spaces, so one keeps a `<` from opening a tag
+ * for a reader without math, and a `>` joins the line above instead of opening a quote.
+ */
+function mathText(value: string): string {
+  return clean(value).replace(/<(?=[A-Za-z!?/])/gu, '< ').replace(/\n[ \t]*(?=>)/gu, ' ')
 }
 
 function linkDestination(m: MarkdownState, href: string, node: Node): string {
@@ -831,10 +863,10 @@ const INLINES: NodeHandlers<string | InlineWriter, MarkdownState> = {
     if (term !== undefined) m.usedExpansions.add(expansionKey(term, abbr))
     return `<abbr title="${escapeAttribute(abbr)}">${inner}</abbr>`
   },
-  code: (node, _m) => codeSpan(node.value),
-  literal_inline: (node, m) => escapeText(node.value, false, m.underscorePairs?.get(node), autolinksOf(m, node)),
+  code: (node, m) => codeSpan(node.value, m.inCell),
+  literal_inline: (node, m) => escapeText(node.value, m.x.linkDepth > 0, m.underscorePairs?.get(node), autolinksOf(m, node)),
   math: (node, _m) => {
-    const value = escapeHtml(node.value)
+    const value = mathText(node.value)
     const number = node.display && node.number !== undefined ? ` ${escapeText(node.numberPrefix ?? '')} ${node.number}` : ''
     return `${node.display ? `$$${value}$$` : `$${value}$`}${number}`
   },

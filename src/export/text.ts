@@ -18,6 +18,7 @@ import { collectNoteLabels } from './note-labels.ts'
 import { displayWidth, toSubscript, toSuperscript } from './terminal.ts'
 
 const RESET = '\x1b[0m'
+const INNER_RESET = /(?:\x1b\[0m)+(?!\x1b\[0m|$)/gu
 const BOLD = '\x1b[1m'
 const DIM = '\x1b[2m'
 const ITALIC = '\x1b[3m'
@@ -42,8 +43,8 @@ const HEADING_COLORS = [FG_BRIGHT_MAGENTA, FG_BRIGHT_CYAN, FG_BRIGHT_BLUE, FG_BR
 // U+0000 stands for a non-breaking space until the end, so the trims leave it alone; then it is a space.
 const NBSP_HOLD = '\0'
 
-// Plain target: U+007F, which `clean` drops from author text, marks an empty code line until the end, so that neither
-// the trims nor the join of blank lines between blocks takes it.
+// Plain target: U+007F, which `clean` drops from author text, marks an empty code line and an indented first one until the
+// end, so that neither the trims nor the join of blank lines between blocks takes them.
 const BLANK_HOLD = '\x7f'
 
 interface TextState {
@@ -66,7 +67,9 @@ interface TextState {
 }
 
 function style(s: TextState, text: string, codes: string): string {
-  return s.ansi ? `${codes}${text}${RESET}` : text
+  if (!s.ansi) return text
+  // A reset inside the text ends this style too, so the text behind it takes the codes again.
+  return `${codes}${text.replace(INNER_RESET, `${RESET}${codes}`)}${RESET}`
 }
 
 /**
@@ -255,7 +258,7 @@ function codeBlock(
   let out = ''
   if (title !== undefined && title.length > 0) out += `${style(s, inlines(s, title), BOLD)}\n\n`
   if (label !== undefined && label !== '') out += `${style(s, clean(s, label), BOLD)}\n\n`
-  if (!s.ansi) return `${out}${content.replace(/^(?=\n)/gmu, BLANK_HOLD)}\n`
+  if (!s.ansi) return `${out}${/^[ \t]/u.test(content) ? BLANK_HOLD : ''}${content.replace(/^(?=\n)/gmu, BLANK_HOLD)}\n`
   if (syntax !== undefined && syntax !== '') out += `${style(s, `┌── ${clean(s, syntax)} `, DIM)}\n`
   const lines = content.endsWith('\n') ? content.slice(0, -1).split('\n') : content.split('\n')
   if (content === '') lines.length = 0

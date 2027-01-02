@@ -6,13 +6,17 @@ import { RAW_LINE_END_SPACE, type RawEntry, type RawPlaceholders } from './raw-p
 import { escapeHtml, type HubFormat, type Sink } from './hub-sink.ts'
 
 const GFM_COMMENT = /^[ \t]*<!--[ \t]*([\s\S]*?)[ \t]*-->[ \t]*(?:\r?\n|\r)?$/u
-const GFM_INLINE_TAG = /^<\/?(?:b|del|em|i|ins|mark|s|strike|strong|sub|sup|u)(?:\s[^<>]*)?\s*>$/iu
+const GFM_INLINE_TAG = /^<\/?(?:code|(?:b|del|em|i|ins|mark|s|strike|strong|sub|sup|u)(?:\s[^<>]*)?\s*)>$/iu
+/** A `<code>` around anything but text stays raw: a code span holds only text. */
+const CODE_TAG = /^<(\/?)code>$/iu
+const CODE_TEXT = /^(?:data|characterEscape|escapeMarker|characterReference|htmlTextData)/u
 const DEFINITION_LINE = /^(?:[ \t]*>[ \t]?)*[ \t]*\*\[[^\]\r\n]+\]:/u
 const TAG_NAME = /^<(\/?)((?:b|del|em|i|ins|mark|s|strike|strong|sub|sup|u))(?:\s[^<>]*)?\s*>$/iu
 
 export function pairedSemanticTags(events: readonly Event[], input: string): Set<number> {
   const pairs = new Set<number>()
-  const open: { name: string, at: number }[] = []
+  const open: OpenTag[] = []
+  const code = new CodeTags()
   const definition: DefinitionTags = { start: 0, tags: [], strongLines: new Set(),
     lines: input.includes('*[') ? lineStarts(input) : undefined }
   for (const [action, token] of events) {
@@ -20,22 +24,47 @@ export function pairedSemanticTags(events: readonly Event[], input: string): Set
     if (action !== 'exit') continue
     if (INLINE_RUN_ENDS.has(token.type)) {
       open.length = 0
+      code.open = undefined
       keepDefinitionTagsRaw(pairs, input, definition)
       continue
     }
-    if (token.type !== 'htmlText') continue
-    const tag = TAG_NAME.exec(input.slice(token.start.offset, token.end.offset))
-    if (tag === null) continue
-    const name = tag[2]!.toLowerCase()
-    if (tag[1] === '') { open.push({ name, at: token.start.offset }); continue }
-    const last = open.at(-1)
-    if (last?.name !== name) { open.length = 0; continue }
-    pairs.add(last.at)
-    pairs.add(token.start.offset)
-    definition.tags.push(last.at, token.start.offset)
-    open.pop()
+    const html = token.type === 'htmlText' ? input.slice(token.start.offset, token.end.offset) : undefined
+    const start = code.closedBy(token, html) ?? closedBy(open, token, html)
+    if (start !== undefined) addPair(pairs, definition, start, token.start.offset)
   }
   return pairs
+}
+
+interface OpenTag { name: string, at: number }
+
+/** The start of the last tag in `open` where `token` closes it. */
+function closedBy(open: OpenTag[], token: Token, html: string | undefined): number | undefined {
+  const tag = html === undefined ? null : TAG_NAME.exec(html)
+  if (tag === null) return undefined
+  const name = tag[2]!.toLowerCase()
+  if (tag[1] === '') { open.push({ name, at: token.start.offset }); return undefined }
+  if (open.at(-1)?.name === name) return open.pop()?.at
+  open.length = 0
+  return undefined
+}
+
+class CodeTags {
+  open: Token | undefined
+
+  /** The start of the `<code>` around text that `token` closes; `html` is the source of an inline tag. */
+  closedBy(token: Token, html: string | undefined): number | undefined {
+    if (html === undefined && CODE_TEXT.test(token.type)) return undefined
+    const { open } = this
+    const slash = html === undefined ? undefined : CODE_TAG.exec(html)?.[1]
+    this.open = slash === '' ? token : undefined
+    return slash === '/' && open !== undefined && open.end.offset < token.start.offset ? open.start.offset : undefined
+  }
+}
+
+function addPair(pairs: Set<number>, definition: DefinitionTags, from: number, to: number): void {
+  pairs.add(from)
+  pairs.add(to)
+  definition.tags.push(from, to)
 }
 
 /** `lines` holds the line starts, only where the input can hold an abbreviation definition. */

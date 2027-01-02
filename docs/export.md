@@ -75,6 +75,8 @@ The Markdown target is CommonMark with the GFM tables, task lists, strikethrough
   the top.
 - Deletions are written `~~d~~`, as strikethrough is. Either becomes `<del>` where the tildes would not read back, such
   as beside another deletion.
+- A code span is written with backticks. It becomes `<code>` beside another code span, and in a table cell where it
+  holds `\|`, which GFM readers split differently. The GFM import reads a plain `<code>` pair as a code span.
 - Admonitions and directives write their title as a bold line and then their blocks; a div does the same and is
   reported. A definition list writes each term as a bold paragraph followed by its descriptions.
 - Headings have no ids. A link or cross-reference to a heading uses the slug GFM derives from the heading text. Some
