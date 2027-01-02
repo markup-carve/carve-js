@@ -16,6 +16,7 @@ import { INCLUDE_CAUSES, INCLUDE_CONFLICTS, INCLUDE_MESSAGES, INCLUDE_OPTION_MES
 import { type HeadingIds } from './options.ts'
 import { utf8Length } from './positions.ts'
 import { leadingIncludedFrontmatter } from './frontmatter-origin.ts'
+import { holdsSnippetUse } from './snippet-expand.ts'
 import { hasUnpairedSurrogate } from './unicode.ts'
 
 /** Parses the text of one file with the parse options of the top-level document (C2-N-015). */
@@ -312,6 +313,7 @@ function includesIn(nodes: readonly Node[], includes: readonly IncludeNode[]): r
  */
 function withOutsideFacts(facts: ParseFacts | null, whole: ParseFacts | null, outside: readonly Node[]): ParseFacts | null {
   if (facts === null || whole === null || outside.length === 0) return facts
+  const appended = { type: 'document', astVersion: '', children: outside } as DocumentNode
   return {
     ...facts,
     sourceNames: facts.sourceNames === null ? whole.sourceNames : new Map([...facts.sourceNames, ...whole.sourceNames ?? []]),
@@ -319,8 +321,8 @@ function withOutsideFacts(facts: ParseFacts | null, whole: ParseFacts | null, ou
     bidi: facts.bidi || whole.bidi,
     footnoteLines: (node) => facts.footnoteLines(node) || whole.footnoteLines(node),
     markupLine: (node) => facts.markupLine(node) ?? whole.markupLine(node),
-    snippets: facts.snippets || whole.snippets,
-    snippetUses: facts.snippetUses || whole.snippetUses,
+    snippets: facts.snippets || outside.some((node) => node.type === 'snippet_definition'),
+    snippetUses: facts.snippetUses || (whole.snippetUses && holdsSnippetUse(appended)),
   }
 }
 

@@ -355,7 +355,7 @@ function writeFragmentDocument(r: Render, document: DocumentNode, children: read
 /** The open sections a diff writes the blocks of a fragment in. */
 export const FRAGMENT_DEPTHS = new WeakMap<DocumentNode, number>()
 
-/** C2-N-077: under a profile without includes their blocks are not written. C2-H-222: a diff is not imported. */
+/** C2-N-077: under a profile without includes their blocks are not written. A diff writes its own runs. */
 function writesIncludedTemplates(r: Render, document: DocumentNode): boolean {
   return r.settings.roundtrip && !FRAGMENT_DEPTHS.has(document) &&
     (PROFILES.get(r.settings.profile)?.allowedBlock?.includes('include') ?? true)

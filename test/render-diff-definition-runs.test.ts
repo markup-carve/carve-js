@@ -41,4 +41,22 @@ describe('the definition runs of a diff', () => {
     expect(templates(html)).toEqual(templates(render(after, { roundtrip: true })))
     expect(html).toContain('*[B]: b')
   })
+
+  it.each([
+    ['a list', '- {{ f }}'],
+    ['a list in front of a definition', '- {{ f }}\n\n{$w}: l'],
+    ['a directive', 'a[^1]\n\n::: footnotes\n{{ f }}\n:::\n\n[^1]: n'],
+    ['an included container', '{{ g }}\n\n{$w}: l'],
+    ['a section', '# H\n\n> {{ f }}'],
+  ])('writes the template of an include in %s once', (_name, block) => {
+    const files: Record<string, string> = { f: '{$v}: k\n', g: '> {{ f }}\n' }
+    const read = (source: string): DocumentNode => parse(source, {
+      includes: { resolver: ({ path }: { path: string }) => ({ text: files[path] ?? '', id: path }) } })
+    const after = read(`${block}\n\ny {{ $v }}`)
+    expect(templates(render(after, { roundtrip: true }))).toHaveLength(1)
+    for (const before of [`${block}\n\nx {{ $v }}`, 'x']) {
+      expect(templates(renderDiff(read(before), after, { roundtrip: true })).map((html) => html.replace(/\n {2}(?=\S)/g, '\n')))
+        .toEqual(templates(render(after, { roundtrip: true })))
+    }
+  })
 })

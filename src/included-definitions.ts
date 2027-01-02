@@ -30,7 +30,7 @@ export const HOLDS_NO_INCLUDE: ReadonlySet<string> = new Set([
 ])
 
 /** C2-H-216: the snippet definitions below `root`, which only an include brings there, in the order of the expanded tree. */
-export function includedSnippets(root: Node, extensions: DocumentNode['extensions']): readonly SnippetDefinitionNode[] {
+export function includedSnippets(root: Node, extensions?: DocumentNode['extensions']): readonly SnippetDefinitionNode[] {
   const found: SnippetDefinitionNode[] = []
   // A fallback repeats the content of its extension, and waits below it with the count of definitions before both.
   const pending: (Node | { fallback: readonly Node[], from: number })[] = [root]
