@@ -1,7 +1,8 @@
 // Which link reference definitions a link or an image of the document uses; an export writes the others as they stand.
-import type { DocumentNode, LinkReferenceDefinitionNode, Node } from '../ast.ts'
+import type { LinkReferenceDefinitionNode, Node } from '../ast.ts'
 import { COPY_SCOPE } from '../snippet-marks.ts'
 import { type Exporter, isUnresolved } from './common.ts'
+import { writtenLists } from './note-labels.ts'
 
 interface Reference { node: Node, key: string, scope: FileScope }
 
@@ -13,7 +14,7 @@ interface FileScope {
 
 /**
  * The used definitions of a document with included files. Each file can define one key, so a definition counts by its
- * node and not by its key (C2-N-054). The walk reads extension slots too, whose references resolution does not reach.
+ * node and not by its key (C2-N-054). The walk reads the content of an extension that the export writes.
  */
 export class UsedDefinitions {
   private readonly used = new Set<LinkReferenceDefinitionNode>()
@@ -21,9 +22,9 @@ export class UsedDefinitions {
   private readonly first = new Map<LinkReferenceDefinitionNode, LinkReferenceDefinitionNode>()
   private readonly files = new Map<Node, FileScope>()
 
-  constructor({ document, resolution }: Exporter) {
-    for (const { node, key, scope } of this.references(document)) {
-      const definition = lookUp(scope, key) ?? resolution.definitionOf.get(node)
+  constructor(x: Exporter) {
+    for (const { node, key, scope } of this.references(x)) {
+      const definition = lookUp(scope, key) ?? x.resolution.definitionOf.get(node)
       if (definition !== undefined) this.used.add(definition)
     }
   }
@@ -33,7 +34,8 @@ export class UsedDefinitions {
   }
 
   /** The resolved references, each with the file it reads. */
-  private references(document: DocumentNode): Reference[] {
+  private references(x: Exporter): Reference[] {
+    const { document } = x
     const references: Reference[] = []
     const top = this.file(document, document.children)
     const pending: { node: Node, outer: FileScope }[] = document.children.map((node) => ({ node, outer: top }))
@@ -43,7 +45,7 @@ export class UsedDefinitions {
       if ((node.type === 'link' || node.type === 'image') && node.key !== undefined && !isUnresolved(node)) {
         references.push({ node, key: node.key, scope })
       }
-      for (const child of nodesBelow(node)) pending.push({ node: child, outer: scope })
+      for (const child of nodesBelow(x, node)) pending.push({ node: child, outer: scope })
     }
     return references
   }
@@ -83,12 +85,6 @@ function lookUp(from: FileScope, key: string): LinkReferenceDefinitionNode | und
   return undefined
 }
 
-function isNode(value: unknown): value is Node {
-  return typeof value === 'object' && value !== null && 'type' in value
-}
-
-function nodesBelow(node: Node): Node[] {
-  const values: unknown[] = Object.values(node)
-  if (node.type === 'block_extension' && node.slots !== undefined) values.push(...Object.values(node.slots))
-  return values.flatMap((value): unknown[] => Array.isArray(value) ? value : [value]).filter(isNode)
+function nodesBelow(x: Exporter, node: Node): readonly Node[] {
+  return node.type === 'snippet_definition' ? node.children : writtenLists(x, node).flat()
 }

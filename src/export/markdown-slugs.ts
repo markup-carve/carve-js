@@ -1,5 +1,5 @@
 // The anchors of the headings of an exported document (carve#7143, carve#8788).
-import { type BlockExtensionNode, captionOf, type HeadingNode, type Node, type NodeHandlers } from '../ast.ts'
+import { captionOf, type HeadingNode, type Node, type NodeHandlers } from '../ast.ts'
 import { eachNode, type Exporter, plainInlineText } from './common.ts'
 import { listTableCaption, listTableRows } from './list-table.ts'
 import { collectNoteLabels } from './note-labels.ts'
@@ -55,8 +55,8 @@ function slugBlocks(node: Node, place: Place): { blocks: readonly Node[], inner:
   return { blocks: node.children as Node[], inner: isTable ? { ...place, written: undefined } : place }
 }
 
-/** The headings whose containing block contributes to the rendered Markdown document; `captions` takes the list tables with a caption. */
-function slugHeadings(x: Exporter, used: ReadonlySet<Node | null>, captions: BlockExtensionNode[]): SlugHeadings {
+/** The headings whose containing block contributes to the rendered Markdown document; `captions` takes the captions of list tables. */
+function slugHeadings(x: Exporter, used: ReadonlySet<Node | null>, captions: Node[]): SlugHeadings {
   const found: SlugHeadings = { source: [], body: [], noted: new Map() }
   // A stack: a chain of includes is deeper than the call stack (C2-A-171).
   const pending: { node: Node, place: Place }[] = []
@@ -76,7 +76,8 @@ function slugHeadings(x: Exporter, used: ReadonlySet<Node | null>, captions: Blo
       visit(node.children, { written, resolves: true })
       return
     }
-    if (node.type === 'block_extension' && listTableCaption(node).length > 0) captions.push(node)
+    if (node.type === 'block_extension') captions.push(...listTableCaption(node))
+    else if (node.type === 'div' && node.title !== undefined && listTableRows(node) !== undefined) captions.push(...node.title)
     // An expanded include writes the caption of its content.
     const caption = node.type === 'include' && node.children !== undefined ? undefined : captionOf(node)
     // The caption stands behind the content, so it is stacked first.
@@ -113,11 +114,11 @@ function headingAnchors(x: Exporter, written: readonly HeadingNode[]): Map<Headi
  */
 export function headingSlugs(x: Exporter): Map<string, string> {
   let used: ReadonlySet<Node | null> = x.notes?.referenced ?? new Set(x.resolution.notes.map(({ definition }) => definition))
-  const captions: BlockExtensionNode[] = []
+  const captions: Node[] = []
   let headings = slugHeadings(x, used, captions)
-  // Resolution reads the fallback of a list table, which has no caption.
-  if (x.notes === undefined && captions.some((table) => listTableCaption(table).some(holdsNote))) {
-    used = collectNoteLabels(x).referenced
+  // Resolution and the labels read the caption of a list table before its rows or not at all, and Markdown writes it behind them.
+  if (captions.some(holdsNote)) {
+    used = collectNoteLabels(x, true).referenced
     headings = slugHeadings(x, used, [])
   }
   const { source, body, noted } = headings

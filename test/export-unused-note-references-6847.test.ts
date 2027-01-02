@@ -36,3 +36,15 @@ it('C2-N-054: a definition whose key only an included file uses, for its own def
   // A snippet reads the file of its definition, which stands behind the use here.
   expect(exported('[k]: /top\n\n{{ $s }}\n\n{{ def }}\n', files)).toEqual(['[k]: /top\n\n[c](/def)\n', '[k]: /top\n\nc\n'])
 })
+
+it('a reference in an extension slot that no export writes uses no definition', () => {
+  const includes = { file: 'main.crv', resolver: () => ({ id: 'q', text: 'q\n' }) }
+  const tree = parse('[r]: /outer\n\n{{ q }}\n', { includes })
+  const text = { type: 'text', value: 'x' } as const
+  tree.extensions = [{ name: 'x.y', version: '1', required: false, slots: ['extra'] }]
+  tree.children.push({
+    type: 'block_extension', name: 'x.y', version: '1', children: [], fallback: [{ type: 'paragraph', children: [text] }],
+    slots: { extra: [{ type: 'paragraph', children: [{ type: 'link', href: '/outer', key: 'r', namespace: 'link', refForm: 'full', children: [text] }] }] },
+  })
+  for (const write of [toMarkdown, toPlainText]) expect(write(tree).output).toBe('[r]: /outer\n\nq\n\nx\n')
+})
