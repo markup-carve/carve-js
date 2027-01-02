@@ -38,7 +38,8 @@ export function transformedRootOwners(source: DocumentNode, view: DocumentNode):
   }
   const missing = source.children.map((_, index) => index).filter((index) => !used.has(index))
   const unknown = owners.map((owner, index) => owner < 0 ? index : -1).filter((index) => index >= 0)
-  if (missing.length === 1 && unknown.length === 1) owners[unknown[0]!] = missing[0]!
+  // As many rebuilt roots as source roots without one: the host kept their order.
+  if (missing.length === unknown.length) unknown.forEach((index, at) => { owners[index] = missing[at]! })
   return owners
 }
 

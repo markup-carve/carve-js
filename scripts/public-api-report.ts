@@ -13,11 +13,11 @@ const NAMED = ts.SymbolFlags.Interface | ts.SymbolFlags.TypeAlias | ts.SymbolFla
 /** The source file of each package entry, from the `types` paths of the `exports` map. */
 export function publicEntries(): { subpath: string, file: string }[] {
   const exports = (JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as {
-    exports: Record<string, string | { types?: string }>
+    exports: Record<string, string | { import: { types?: string } }>
   }).exports
   return Object.entries(exports).flatMap(([subpath, entry]) => {
     if (typeof entry === 'string') return []
-    const match = /^\.\/dist\/types\/(.+)\.d\.ts$/u.exec(entry.types ?? '')
+    const match = /^\.\/dist\/types\/(.+)\.d\.ts$/u.exec(entry.import.types ?? '')
     if (match === null) throw new Error(`unmapped public declaration: ${subpath}`)
     return [{ subpath, file: join(root, `${match[1]}.ts`) }]
   })

@@ -63,7 +63,7 @@ export class EditorChangeError extends CarveError {
   override readonly name = 'EditorChangeError'
 }
 
-type Positioned = { type?: unknown; attrs?: unknown; pos?: { startOffset?: unknown; endOffset?: unknown } }
+type Positioned = { type?: unknown; attrs?: unknown; pos?: { startOffset?: unknown; endOffset?: unknown; file?: string } }
 
 function byteToUtf16(source: string): Uint32Array {
   const result = new Uint32Array(utf8Length(source) + 1)
@@ -79,12 +79,16 @@ function byteToUtf16(source: string): Uint32Array {
   return result
 }
 
+/** C2-N-019: the offsets of an included node count in its own file, not in the source of the session. */
+function ownPosition({ pos }: Positioned): Positioned['pos'] {
+  return pos?.file === undefined ? pos : undefined
+}
+
 function collectMappedNodes(value: unknown, path: string, offsets: Uint32Array,
   result: MappedNodeDraft[], hasAttrs: Set<string>): void {
   if (!value || typeof value !== 'object') return
   const node = value as Positioned
-  const start = node.pos?.startOffset
-  const end = node.pos?.endOffset
+  const { startOffset: start, endOffset: end } = ownPosition(node) ?? {}
   if (typeof start === 'number' && typeof end === 'number' && offsets[start] !== undefined && offsets[end] !== undefined) {
     result.push({ path, start: offsets[start], end: offsets[end],
       ...(typeof node.type === 'string' ? { type: node.type } : {}), tokens: [] })

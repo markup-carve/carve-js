@@ -1,9 +1,11 @@
 import { cloneTree, forEachSlot, type DocumentNode, type Node, type ReadonlyDocumentNode } from './ast.ts'
-import { parse, parseTree, render, renderBlockFragments, resolveTree } from './api.ts'
+import { dropPositions, parseForRender, parseTree, renderBlockFragments, renderWithFragments, resolveTree } from './api.ts'
+import { append } from './append.ts'
 import { buildSource, type OuterScope } from './ast-blocks.ts'
 import { mapPositions, sourceText } from './byte-source.ts'
 import { holdsSnippetUse } from './snippet-expand.ts'
-import { CarveOptionError, type ParseOptions, type RenderOptions } from './options.ts'
+import { CarveOptionError, readOptions, type ParseOptions, type RenderOptions } from './options.ts'
+import { checkLength } from './render-input.ts'
 
 /** @experimental Staged (C2-T-060): the shape may change in a 0.2.x minor. */
 export interface StreamingSnapshot {
@@ -36,9 +38,15 @@ function joinedBytes(chunks: readonly Uint8Array[], length: number): Uint8Array 
   return result
 }
 
-function blockValues(tree: DocumentNode, options: StreamingOptions): string[] {
-  const fragments = renderBlockFragments(tree, options)
-  return tree.children.map((child, index) => JSON.stringify([child, fragments[index]]))
+interface Rendered { tree: DocumentNode, html: string, blocks: string[] }
+
+type Parsed = ReturnType<typeof parseForRender>
+
+/** One render of the resolved tree gives the HTML of the snapshot and of its blocks, so a host callback runs once. */
+function rendered({ tree, lines, record }: Parsed, options: RenderOptions, hidePositions = false): Rendered {
+  const { html, fragments } = renderWithFragments(tree, options, lines, record)
+  if (hidePositions) dropPositions(tree)
+  return { tree, html, blocks: tree.children.map((child, index) => JSON.stringify([child, fragments[index]])) }
 }
 
 interface StableBlocks {
@@ -75,9 +83,13 @@ function localBlock(node: Node): boolean {
   return node.type === 'raw_block' || node.type === 'thematic_break'
 }
 
+function resolvedStep(raw: DocumentNode, options: ParseOptions, text?: string): Parsed {
+  const { document: tree, resolution } = resolveTree(cloneTree(raw), options)
+  return { tree, lines: resolution.markupLines, record: { ...(text === undefined ? {} : { text }), diagnostics: [] } }
+}
+
 /** Closed locally resolved blocks keep their tree, HTML fragment, and changed-index value. */
-function reuseLocalBlocks(raw: DocumentNode, retained: number, cache: StableBlocks):
-  { tree: DocumentNode, html: string, blocks: string[] } | null {
+function reuseLocalBlocks(raw: DocumentNode, retained: number, cache: StableBlocks): Rendered | null {
   if (retained < cache.children.length || !raw.children.every(localBlock)) return null
   const suffixRaw: DocumentNode = { ...raw, children: raw.children.slice(cache.children.length) }
   const suffix = resolveTree(cloneTree(suffixRaw)).document
@@ -87,9 +99,9 @@ function reuseLocalBlocks(raw: DocumentNode, retained: number, cache: StableBloc
   const tree: DocumentNode = { ...suffix, children: [...prefix, ...suffix.children] }
   const added = retained - cache.children.length
   if (added > 0) {
-    cache.children.push(...cloneTree({ ...suffix, children: suffix.children.slice(0, added) }).children)
-    cache.fragments.push(...fragments.slice(0, added))
-    cache.values.push(...values.slice(0, added))
+    append(cache.children, cloneTree({ ...suffix, children: suffix.children.slice(0, added) }).children)
+    append(cache.fragments, fragments.slice(0, added))
+    append(cache.values, values.slice(0, added))
   }
   const allFragments = [...cache.fragments, ...fragments.slice(added)]
   return { tree, html: allFragments.join('').slice(1), blocks: [...cache.values, ...values.slice(added)] }
@@ -200,13 +212,15 @@ function syntaxState(options: StreamingOptions, parseOptions: ParseOptions): Syn
     retainedScope: { linkKeys: new Set(), abbreviations: new Map() },
     scope: { linkKeys: new Set(), abbreviations: new Map() }, parseMilliseconds: 0,
     plain: options.includes === undefined && options.extensions === undefined && options.positions !== false &&
+      // The lines of a render come from the parse of the whole source.
+      options.sourceLines !== true &&
       (options.profile === undefined || options.profile === 'full'), parseOptions }
 }
 
 function retainBoundary(state: SyntaxState, boundary: { cut: number, tree: DocumentNode }): void {
   for (const child of boundary.tree.children) movePositions(child, state.retainedBytes, state.retainedLines)
   state.retainedScope = definitionScope(boundary.tree.children, state.retainedScope)
-  state.retained.push(...boundary.tree.children)
+  append(state.retained, boundary.tree.children)
   state.retainedBytes += boundary.cut
   state.retainedLines += lineCount(state.tail.subarray(0, boundary.cut))
   state.tail = state.tail.slice(boundary.cut)
@@ -225,24 +239,21 @@ function reconcileScope(state: SyntaxState, parsed: DocumentNode): DocumentNode 
 }
 
 /** Advance only the syntactic state. Rendering and resolution happen at the caller. */
-function advanceSyntax(state: SyntaxState, added: Uint8Array): { raw: DocumentNode, source?: Uint8Array } {
+function advanceSyntax(state: SyntaxState, added: Uint8Array): { raw: DocumentNode } | { source: Uint8Array } {
   state.chunks.push(added)
   state.sourceLength += added.length
+  if (!state.plain || state.globalSyntax) return { source: joinedBytes(state.chunks, state.sourceLength) }
   state.tail = appendOffsets(state.tail, added)
   const started = performance.now()
-  const canRetain = state.plain && !state.globalSyntax
-  const boundary = canRetain ? closedParagraph(state.tail, state.retainedBytes === 0, state.scope) : null
+  const boundary = closedParagraph(state.tail, state.retainedBytes === 0, state.scope)
   if (boundary !== null && !needsCompleteParse(boundary.tree)) retainBoundary(state, boundary)
-  let parsed = canRetain ? parseSlice(state.tail, state.retainedBytes === 0, state.scope)
-    : parseTree(state.tail, state.parseOptions).document
-  state.globalSyntax ||= (boundary !== null && needsCompleteParse(boundary.tree)) || needsCompleteParse(parsed)
-  if (canRetain && !state.globalSyntax) parsed = reconcileScope(state, parsed)
-  if (state.globalSyntax || !canRetain) {
-    const source = joinedBytes(state.chunks, state.sourceLength)
-    const raw = parseTree(source, state.parseOptions).document
+  const slice = parseSlice(state.tail, state.retainedBytes === 0, state.scope)
+  state.globalSyntax = (boundary !== null && needsCompleteParse(boundary.tree)) || needsCompleteParse(slice)
+  if (state.globalSyntax) {
     state.parseMilliseconds += performance.now() - started
-    return { raw, source }
+    return { source: joinedBytes(state.chunks, state.sourceLength) }
   }
+  const parsed = reconcileScope(state, slice)
   for (const child of parsed.children) movePositions(child, state.retainedBytes, state.retainedLines)
   const raw: DocumentNode = { ...parsed, children: [...state.retained, ...parsed.children],
     srcByteLength: state.retainedBytes + state.tail.length }
@@ -253,7 +264,13 @@ function advanceSyntax(state: SyntaxState, added: Uint8Array): { raw: DocumentNo
 /** Parse-phase benchmark handle used by the shared adapter. */
 export function createStreamingSyntaxBenchmark(): { append(chunk: Uint8Array): void, milliseconds(): number } {
   const state = syntaxState({}, {})
-  return { append(chunk) { advanceSyntax(state, chunk) }, milliseconds() { return state.parseMilliseconds } }
+  return { append(chunk) {
+    const step = advanceSyntax(state, chunk)
+    if (!('source' in step)) return
+    const started = performance.now()
+    parseTree(step.source, state.parseOptions)
+    state.parseMilliseconds += performance.now() - started
+  }, milliseconds() { return state.parseMilliseconds } }
 }
 
 /**
@@ -271,9 +288,15 @@ export function createStreamingSession(options: StreamingOptions = {}): Streamin
   }
   const state = syntaxState(options, parseOptions)
   let closed = false
-  let tree = parse(state.tail, parseOptions)
-  let html = render(state.tail, renderOptions)
-  let blocks = blockValues(tree, renderOptions)
+  const settings = readOptions(renderOptions, 'render')
+  const complete = (source: Uint8Array): Rendered => {
+    checkLength(sourceText(source).text, settings)
+    // C2-H-016: `sourceLines` reads the positions that the tree of the snapshot may leave out.
+    const hidden = positions === false && settings.sourceLines
+    const parsed = parseForRender(source, hidden ? { ...parseOptions, positions: true } : parseOptions, settings.strictLosses)
+    return rendered(parsed, renderOptions, hidden)
+  }
+  let { tree, html, blocks } = complete(state.tail)
   const stable: StableBlocks = { children: [], fragments: [], values: [] }
   const plainOptions = Object.keys(options).length === 0
   const current = (): StreamingSnapshot => ({ tree, html, changed: [] })
@@ -281,19 +304,16 @@ export function createStreamingSession(options: StreamingOptions = {}): Streamin
     append(chunk) {
       if (closed) throw new CarveOptionError('session', 'already finished')
       const added = typeof chunk === 'string' ? new TextEncoder().encode(chunk) : Uint8Array.from(chunk)
-      const { raw, source } = advanceSyntax(state, added)
-      const reused = plainOptions && source === undefined && !state.globalSyntax
-        ? reuseLocalBlocks(raw, state.retained.length, stable) : null
+      const step = advanceSyntax(state, added)
+      const reused = plainOptions && 'raw' in step ? reuseLocalBlocks(step.raw, state.retained.length, stable) : null
       if (reused === null) { stable.children = []; stable.fragments = []; stable.values = [] }
-      const nextTree = reused?.tree ?? (source === undefined ? resolveTree(cloneTree(raw), parseOptions).document
-        : parse(source, parseOptions))
-      const nextHtml = reused?.html ?? (source === undefined ? render(cloneTree(raw), renderOptions)
-        : render(source, renderOptions))
-      const nextBlocks = reused?.blocks ?? blockValues(nextTree, renderOptions)
-      const changed = changedIndexes(blocks, nextBlocks)
-      tree = nextTree
-      html = nextHtml
-      blocks = nextBlocks
+      const next = reused ?? ('source' in step ? complete(step.source)
+        : rendered(resolvedStep(step.raw, parseOptions, settings.strictLosses
+          ? sourceText(joinedBytes(state.chunks, state.sourceLength)).text : undefined), renderOptions))
+      const changed = changedIndexes(blocks, next.blocks)
+      tree = next.tree
+      html = next.html
+      blocks = next.blocks
       return { tree, html, changed }
     },
     snapshot: current,

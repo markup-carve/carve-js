@@ -30,7 +30,7 @@ if (!html.includes('<a href="#Usage">Section 1.1 - Usage</a>')) throw new Error(
 | `headingReference()` | Gives a class to each reference link that a heading resolves, such as `[Setup][]` | `cssClass` (default `heading-ref`) |
 | `externalLinks()` | Sets `target` and `rel` on links to `http` and `https` URLs | `target` (`''` removes it), `rel`, `nofollow` |
 | `linkPolicy()` | Writes a link, autolink or image whose URL the policy refuses as its text, and adds `rel` to the others | `allow`, `deny` from `UrlPolicy`, plus `allowedDomains`, `deniedDomains`, `allowExternal`, `allowInternal`, `rel`, `baseHost` |
-| `autolink()` | Links bare URLs and email addresses in text | `allowedSchemes` (default `https`, `http`, `mailto`) |
+| `autolink()` | Links bare URLs and email addresses in text. A URL keeps its balanced parentheses, up to two levels deep, and a `mailto:` URL its query | `allowedSchemes` (default `https`, `http`, `mailto`) |
 
 The core render option `headingShift` (C2-H-208) shifts the headings before the first of these transforms runs, so
 `minLevel`, `maxLevel` and `levels` name the shifted levels: with `headingShift: 1`, `headingPermalinks({ levels: [1] })`

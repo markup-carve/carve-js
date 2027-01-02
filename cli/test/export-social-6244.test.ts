@@ -15,4 +15,10 @@ describe('render --to markdown --social (carve-php#6244)', () => {
     expect(cli(['render', '--to', 'markdown', '--social', '{"mentionUrl":"/people/{name}","tagUrl":"/t/{name}"}'], '@alice #bug\n'))
       .toMatchObject({ status: 0, stdout: '[@alice](/people/alice) [#bug](/t/bug)\n' })
   })
+
+  it.each(['plain', 'ansi'])('is refused for %s, which writes no link', (target) => {
+    const refused = cli(['render', '--to', target, '--social', '{"mentionUrl":"/people/{name}"}'], '@alice\n')
+    expect(refused).toMatchObject({ status: 2, stdout: '' })
+    expect(refused.stderr).toContain('option social')
+  })
 })
