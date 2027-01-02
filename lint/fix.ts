@@ -368,7 +368,7 @@ function select(found: readonly Candidate[]): Candidate[] {
  * `left` takes the starts of the findings that stay as written.
  */
 function holding(bytes: Uint8Array, found: readonly Candidate[], left: Set<number>): Verified | null {
-  const fences = found.filter(({ rule }) => rule === 'fence-title-syntax')
+  const fences = found.filter(({ rule }) => rule === FENCE)
   return verified(bytes, fences.length === 0 ? select(found) : sameTreeFixes(bytes, fences, left), left)
 }
 
@@ -435,6 +435,12 @@ export function fixOptions(options: LintOptions): LintOptions {
 
 const MAX_PASSES = 10
 const BULLET = 'djot-plus-bullet'
+const FENCE = 'fence-title-syntax'
+
+/** The passes that count toward the limit. One that moves fence options exposes no other finding, so it does not. */
+function counted(batches: readonly Batch[]): Batch[] {
+  return batches.filter(({ chosen }) => chosen[0]?.rule !== FENCE)
+}
 
 /** A pass counts its fixes in a map; `fixSource` turns the total into the record of `FixResult`. */
 interface PassCounts { output: string, applied: Map<string, number> }
@@ -485,11 +491,12 @@ function runPasses(source: string, settings: LintOptions, withheld: Withheld, or
   let kept: ProtectedText | null = withheld.text
   let bytes: Uint8Array = encoder.encode(source)
   let findings: readonly Diagnostic[] = original
-  for (let pass = 0; pass < MAX_PASSES && kept !== null; pass++) {
+  for (let pass = 0; pass < MAX_PASSES && kept !== null;) {
     const text: ProtectedText = kept
     const current: Marks = marks
     const found = candidates(bytes, findings, settings).filter((candidate) => allowed(candidate, { ...withheld, marks: current }, text))
     if (found.length === 0) break
+    if (!found.some(({ rule }) => rule === FENCE)) pass++
     const spanless = new Set<number>()
     const batch = quiet(bytes, holding(bytes, found, spanless), findings, settings)
     marks = new Set([...marks, ...spanless])
@@ -539,7 +546,7 @@ function excludeIncomplete(result: RunResult, { keys: excluded, rules }: Withhel
     grew = true
   }
   if (!grew) return false
-  for (const rule of limit.exhausted(result.batches[MAX_PASSES - 1]?.chosen, incomplete)) rules.add(rule)
+  for (const rule of limit.exhausted(counted(result.batches)[MAX_PASSES - 1]?.chosen, incomplete)) rules.add(rule)
   return true
 }
 
@@ -609,7 +616,7 @@ class ClosedPass {
   /** C2-T-049: a `+` that opens no item with `-` either holds back no other bullet. The other rules are fixed first. */
   #excludesIncomplete(result: RunResult): boolean {
     const { applied, batches } = result
-    if (batches.length === MAX_PASSES) this.#bullets = 'unfinished'
+    if (counted(batches).length === MAX_PASSES) this.#bullets = 'unfinished'
     const bullets = applied.has(BULLET) && this.#bullets !== 'unfinished'
     const alone = bullets && applied.size === 1
     const before = new Set(this.#withheld.keys)

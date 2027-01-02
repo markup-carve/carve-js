@@ -64,6 +64,11 @@ it.each([
   ['a task box', '- [!] ```js {1}\n      run()\n      ```\n', '- [!] {data-highlight=1}\n      ```js\n      run()\n      ```\n'],
   ['a task box with attributes', '1.{.a} [x] ```js {1}\n           run()\n           ```\n',
     '1.{.a} [x] {data-highlight=1}\n           ```js\n           run()\n           ```\n'],
+  ['item attributes in single quotes', "-{title='a } b'} ```js {1}\n  run()\n  ```\n",
+    "-{title='a } b'} {data-highlight=1}\n                 ```js\n  run()\n  ```\n"],
+  ['a task box behind two spaces', 'A.  [x] ```js {1}\n        run()\n        ```\n',
+    'A.  [x] {data-highlight=1}\n        ```js\n        run()\n        ```\n'],
+  ['a line of a nonbreaking space', '\u00a0\n```js {1}\na\n```\n', '\u00a0\n\n{data-highlight=1}\n```js\na\n```\n'],
   ['a footnote', 'A[^n]\n\n[^n]: ```js {1}\n      run()\n      ```\n', 'A[^n]\n\n[^n]: {data-highlight=1}\n      ```js\n      run()\n      ```\n'],
 ])('keeps the tree when it moves the options of a fence at %s', (_name, source, fixed) => {
   expect(fixSource(source, {})).toEqual({ output: fixed, applied: { 'fence-title-syntax': 1 } })
@@ -75,4 +80,11 @@ it('fixes each fence of a document on its own', () => {
   const heading = '== H\n  ```js {2}\n  b\n  ```\n\n'
   expect(fixSource(good + heading + good, {}).output).toBe('{data-highlight=1}\n```js\na\n```\n\n'
     + '== H\n\n  {data-highlight=2}\n  ```js\n  b\n  ```\n\n{data-highlight=1}\n```js\na\n```\n\n')
+})
+
+it('leaves the passes of the other rules to them', () => {
+  const settings = { rules: { 'djot-plus-bullet': 'on' as const } }
+  const source = '+ + ```diff {1}\n    + added\n    ```\n\n'.repeat(5)
+  expect(fixSource(source, settings)).toEqual({ output: '- - {data-highlight=1}\n    ```diff\n    + added\n    ```\n\n'.repeat(5),
+    applied: { 'djot-plus-bullet': 10, 'fence-title-syntax': 5 } })
 })

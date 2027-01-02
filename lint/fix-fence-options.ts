@@ -1,5 +1,6 @@
 // The fix of `fence-title-syntax` (C2-T-049): the line options of a fence move to an attribute line of the same code block.
 import { forEachSlot, type Node } from '../src/ast.ts'
+import { emptyMemo, readAttributeBlock } from '../src/attributes.ts'
 import { fenceLineOptions, fenceLineAttributeParts } from '../src/fence-line-options.ts'
 import { parse } from '../src/index.ts'
 import { type Edit, type Region } from './fix-map.ts'
@@ -39,8 +40,22 @@ function spanAround(spans: readonly FenceSpan[], at: number): FenceSpan | undefi
   return span !== undefined && span.end > at ? span : undefined
 }
 
-// A list marker with its attributes and its task box (C2-B-046, C2-B-101), or the marker of a footnote or a description.
-const MARKER = /(?:[-+*.]|[0-9]+[.)]|[A-Za-z]+[.)]|:|\[\^(?:\\.|[^\]\\])*\]:)(?:\{(?:"(?:\\.|[^"\\])*"|[^"}])*\})* (?:\[[ xX_/!\->?]\] )?/uy
+/** A list marker, or the marker of a footnote or a description. */
+const MARKER = /[-+*.]|[0-9]+[.)]|[A-Za-z]+[.)]|:|\[\^(?:\\.|[^\]\\])*\]:/uy
+/** What follows a marker and its attributes: its spaces and the box of a task (C2-B-046). */
+const TASK = / +(?:\[[ xX_/!\->?]\] )?/uy
+
+function matchEnd(pattern: RegExp, text: string, at: number): number {
+  pattern.lastIndex = at
+  return pattern.test(text) ? pattern.lastIndex : -1
+}
+
+/** The end of the marker at `at` with its attributes (C2-B-101), its spaces and its task box, or -1. */
+function markerEnd(prefix: string, at: number): number {
+  let end = matchEnd(MARKER, prefix, at)
+  while (end > 0 && prefix[end] === '{') end = readAttributeBlock(prefix, end, prefix.length, emptyMemo(), null)
+  return end > 0 ? matchEnd(TASK, prefix, end) : -1
+}
 
 /** The prefix of the next line in the containers that `prefix` opens or continues, or null where it holds other text. */
 function continuationOf(prefix: string): string | null {
@@ -52,11 +67,10 @@ function continuationOf(prefix: string): string | null {
       at++
       continue
     }
-    MARKER.lastIndex = at
-    const marker = MARKER.exec(prefix)?.[0]
-    if (marker === undefined) return null
-    result += ' '.repeat([...marker].length)
-    at += marker.length
+    const end = markerEnd(prefix, at)
+    if (end < 0) return null
+    result += ' '.repeat([...prefix.slice(at, end)].length)
+    at = end
   }
   return result
 }
@@ -101,7 +115,7 @@ function insertions(bytes: Uint8Array, lineStart: number, prefix: string,
     return { edits: [insert(line), { start: lineStart, end, text: continuation }], other: null }
   }
   const direct = [insert(line)]
-  if (previousLine(bytes, lineStart).text.trim() === '') return { edits: direct, other: null }
+  if (/^[ \t]*$/u.test(previousLine(bytes, lineStart).text)) return { edits: direct, other: null }
   const apart = [insert(`${prefix.trimEnd()}${eol}${line}`)]
   return prefix === '' ? { edits: apart, other: direct } : { edits: direct, other: apart }
 }
