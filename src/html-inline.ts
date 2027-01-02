@@ -345,7 +345,7 @@ function* carrierLink(r: Render, node: LinkNode, writer: ParentWriter): ParentWr
 function* profileLink(node: LinkNode, r: Render): ParentWriter {
   const href = renderDestination(node).href
   if (href !== undefined && r.resolution.goneTargets?.has(href) === true) {
-    const frozen = Object.values(node.data ?? {}).map(frozenHeadingUse).find((use) => use !== undefined)
+    const frozen = frozenHeadingUse(node)
     if (frozen?.kind === 'xref') return escapeText(`</#${frozen.key}>`)
     if (frozen?.kind === 'reference') {
       const source = { ...node, ...(frozen.form === undefined ? {} : { refForm: frozen.form }) }
