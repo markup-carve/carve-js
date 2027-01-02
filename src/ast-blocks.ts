@@ -705,12 +705,13 @@ export function inlineContent(text: string, cutsLabels = false): Inline[] {
 }
 
 /** `source` is the source as given, of which offsets count the bytes; `ctx.src` is the text that was read. */
-function buildDocument(ctx: TreeContext, root: BlockNode, source: string, sourceByteLength: number, ascii?: boolean): ParsedTree {
+function buildDocument(ctx: TreeContext, root: BlockNode, source: string, sourceByteLength: number, ascii: boolean | undefined,
+  startsFile: boolean): ParsedTree {
   const src = ctx.src
   const children = buildChildren(ctx, root.children!, FLOW_PLAIN, DOCUMENT_BUILDERS)
   const document: DocumentNode = { type: 'document', astVersion: AST_VERSION, children }
   document.srcByteLength = sourceByteLength
-  if (ctx.positions) finishPositions(document, source, ascii)
+  if (ctx.positions) finishPositions(document, source, ascii, startsFile)
   const facts: ParseFacts = {
     sourceNames: ctx.sourceNames,
     resolvableLeaves: ctx.resolvableLeaves,
@@ -772,7 +773,8 @@ export function buildSource(
       sourceNames: collectSourceNames ? new Map() : null, includes: [], snippets: false, snippetUses: false,
     }
     // The length of a byte input counts bytes that the decoded text may not hold.
-    return buildDocument(ctx, root, src, sourceByteLength, byteLength == null ? sourceByteLength === src.length : undefined)
+    return buildDocument(ctx, root, src, sourceByteLength, byteLength == null ? sourceByteLength === src.length : undefined,
+      frontmatterOpens)
   } finally {
     releaseInlineState(inline)
     releaseState(blocks)

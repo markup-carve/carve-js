@@ -14,7 +14,7 @@ import type { DiagnosticCode } from './diagnostic-codes.ts'
 import { utf8Length } from './positions.ts'
 import {
   AUTHORED_DEFINITIONS, carryNodeMarks, COPY_SCOPE, DEEP_VIEWS, MARKED_VIEWS, SNIPPET_BUDGETS, type SnippetBudget, SNIPPET_CARRIERS,
-  SNIPPET_MARKS, type SnippetCarrier, TRANSFORM_DEFINITIONS,
+  SNIPPET_MARKS, SNIPPET_WRAPPERS, type SnippetCarrier, TRANSFORM_DEFINITIONS,
 } from './snippet-marks.ts'
 import { type CoreReader, coreWrapper, detachFallback, extensionSnippets, isExtension } from './snippet-core.ts'
 import { snippetUseSpelling } from './snippets.ts'
@@ -351,26 +351,39 @@ function refusal(pass: Pass, entry: SnippetEntry | undefined): 'snippet-unresolv
 interface CopySize { count: number, bytes: number }
 
 interface Shape extends CopySize {
-  attrs: Attrs | undefined
+  fields: WrapperFields | undefined
   /** The one copy node that carries the carriers itself, or null. */
   single: Node | null
   wraps: boolean
 }
 
-/** How the copy of `definition` stands at `use`: on its own, or in a wrapper, with its count and bytes (C2-N-094). */
-function shapeOf(pass: Pass, use: SnippetUseNode, definition: SnippetDefinitionNode, copy: Copy): Shape {
-  const attrs = definition.attrs === undefined ? undefined : structuredClone(definition.attrs)
-  // C2-H-215: under roundtrip a copy that renders as one element carries the carriers itself; any other gets a span.
-  const single = use.mode === 'inline' && attrs === undefined && pass.settings.roundtrip && copy.nodes.length === 1 &&
-    rendersAsOne(copy.nodes[0]!, pass.registry, pass.extensions) ? copy.nodes[0]! : null
-  const wraps = use.mode === 'block' || attrs !== undefined || (pass.settings.roundtrip && single === null)
-  const bytes = copy.bytes + (wraps ? wrapperBytes(use, attrs) : 0)
-  return { attrs, single, wraps, count: copy.count + (wraps ? 1 : 0), bytes }
+type WrapperFields = Pick<SnippetDefinitionNode, 'attrs' | 'lang' | 'dir'>
+
+/** C2-H-214: what the wrapper of a copy takes from its definition, or undefined where that has nothing to give. */
+function wrapperFields({ attrs, lang, dir }: SnippetDefinitionNode): WrapperFields | undefined {
+  if (attrs === undefined && lang === undefined && dir === undefined) return undefined
+  const fields: WrapperFields = {}
+  if (attrs !== undefined) fields.attrs = structuredClone(attrs)
+  if (lang !== undefined) fields.lang = lang
+  if (dir !== undefined) fields.dir = dir
+  return fields
 }
 
-function wrapperBytes(use: SnippetUseNode, attrs: Attrs | undefined): number {
-  let bytes = utf8Length(use.mode === 'block' ? 'paragraph' : 'span') + opaqueBytes(attrs?.classes, false)
-  for (const pair of attrs?.keyValues ?? []) bytes += utf8Length(pair[0]) + utf8Length(pair[1])
+/** How the copy of `definition` stands at `use`: on its own, or in a wrapper, with its count and bytes (C2-N-094). */
+function shapeOf(pass: Pass, use: SnippetUseNode, definition: SnippetDefinitionNode, copy: Copy): Shape {
+  const fields = wrapperFields(definition)
+  // C2-H-215: under roundtrip a copy that renders as one element carries the carriers itself; any other gets a span.
+  const single = use.mode === 'inline' && fields === undefined && pass.settings.roundtrip && copy.nodes.length === 1 &&
+    rendersAsOne(copy.nodes[0]!, pass.registry, pass.extensions) ? copy.nodes[0]! : null
+  const wraps = use.mode === 'block' || fields !== undefined || (pass.settings.roundtrip && single === null)
+  const bytes = copy.bytes + (wraps ? wrapperBytes(use, fields) : 0)
+  return { fields, single, wraps, count: copy.count + (wraps ? 1 : 0), bytes }
+}
+
+function wrapperBytes(use: SnippetUseNode, fields: WrapperFields | undefined): number {
+  let bytes = utf8Length(use.mode === 'block' ? 'paragraph' : 'span') + opaqueBytes(fields?.attrs?.classes, false) +
+    utf8Length(fields?.lang ?? '') + utf8Length(fields?.dir ?? '')
+  for (const pair of fields?.attrs?.keyValues ?? []) bytes += utf8Length(pair[0]) + utf8Length(pair[1])
   return bytes
 }
 
@@ -399,7 +412,7 @@ function admits(pass: Pass, list: Node[], at: number, use: SnippetUseNode, shape
 /** The nodes that stand in place of `use`, the carriers set on the node that holds them. */
 function placedNodes(pass: Pass, use: SnippetUseNode, entry: SnippetEntry, copy: Copy, shape: Shape, n: number): Node[] {
   const carrier: SnippetCarrier = { n, mode: use.mode, name: use.name, include: entry.include !== null,
-    carrierOnly: use.mode === 'inline' && shape.attrs === undefined }
+    carrierOnly: use.mode === 'inline' && shape.fields === undefined }
   if (!shape.wraps) {
     if (shape.single !== null) SNIPPET_CARRIERS.set(shape.single, carrier)
     return copy.nodes
@@ -407,8 +420,9 @@ function placedNodes(pass: Pass, use: SnippetUseNode, entry: SnippetEntry, copy:
   const wrapper = { type: use.mode === 'block' ? 'paragraph' : 'span', children: copy.nodes } as unknown as Node
   // C2-H-214: the paragraph of a block use is the use's own element and carries its line; the copy has no position.
   if (use.mode === 'block' && use.pos !== undefined) wrapper.pos = use.pos
-  if (shape.attrs !== undefined) wrapper.attrs = shape.attrs
+  Object.assign(wrapper, shape.fields)
   if (pass.settings.roundtrip) SNIPPET_CARRIERS.set(wrapper, carrier)
+  if (use.mode === 'inline' && shape.fields !== undefined && shape.fields.attrs === undefined) SNIPPET_WRAPPERS.add(wrapper)
   return [wrapper]
 }
 

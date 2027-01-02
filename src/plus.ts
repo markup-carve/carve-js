@@ -281,10 +281,14 @@ export function startMergedLine(state: BlockState, lineStart: number): void {
   cursor.prefixColumn = plus.column
 }
 
-/** After a region line: the target opens with the first line that is no comment and leaves no attribute line pending. */
+/**
+ * After a region line: the target opens with the first line that is no comment and leaves no attribute line pending in the
+ * host. One that pends deeper stands in the container the line opened, which is the target (C2-B-250).
+ */
 export function noteRegionLine(state: BlockState, commentOnly: boolean): void {
   const plus = state.plus
-  if (plus.opened || commentOnly || state.above.attributesDepth !== NO_DEPTH) return
+  const pending = state.above.attributesDepth
+  if (plus.opened || commentOnly || (pending !== NO_DEPTH && pending <= plus.host + 1)) return
   plus.opened = true
   const record = plus.records.at(-1)
   if (record?.marker === true) record.prefix = notePrefix(state, plus.host)

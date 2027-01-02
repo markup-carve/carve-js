@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { type IncludeAnswer, lint, parseWithDiagnostics } from '../public/index.ts'
+import { type IncludeAnswer, type IncludeNode, lint, parse, parseWithDiagnostics, render } from '../public/index.ts'
 
 const encoder = new TextEncoder()
 
@@ -24,4 +24,14 @@ it('carve-js#7070: lint and parseWithDiagnostics place a finding of the included
   const found = places(lint('{{ s.crv }}\n', { includes }))
   expect(found).toHaveLength(1)
   expect(found).toEqual(places(parseWithDiagnostics('{{ s.crv }}\n', { includes }).diagnostics))
+})
+
+it.each([
+  ['a selected line', '{{ s.crv @lines:2-2 }}\n', 'x\n\uFEFF= Title\n', 2, 2],
+  ['a second mark at the start of the file', '{{ s.crv }}\n', '\uFEFF\uFEFF= Title\n', 1, 3],
+])('C2-B-165, C2-N-034: a U+FEFF that is not at the start of the file is content: %s', (_name, page, text, line, offset) => {
+  const includes = { file: 'p.crv', resolver: (): IncludeAnswer => ({ id: 's.crv', text }) }
+  expect(render(page, { includes })).toBe('<p>\uFEFF= Title</p>')
+  const [include] = parse(page, { includes, positions: true }).children
+  expect((include as IncludeNode).children?.[0]?.pos).toMatchObject({ startLine: line, startColumn: 1, startOffset: offset, endColumn: 9 })
 })

@@ -215,6 +215,8 @@ describe('caption numbering', () => {
     // An index entry in the label gives nothing, as in a heading.
     expect(captions([figure('Figure :index[e] #'), figure('Figure #')].join('\n'))).toEqual(['Figure <span class="ext-index">e</span> 1', 'Figure 2'])
     expect(captions([figure(':fig: #'), figure('Figure #')].join('\n'), { symbols: { fig: 'Figure' } })).toEqual(['Figure 1', 'Figure 2'])
+    expect(captions([figure(':badge[:fig:] #'), figure('Figure #'), figure('#')].join('\n'), { symbols: { fig: 'Figure' } }))
+      .toEqual(['<span class="ext-badge">Figure</span> 1', 'Figure 2', '1'])
   })
 
   it('C2-H-149: each key has its own count from 1, the block under the caption selects nothing, and a caption without a mark takes none', () => {

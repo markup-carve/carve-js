@@ -186,6 +186,8 @@ interface Cursor {
   column: number
   /** Where the walk left each line, once it has gone back to one: a joined cell takes its fragments from line to line. */
   left: Map<number, LinePlace> | null
+  /** Whether the source starts a file, so a U+FEFF at its start is a byte-order mark. */
+  startsFile: boolean
 }
 
 interface LinePlace {
@@ -231,7 +233,7 @@ function seek(cursor: Cursor, target: number): void {
   }
   const src = cursor.src
   // C2-B-165: a byte-order mark takes no column; its bytes still count.
-  if (cursor.offset === 0 && target > 0 && src.charCodeAt(0) === BYTE_ORDER_MARK) {
+  if (cursor.startsFile && cursor.offset === 0 && target > 0 && src.charCodeAt(0) === BYTE_ORDER_MARK) {
     cursor.bytes += unitBytes(src, 0)
     cursor.offset = 1
   }
@@ -277,11 +279,11 @@ function placeAll(cursor: Cursor, nodes: readonly Node[]): void {
 
 /**
  * Replaces the string offsets the tree builder stored in every `pos` by the six integers of C2-A-140. `ascii` tells
- * whether `src` is ASCII, for a caller that knows it.
+ * whether `src` is ASCII, for a caller that knows it, and `startsFile` is false for lines selected from a file.
  */
-export function finishPositions(root: Node, src: string, ascii = isAscii(src)): void {
+export function finishPositions(root: Node, src: string, ascii = isAscii(src), startsFile = true): void {
   const table = ascii ? asciiLineTable(src) : lineTable(src)
-  placeNode({ src, table, line: 0, offset: 0, bytes: 0, column: 1, left: null }, root)
+  placeNode({ src, table, line: 0, offset: 0, bytes: 0, column: 1, left: null, startsFile }, root)
 }
 
 /** The second byte range a lead byte allows, and the length of its sequence (WHATWG UTF-8 decode). */

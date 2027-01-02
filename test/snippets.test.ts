@@ -369,6 +369,17 @@ describe('named snippets', () => {
     expect(format(src)).toBe('{$v}: \\_e_ \\~s~\n\n{{ $v }}\n')
   })
 
+  it('C2-A-037, C2-H-214: the language of a definition goes on the element around each copy', () => {
+    const src = '{$n :de}: Hallo\n\n{$b .badge :fr}: *Salut*\n\nA {{ $n }} {{ $b }}.\n\n{{ $n }}\n'
+    expect(render(src)).toBe(
+      '<p>A <span lang="de">Hallo</span> <span class="badge" lang="fr"><strong>Salut</strong></span>.</p>\n<p lang="de">Hallo</p>')
+    expect(render('{$n :de}: *Hallo*\n\nA {{ $n }}\n', { roundtrip: true })).toContain(
+      '<p>A <span lang="de" data-carve-snippet="1:inline:$n"><strong>Hallo</strong></span></p>')
+    const tree = structuredClone(parse('{$n}: Hallo\n\nA {{ $n }}\n'))
+    ofType(tree.children[0], 'snippet_definition').dir = 'rtl'
+    expect(renderTree(resolveTree(tree))).toBe('<p>A <span dir="rtl">Hallo</span></p>')
+  })
+
   it('C2-H-016, C2-H-214: the paragraph of a block use carries the line the use starts on, its copy none', () => {
     const src = '{$v .c}: 1\n\nA {{ $v }}.\n\n{{ $v }}\n\n{{ $nope }}\n'
     expect(render(src, { sourceLines: true })).toBe(

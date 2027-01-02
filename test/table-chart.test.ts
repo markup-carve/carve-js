@@ -174,6 +174,11 @@ describe('refusals', () => {
     ['no data column', '{chart=bar}\n|= a |\n| x |\n', 'the table has no data column', '|= a |'],
     ['no data row', '{chart=bar}\n|= a |= b |\n', 'the table has no data row', '{chart=bar}'],
     ['a short row', `{chart=bar}\n${head}| x | 1 |\n`, 'row 2 has another number of cells than the header row', '| x | 1 |'],
+    // C2-X-091: the first cell or row in document order, whatever condition it breaks.
+    ['a bad number above a merged cell', '{chart=bar}\n|= a |= b |\n| x | TBD |\n| y | < |\n', 'row 2, column 2 is not a plain number', ' TBD '],
+    ['a bad number above a second header row', '{chart=bar}\n|= a |= b |\n| x | TBD |\n|= c |= d |\n', 'row 2, column 2 is not a plain number', ' TBD '],
+    ['a merged cell above a short row', `{chart=bar}\n${head}| x | 1 | < |\n| y | 1 |\n`, 'row 2, column 2 is a merged cell', ' 1 '],
+    ['a short row above a bad number', `{chart=bar}\n${head}| y | 1 |\n| x | no | 1 |\n`, 'row 2 has another number of cells than the header row', '| y | 1 |'],
     ['a second pie column', `{chart=pie}\n${head}| x | 1 | 2 |\n`, 'row 1, column 3 is a second data column of a pie chart', '= c'],
   ])('keeps a table with %s and names the place', (_name, source, reason, place) => {
     const { html, diagnostics } = run(source)
@@ -189,6 +194,13 @@ describe('refusals', () => {
     const source = `> ${table('chart=bar', 'no').trimEnd().replace(/\n/g, '\n> ')}\n\n- a\n\n  ${table('chart=bar', 'no').trimEnd().replace(/\n/g, '\n  ')}\n`
     expect(run(source).html).toBe(render(source))
     expect(run(source, {}, { sourceLines: true }).html).toBe(render(source, { sourceLines: true }))
+  })
+
+  it('C2-X-091: reads the text of a snippet use whose definition has a language', () => {
+    for (const settings of [{}, { roundtrip: true }]) {
+      expect(run('{$n :de}: 5\n\n{chart=bar}\n|= a |= b |\n| x | {{ $n }} |\n', {}, settings).html).toContain('"data":[5]')
+      expect(run('{chart=bar}\n|= a |= b |\n| x | [5]{:de} |\n', {}, settings).html).not.toContain('chart-figure')
+    }
   })
 
   it('counts a header row of the body', () => {

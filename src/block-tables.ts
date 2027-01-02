@@ -60,7 +60,9 @@ export function tableLine(state: BlockState, end: number): boolean {
   // C2-B-184, C2-B-185: a fragment is plain text for the cell of its column in the row above.
   writeEvent(state, eventTag(ENTER, ROW, FLAG_CONTINUATION), cursor.pos, 0)
   let start = cursor.pos + 1
-  for (const stop of separatorPipes(src, start, last + 1)) {
+  const stops = separatorPipes(src, start, last + 1)
+  if (state.leaf.tableHeadOpen) formHeadCells(state.leaf, stops.length)
+  for (const stop of stops) {
     const content = skipSpaces(src, start, stop)
     writeEvent(state, eventTag(ENTER, CELL, 0), start, 0)
     writeEvent(state, SPAN_TAG, content, trimEnd(src, content, stop))
@@ -70,6 +72,17 @@ export function tableLine(state: BlockState, end: number): boolean {
   writeEvent(state, eventTag(EXIT, ROW, 0), end, 0)
   state.contentEnd = end
   return true
+}
+
+/** C2-B-176: fragments past the last column add cells to the head row above, which a `^` of the next row can join. */
+function formHeadCells(leaf: BlockState['leaf'], columns: number): void {
+  if (columns <= leaf.tableWidths.length) return
+  // C2-B-178: a data cell ends the head above its row.
+  if (leaf.tableHeadLimit < 0 && !leaf.tableFormedHeader) {
+    leaf.tableHeadRows--
+    leaf.tableHeadOpen = false
+  }
+  while (leaf.tableWidths.length < columns) leaf.tableWidths.push(1)
 }
 
 /** Writes the row at the cursor, whose closing pipe is at `closing`. The aux of a row is the offset of its attribute. */
@@ -103,6 +116,7 @@ function writeRow(state: BlockState, closing: number, end: number): void {
     if (leaf.tableHeadOpen) leaf.tableHeadRows++
   }
   leaf.tableWidths = head.starts.map((start, column) => start === column ? head.widths[start]! : 0)
+  leaf.tableFormedHeader = cells.every((flags) => (flags & (FLAG_HEADER | FLAG_SPAN_LEFT)) !== 0)
 }
 
 /** The head test of one row (C2-B-178): its cells counted, and for each column the start of the cell that covers it. */

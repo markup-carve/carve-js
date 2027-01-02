@@ -62,6 +62,8 @@ export interface OpenLeaf {
   tableFooterRows: number
   tableHeadEndsAtFoot: boolean
   tableWidths: number[]
+  /** C2-B-176: whether a cell that a continuation row adds to the last head row is a header cell. */
+  tableFormedHeader: boolean
 }
 
 /**
@@ -146,6 +148,7 @@ export interface PlusState {
 
 export interface BlockState {
   src: string
+  /** Whether the source starts a file, so its line 1 may hold a byte-order mark and open frontmatter. */
   frontmatterOpens: boolean
   /** The colon run most recently probed on this line. */
   divRunPos: number
@@ -202,7 +205,7 @@ function createState(): BlockState {
       kind: NO_LEAF, start: 0, end: 0, lines: 0, column: 0, definitionTail: 0, fenceChar: 0, fenceLength: 0, fenceColumn: 0, raw: false,
       stanzaOpen: false, commentRun: 0, commentColumn: 0,
       tableHeadRows: 0, tableHeadOpen: false, tableHeadLimit: -1, tableRows: 0, tableFooterRows: 0, tableHeadEndsAtFoot: false,
-      tableWidths: [],
+      tableWidths: [], tableFormedHeader: false,
     },
     above: {
       blankCount: 0, captionDepth: NO_DEPTH, attributesDepth: NO_DEPTH, attributesStart: 0, attributesEnd: 0, attributesEvent: 0,

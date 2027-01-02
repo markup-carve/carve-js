@@ -507,9 +507,9 @@ it('keeps the double stars of a restored paragraph across adjacent text nodes', 
 })
 
 it.each([
-  ['| a | b |\n| ^ | c |\n+ more | d |\n', '| a more | b |\n| ^ | c |\n+ | d |\n'],
-  ['| a |\n| ^ |\n| ^ |\n+ more |\n+ text |\n', '| a more text |\n| ^ |\n| ^ |\n+ |\n+ |\n'],
-  ['| /a |\n| ^ |\n+ b/ |\n', '| \\/a b/ |\n| ^ |\n+ |\n'],
+  ['| a | b |\n| ^ | c |\n+ more | d |\n', '| a | b |\n| ^ | c |\n+ more | d |\n'],
+  ['| a |\n| ^ |\n| ^ |\n+ more |\n+ text |\n', '| a |\n| ^ |\n| ^ |\n+ more |\n+ text |\n'],
+  ['| /a |\n| ^ |\n+ b/ |\n', '| /a |\n| ^ |\n+ b/ |\n'],
   ['| /a | \\/x y/ |\n| ^ | ^ |\n+ b/ | z |\n^ \\---->\n', '| /a | \\/x y/ |\n| ^ | ^ |\n+ b/ | z |\n^ \\---->\n'],
 ])('checks escapes against the selected row layout in %j', (input, expected) => {
   expect(formatWithDiagnostics(input)).toMatchObject({ source: expected, diagnostics: [] })
