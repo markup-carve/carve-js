@@ -1,8 +1,9 @@
 // renderDiff: writing one node of a resolved tree as the ordinary render writes it at its place.
-import { type BlockQuoteNode, type DocumentNode, forEachSlot, type ListItemNode, type ListNode, type Node } from './ast.ts'
+import { type BlockQuoteNode, type DocumentNode, forEachSlot, type ListItemNode, type ListNode, type Node, type TableNode } from './ast.ts'
 import { renderTree, type ResolvedTree } from './api.ts'
 import { FRAGMENT_DEPTHS } from './html.ts'
 import { RAW_WRITTEN } from './html-extensions.ts'
+import { HIDDEN_RAW } from './html-inline.ts'
 import { indentHtml, type NestedBodies } from './render-diff-layout.ts'
 import { inert } from './render-diff-inert.ts'
 import { isIncludedDefinition } from './render-diff-notes.ts'
@@ -43,6 +44,11 @@ export function fragment(document: PlacedTree, node: Node, _options: RenderOptio
   return deleted ? inert(html) : html
 }
 
+/** A table whose raw inline HTML is told apart from the tags of its cells, until `shownRaw` shows it. */
+export function tableFragment(document: PlacedTree, table: TableNode): string {
+  return placedFragment(document, table, 0, true)
+}
+
 /** `node` with other children, and the marks beside the tree that its tags read. */
 function holding<T extends Node>(node: T, children: readonly Node[]): T {
   const copy: T = { ...node, children }
@@ -68,7 +74,7 @@ export function shell<T extends ListNode | ListItemNode | BlockQuoteNode>(docume
   return holding(node, children)
 }
 
-export function placedFragment(document: PlacedTree, node: Node, depth: number): string {
+export function placedFragment(document: PlacedTree, node: Node, depth: number, hidesRaw = false): string {
   // A document writes them in their runs, a container nowhere.
   if (isIncludedDefinition(node, document.included)) return ''
   // Another place matters to renderers alone, and raw HTML would lose its columns on the way back.
@@ -77,6 +83,7 @@ export function placedFragment(document: PlacedTree, node: Node, depth: number):
   const input: ResolvedTree = { ...document, document: { ...document.document, children } as DocumentNode,
     resolution: { ...document.resolution, notes: [] } }
   carrySnippetBudget(document.document, input.document)
+  if (hidesRaw) HIDDEN_RAW.add(input.document)
   if (depth + base > 0) FRAGMENT_DEPTHS.set(input.document, depth + base)
   const html = keepNode(document, node, () => renderTree(input))
   const indent = '  '.repeat(depth + base)

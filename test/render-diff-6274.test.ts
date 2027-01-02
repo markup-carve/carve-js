@@ -3,7 +3,7 @@ import cases from '../data/conformance/diff-render.json'
 import { listTable } from '../extensions/blocks/list-table.ts'
 import { glossary } from '../src/extensions/glossary.ts'
 import {
-  element, fragment, type OutputNode, parse, type ParseOptions, type Profile, render, renderDiff, type RenderOptions, text,
+  decodeTree, element, fragment, type OutputNode, parse, type ParseOptions, type Profile, render, renderDiff, type RenderOptions, text,
 } from '../src/index.ts'
 import { importDocument } from '../public/index.ts'
 
@@ -418,5 +418,68 @@ describe('renderDiff: a raw input in an ordinary item is content, not a checkbox
   it('marks only the changed text around an equal raw input', () => {
     expect(renderDiff(parse(`- old ${raw} tail\n`), parse(`- new ${raw} tail\n`), { rawHtml: true }))
       .toBe('<ul>\n  <li><del class="carve-diff">old</del><ins class="carve-diff">new</ins> <input> tail</li>\n</ul>')
+  })
+})
+
+describe('renderDiff of the rows and bodies of a table (C2-H-220)', () => {
+  const bodies = (...rows: string[]): string => `{body-rows="${rows.map(() => 1).join(',')}"}\n${rows.map((row) => `| ${row} |\n`).join('')}`
+  const body = (...rows: string[]): string => `  <tbody>\n${rows.map((cells) => `    <tr>${cells}</tr>\n`).join('')}  </tbody>\n`
+  const table = (...groups: string[]): string => `<table>\n${groups.join('')}</table>`
+  const del = (html: string): string => `<del class="carve-diff">${html}</del>`
+  const ins = (html: string): string => `<ins class="carve-diff">${html}</ins>`
+  const diff = (before: string, after: string): string => renderDiff(parse(before), parse(after), { rawHtml: true })
+
+  it.each([
+    ['a row under a combined span', '| North | < |\n| Oslo | Bergen |\n', '| North | < |\n| ^ | < |\n',
+      table(body(`<td colspan="2">${del('North')}</td><td rowspan="2" colspan="2">${ins('North')}</td>`,
+        `<td>${del('Oslo')}</td><td>${del('Bergen')}</td>`))],
+    ['a row of one column under a span', '| North |\n| Oslo |\n', '| North |\n| ^ |\n',
+      table(body(`<td>${del('North')}</td><td rowspan="2">${ins('North')}</td>`, `<td>${del('Oslo')}</td>`))],
+    ['a cell in the second body', bodies('a', 'b'), bodies('a', 'c'),
+      table(body('<td>a</td>'), body(`<td>${del('b')}${ins('c')}</td>`))],
+    ['an added body', bodies('a', 'c'), bodies('a', 'b', 'c'),
+      table(body('<td>a</td>'), body(`<td>${ins('b')}</td>`), body('<td>c</td>'))],
+    ['a removed body', bodies('a', 'b', 'c'), bodies('b', 'c'),
+      table(body(`<td>${del('a')}</td>`), body('<td>b</td>'), body('<td>c</td>'))],
+    ['a moved body', bodies('a', 'b'), bodies('b', 'a'),
+      table(body(`<td>${ins('b')}</td>`), body('<td>a</td>'), body(`<td>${del('b')}</td>`))],
+    ['head, body and foot', '{header-rows=1 body-rows="1,1"}\n| h |\n| a |\n| b |\n', '{body-rows="1,1" footer-rows=1}\n| a |\n| c |\n| f |\n',
+      table(`  <thead>\n    <tr><td>${del('h')}</td></tr>\n  </thead>\n`, body('<td>a</td>'), body(`<td>${del('b')}${ins('c')}</td>`),
+        `  <tfoot>\n    <tr><td>${ins('f')}</td></tr>\n  </tfoot>\n`)],
+    ['a cell beside raw table tags', '| a `</td><td>`{=html} | b |\n', '| a `</td><td>`{=html} | c |\n',
+      table(body(`<td>a </td><td></td><td>${del('b')}${ins('c')}</td>`))],
+  ])('marks %s', (_name, before, after, html) => {
+    expect(diff(before, after)).toBe(html)
+  })
+
+  const tree = (columns: number, ...groups: object[]): ReturnType<typeof decodeTree> => decodeTree(JSON.stringify({ type: 'document',
+    astVersion: '3.0', children: [{ type: 'table', columns: Array(columns).fill({ type: 'table_column' }), children: groups }] }))
+  const row = (...cells: (string | object)[]): object => ({ type: 'table_row', children: cells.map((cell) => ({ type: 'table_cell', header: false,
+    ...(typeof cell === 'string' ? { children: [{ type: 'cell_paragraph', children: [{ type: 'text', value: cell }] }] } : cell) })) })
+  const comment = { type: 'comment', form: 'line', value: 'hidden' }
+
+  it('writes no line for a comment in or between the groups', () => {
+    const group = (...children: object[]): object => ({ type: 'table_body', children })
+    expect(renderDiff(tree(1, comment, group(row('a')), group(row('b'), comment)), tree(1, group(row('a')), comment, group(row('c')))))
+      .toBe(table(body('<td>a</td>'), body(`<td>${del('b')}${ins('c')}</td>`)))
+  })
+
+  it('keeps one row for two rows with another number of cells', () => {
+    const wide = { colspan: 2, children: [{ type: 'cell_paragraph', children: [{ type: 'text', value: 'ab' }] }] }
+    expect(renderDiff(tree(2, { type: 'table_body', children: [row(wide)] }), tree(2, { type: 'table_body', children: [row('a', 'b')] })))
+      .toBe(table(body(`<td colspan="2">${del('ab')}</td><td>${ins('a')}</td><td>${ins('b')}</td>`)))
+  })
+
+  it('renders the table a fixed number of times', () => {
+    let calls = 0
+    const options = { social: { resolveMention: () => { calls++; return null } } }
+    const count = (rows: number): number => {
+      calls = 0
+      const source = bodies('@bob', ...Array<string>(rows).fill('a'), 'b')
+      renderDiff(parse(source), parse(source.replace('| b |', '| c |')), options)
+      return calls
+    }
+    expect(count(2)).toBeGreaterThan(0)
+    expect(count(40)).toBe(count(2))
   })
 })
