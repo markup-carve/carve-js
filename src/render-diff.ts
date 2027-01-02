@@ -1,6 +1,6 @@
 // C2-H-219 to C2-H-222: a readable HTML change view over two resolved trees.
 import { type CaptionNode, type DefinitionListNode, type DocumentNode, expandedBlocks, type Inline, type LinkNode,
-  type ListItemNode, type ListNode, type Node, type TableNode } from './ast.ts'
+  type ListItemNode, type ListNode, type Node, type TableNode, type TableRowNode } from './ast.ts'
 import { withFallbacks } from './resolve-extension.ts'
 import { includedTreesEqual, treeKey, TreeKeys, treesEqual } from './ast-json.ts'
 import { render, renderTreeOutput, resolveDiffView, type ResolvedTree } from './api.ts'
@@ -20,7 +20,8 @@ import { atMargin, fragment, hasRenderers, insideContainer, isOwnHtml, keepNode,
 import { shownRaw } from './html-inline.ts'
 import { carried, carriedHtml, type InlineHtml, type InlineTree, LinkNoteMarks } from './render-diff-link.ts'
 import { blockMarker, hasMarks, markedCell, markInline, replacedBlock } from './render-diff-marks.ts'
-import { type GroupHtml, groupHtml, isRow, markedRow, type RowHtml, tableCaption, type TableHtml, tableHtml } from './render-diff-tables.ts'
+import { type GroupHtml, groupHtml, isRow, markedRow, type RowHtml, tableCaption, type TableHtml, tableHtml,
+  writtenCells } from './render-diff-tables.ts'
 import { admitsType } from './profile.ts'
 import { PROFILES } from './render-tables.ts'
 import { type NestedWriter, writeNested } from './nested-writer.ts'
@@ -263,7 +264,7 @@ function cellInlines(node: Node | undefined): Inline[] | null {
   if (node?.type !== 'table_cell') return null
   if (node.children.length !== 1) return null
   const first = node.children[0]
-  return first?.type === 'cell_paragraph' || first?.type === 'paragraph' ? first.children : null
+  return first?.type === 'cell_paragraph' || (first?.type === 'paragraph' && first.caption === undefined) ? first.children : null
 }
 
 function cellStep(step: Step<Node>, oldHtml: string, nextHtml: string, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
@@ -278,21 +279,19 @@ function cellStep(step: Step<Node>, oldHtml: string, nextHtml: string, oldDoc: R
     const removed = inside(markedCell(oldHtml, 'old'))
     return withInside(nextHtml, removed + inside(markedCell(nextHtml, 'new')))
   }
-  return withInside(nextHtml, inlineDiff(a, b, oldDoc, nextDoc, options))
+  const text = inlineDiff(a, b, oldDoc, nextDoc, options)
+  const content = inside(nextHtml)
+  // C2-H-200: a paragraph of a supplied tree keeps its own element in the cell.
+  return withInside(nextHtml, /^<p[\s>]/.test(content) ? withInside(content, text) : text)
 }
 
 /** C2-H-220: the new row with the cells of both rows, also where a span covers all of the new one. */
-function pairedRow(old: Node, next: Node, before: RowHtml, after: RowHtml, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
+function pairedRow(old: TableRowNode, next: TableRowNode, before: RowHtml, after: RowHtml, oldDoc: ResolvedTree, nextDoc: ResolvedTree,
   options: RenderOptions | undefined): string {
-  if (!isRow(old) || !isRow(next) || before.cells === null || after.cells === null) {
-    return `${markedRow(before, 'old')}\n    ${markedRow(after, 'new')}`
-  }
-  const left = old.children.filter((cell) => cell.span === undefined)
-  const right = next.children.filter((cell) => cell.span === undefined)
   let oi = 0
   let ni = 0
   let cells = ''
-  for (const step of align<Node>(left, right, NODES)) {
+  for (const step of align<Node>(writtenCells(old), writtenCells(next), NODES)) {
     const oldHtml = step.old === undefined ? '' : before.cells[oi++]!
     const nextHtml = step.next === undefined ? '' : after.cells[ni++]!
     cells += cellStep(step, oldHtml, nextHtml, oldDoc, nextDoc, options)
@@ -317,9 +316,9 @@ function groupRows(before: GroupHtml | undefined, after: GroupHtml | undefined, 
   const [olds, lives, nexts] = [rowsOf(before), rowsOf(live), rowsOf(after)]
   for (const { kind, old, next } of align<Node>(before?.node.children ?? [], after?.node.children ?? [], NODES)) {
     const [left, liveRow, right] = [olds(old), lives(old), nexts(next)]
-    if (left && right) {
+    if (isRow(old) && isRow(next) && left && right) {
       rows.push(kind === 'same' && unchangedRow(left, liveRow, right) ? right.html
-        : pairedRow(old!, next!, left, right, oldDoc, nextDoc, options))
+        : pairedRow(old, next, left, right, oldDoc, nextDoc, options))
     } else if (left) rows.push(markedRow(left, 'old'))
     else if (right) rows.push(markedRow(right, 'new'))
   }
@@ -361,8 +360,9 @@ function captionOf(node: Node): CaptionNode | undefined {
 }
 
 function captionInlines(caption: CaptionNode): Inline[] | null {
-  const child = caption.children.length === 1 ? caption.children[0] : undefined
-  return child?.type === 'paragraph' ? child.children : null
+  const blocks = writtenBlocks(caption.children)
+  const child = blocks.length === 1 ? blocks[0] : undefined
+  return child?.type === 'paragraph' && child.caption === undefined ? child.children : null
 }
 
 /**
@@ -391,6 +391,8 @@ function captionSlotDiff(html: string, old: Node, next: Node, oldDoc: ResolvedTr
   const oldFound = ownCaption(old, oldHtml)
   const oldText = captionInlines(a)
   const nextText = captionInlines(b)
+  const written = [a, b].map(({ children }) => ({ ...a, children: writtenBlocks(children) }))
+  if (equal(written[0], written[1]) && sameRendered(liveOldCaption?.text ?? '', found.text)) return html
   const content = oldText !== null && nextText !== null
     ? inlineDiff(oldText, nextText, oldDoc, nextDoc, options)
     : markInline('old', oldFound?.text ?? '') + markInline('new', found.text)

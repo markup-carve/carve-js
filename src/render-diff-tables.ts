@@ -1,9 +1,9 @@
 // renderDiff: the groups, rows and cells in the HTML of one table, found by the tree that wrote it.
-import { type Node, type TableNode } from './ast.ts'
-import { markedCell, markRowCells } from './render-diff-marks.ts'
+import { type Node, type TableCellNode, type TableNode, type TableRowNode } from './ast.ts'
+import { markedCell } from './render-diff-marks.ts'
 
-/** One `<tr>`. `cells` is null where raw HTML in a cell leaves open which tags are its own. */
-export interface RowHtml { html: string, open: string, cells: readonly string[] | null }
+/** One `<tr>` and its cells. */
+export interface RowHtml { html: string, open: string, cells: readonly string[] }
 
 /** One written group: its node, its opening tag and its rows. */
 export interface GroupHtml { node: TableGroup, open: string, rows: readonly RowHtml[] }
@@ -35,7 +35,7 @@ class TableReader {
   private readonly html: string
   private depth = 1
   private inGroup = false
-  private row: { from: number, open: string, cells: string[], at: number, exact: boolean } | null = null
+  private row: { from: number, open: string, cells: string[], at: number } | null = null
   private cell: { from: number, name: string } | null = null
 
   constructor(html: string) { this.html = html }
@@ -66,12 +66,11 @@ class TableReader {
     const row = this.row
     if (!closes) {
       if (row !== null || !this.inGroup) return false
-      this.row = { from, open: this.html.slice(from, to), cells: [], at: to, exact: true }
+      this.row = { from, open: this.html.slice(from, to), cells: [], at: to }
       return true
     }
-    if (row === null) return false
-    this.groups.at(-1)!.rows.push({ html: this.html.slice(row.from, to), open: row.open,
-      cells: row.exact && row.at === from ? row.cells : null })
+    if (row === null || row.at !== from) return false
+    this.groups.at(-1)!.rows.push({ html: this.html.slice(row.from, to), open: row.open, cells: row.cells })
     this.row = null
     return true
   }
@@ -80,8 +79,8 @@ class TableReader {
     const { row, cell } = this
     if (row === null) return false
     if (cell === null) {
-      if (closes || row.at !== from) row.exact = false
-      if (!closes) this.cell = { from, name }
+      if (closes || row.at !== from) return false
+      this.cell = { from, name }
     } else if (closes && cell.name === name) {
       row.cells.push(this.html.slice(cell.from, to))
       row.at = to
@@ -109,11 +108,16 @@ export function writtenGroups(table: TableNode): TableGroup[] {
   return table.children.filter((part): part is TableGroup => part.type !== 'comment' && part.children.some(isRow))
 }
 
-export function isRow(node: Node | undefined): node is Extract<Node, { type: 'table_row' }> {
+/** The cells that write an element: span placeholders write none. */
+export function writtenCells(row: TableRowNode): TableCellNode[] {
+  return row.children.filter((cell) => cell.span === undefined)
+}
+
+export function isRow(node: Node | undefined): node is TableRowNode {
   return node?.type === 'table_row'
 }
 
-/** The parts of `html`, or null where they are not those of `table`, as with raw HTML that ends a row or the table. */
+/** The parts of `html`, or null where they are not those of `table`, as with HTML of a host that holds table tags. */
 export function tableHtml(table: TableNode, html: string): TableHtml | null {
   const read = readTable(html)
   const nodes = writtenGroups(table)
@@ -123,8 +127,8 @@ export function tableHtml(table: TableNode, html: string): TableHtml | null {
     const { name, open, rows } = read.groups[at]!
     const own = node.children.filter(isRow)
     if (name !== ELEMENTS[node.type] || rows.length !== own.length) return null
-    groups.push({ node, open, rows: rows.map((row, index) =>
-      row.cells?.length === own[index]!.children.filter((cell) => cell.span === undefined).length ? row : { ...row, cells: null }) })
+    if (rows.some(({ cells }, index) => cells.length !== writtenCells(own[index]!).length)) return null
+    groups.push({ node, open, rows })
   }
   const first = read.groups[0]?.from ?? read.end
   return { start: html.slice(0, html.lastIndexOf('\n', first) + 1), groups, end: html.slice(read.end) }
@@ -135,6 +139,6 @@ export function groupHtml({ node, open }: GroupHtml, rows: readonly string[]): s
 }
 
 /** A whole row on one side only. */
-export function markedRow({ html, open, cells }: RowHtml, kind: 'old' | 'new'): string {
-  return cells === null ? markRowCells(html, kind) : `${open}${cells.map((cell) => markedCell(cell, kind)).join('')}</tr>`
+export function markedRow({ open, cells }: RowHtml, kind: 'old' | 'new'): string {
+  return `${open}${cells.map((cell) => markedCell(cell, kind)).join('')}</tr>`
 }

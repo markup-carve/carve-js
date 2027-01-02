@@ -28,11 +28,6 @@ export function blockMarker(kind: 'old' | 'new', html: string, depth = 0): strin
   return `${indent}${open}\n${indentHtml(html, 1)}\n${indent}${close}`
 }
 
-export function markRowCells(html: string, kind: 'old' | 'new'): string {
-  return html.replace(/(<t[dh]\b[^>]*>)(.*?)(<\/t[dh]>)/gs,
-    (_whole, open: string, body: string, close: string) => open + markCellContent(kind, body) + close)
-}
-
 function markCellContent(kind: 'old' | 'new', body: string): string {
   return body === '' ? (kind === 'old' ? OPEN_DEL + CLOSE_DEL : OPEN_INS + CLOSE_INS) : markInline(kind, body)
 }

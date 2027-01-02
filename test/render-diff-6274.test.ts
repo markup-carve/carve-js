@@ -470,6 +470,32 @@ describe('renderDiff of the rows and bodies of a table (C2-H-220)', () => {
       .toBe(table(body(`<td colspan="2">${del('ab')}</td><td>${ins('a')}</td><td>${ins('b')}</td>`)))
   })
 
+  const cellOf = (...children: object[]): object => ({ type: 'table_body', children: [row({ children }, 'x')] })
+  const edited = (group: object): object => JSON.parse(JSON.stringify(group).replace('"value":"x"', '"value":"y"')) as object
+
+  it('keeps the paragraph element of a cell in a supplied tree', () => {
+    const cell = (value: string): object => cellOf({ type: 'paragraph', attrs: { id: 'p' }, children: [{ type: 'text', value }] })
+    expect(renderDiff(tree(2, cell('b')), tree(2, cell('c'))))
+      .toBe(table(body(`<td><p id="p">${del('b')}${ins('c')}</p></td><td>x</td>`)))
+  })
+
+  it('replaces the table where raw HTML of a block hides the cells', () => {
+    const value = '<span title="</td><td>">a</span>'
+    const group = cellOf({ type: 'raw_block', format: 'html', value })
+    const html = renderDiff(tree(2, group), tree(2, edited(group)), { rawHtml: true })
+    expect(html).toContain(value)
+    expect(html).toMatch(/^<del class="carve-diff">\n {2}<table>[^]*<\/table>\n<\/del>\n<ins class="carve-diff">\n {2}<table>[^]*<\/ins>$/)
+  })
+
+  it('compares the written blocks of a caption', () => {
+    const captioned = (word: string, value: string): ReturnType<typeof decodeTree> => decodeTree(JSON.stringify({ type: 'document',
+      astVersion: '3.0', children: [{ type: 'table', columns: [{ type: 'table_column' }], children: [{ type: 'table_body', children: [row('a')] }],
+        caption: { type: 'caption', children: [{ type: 'paragraph', children: [{ type: 'text', value: word }] }, { ...comment, value }] } }] }))
+    expect(renderDiff(captioned('b', 'x'), captioned('b', 'y'))).toBe(table('  <caption>b</caption>\n', body('<td>a</td>')))
+    expect(renderDiff(captioned('b', 'x'), captioned('c', 'x')))
+      .toBe(table(`  <caption>${del('b')}${ins('c')}</caption>\n`, body('<td>a</td>')))
+  })
+
   it('renders the table a fixed number of times', () => {
     let calls = 0
     const options = { social: { resolveMention: () => { calls++; return null } } }
