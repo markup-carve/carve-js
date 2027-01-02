@@ -406,10 +406,15 @@ function extentOf({ type, pos }: Node): string {
   return `${type} ${pos?.startOffset} ${pos?.endOffset} ${pos?.file}`
 }
 
-/** Resolves a copy of `tree`, which keeps the markup lines that the parse gave the nodes of `tree`. */
+/**
+ * Resolves a copy of `tree` as `render` resolves its source: with the markup lines that the parse gave the nodes of
+ * `tree`, and without positions, which the host callbacks of `render` see only under `sourceLines`.
+ */
 function resolvedCopy(tree: DocumentNode, options?: RenderOptions, lines?: MarkupLines): ResolvedTree {
   const resolved = resolveTree(cloneTree(tree), options)
-  if (lines === undefined || lines.size === 0) return resolved
+  if (lines === undefined) return resolved
+  if (!resolved.settings.sourceLines) dropPositions(resolved.document)
+  if (!resolved.settings.sourceLines || lines.size === 0) return resolved
   // A snippet use makes the resolve stage expand on one more copy, so the nodes are known by their place in the source.
   const places = new Map([...lines].map(([node, line]) => [extentOf(node), line]))
   const pending: Node[] = [resolved.document]
@@ -421,14 +426,19 @@ function resolvedCopy(tree: DocumentNode, options?: RenderOptions, lines?: Marku
   return resolved
 }
 
-/** C2-T-057: the HTML of a resolved tree and of each of its top-level blocks, written by one render. */
+const isCounted = (entry: Diagnostic, { allowLosses }: Settings): boolean =>
+  entry.channel === 'render-loss' && !allowLosses.has(entry.code)
+
+/** C2-T-057: the HTML of a resolved tree and of each of its top-level blocks, written by one render, and whether it lost content. */
 export function renderWithFragments(tree: DocumentNode, options?: RenderOptions, lines?: MarkupLines):
-  { html: string, fragments: string[] } {
+  { html: string, fragments: string[], lost: boolean } {
   const fragments = Array<string>(tree.children.length).fill('')
   const transformed = options?.extensions?.some((entry) => entry.documentTransform !== undefined) === true
   const owners: number[] | undefined = transformed ? [] : undefined
   const resolved = transformed ? resolveDiffView(tree, options, owners, lines) : resolvedCopy(tree, options, lines)
-  return { html: renderTreeOutput(resolved, fragments, owners).html, fragments }
+  const { html, losses } = renderTreeOutput(resolved, fragments, owners)
+  const lost = [...diffSources.get(resolved.losses) ?? [], ...losses.entries].some((entry) => isCounted(entry, resolved.settings))
+  return { html, fragments, lost }
 }
 
 /** Render top-level blocks with the complete document's resolution and neighboring blocks in scope. */
@@ -450,10 +460,19 @@ export function parse(src: string | Uint8Array, options?: ParseOptions): Documen
   return parseResolved(src, options).document
 }
 
-/** `parse` with the record of its resolution. */
-export function parseResolved(src: string | Uint8Array, options?: ParseOptions): ResolvedTree {
+function parseResolved(src: string | Uint8Array, options?: ParseOptions): ResolvedTree {
   const settings = readOptions(options, 'parse')
   return resolveStage(parseInput(sourceText(src), settings, options?.positions !== false), settings)
+}
+
+/** `parse` with the markup lines of its nodes, and whether it lost content that a render with `settings` counts. */
+export function parseForRender(src: string | Uint8Array, options: ParseOptions, settings: Settings):
+  { tree: DocumentNode, lines: MarkupLines, lost: boolean } {
+  const own = readOptions(options, 'parse')
+  const parsed = parseInput(sourceText(src), own, options.positions !== false)
+  const resolved = resolveStage(parsed, own)
+  const lost = settings.strictLosses && parseDiagnostics(resolved, parsed).some((entry) => isCounted(entry, settings))
+  return { tree: resolved.document, lines: resolved.resolution.markupLines, lost }
 }
 
 /**
@@ -679,7 +698,7 @@ function carriedOwner(root: Node, refs: WeakMap<Node, number>, extensions?: Docu
 }
 
 function adoptRootOwners(owners?: number[], next?: readonly number[]): void {
-  if (owners !== undefined && next !== undefined) owners.splice(0, owners.length, ...next)
+  if (owners !== undefined && next !== undefined) { owners.length = 0; append(owners, next) }
 }
 
 function applyDocumentTransforms(view: DocumentNode, transforms: readonly NamedDocumentTransform[], extensions: Settings['extensions'],
@@ -770,7 +789,7 @@ export function resolveDiffView(document: DocumentNode, options?: RenderOptions,
   appendFindings(final.losses, expanded.findings)
   if (sourceOwners !== undefined && final.document.children.length !== view.children.length) {
     const expandedOwners = transformedRootOwners(view, final.document)
-    sourceOwners.splice(0, sourceOwners.length, ...expandedOwners.map((index) => owners?.[index] ?? -1))
+    adoptRootOwners(sourceOwners, expandedOwners.map((index) => owners?.[index] ?? -1))
   }
   return rememberDiffSource(resolved, final)
 }

@@ -68,11 +68,12 @@ const TARGET = /^[a-z][a-z0-9-]*$/u
 const htmlWriter: Writer = {
   target: 'html',
   write(document, options) {
-    const strict = options?.strictLosses === true
+    const settings = readOptions(options, 'render')
+    const strict = settings.strictLosses
     // C2-H-205: the losses past `maxLosses` refuse the write too, so they are counted before the cap.
     const result = renderWithDiagnostics(document, strict ? { ...options, maxLosses: Number.MAX_SAFE_INTEGER } : options)
     const losses = result.diagnostics.filter((entry) => entry.channel === 'render-loss')
-    if (strict && losses.length > 0) throw new CarveRenderError(capLosses(losses, readOptions(options, 'render')).diagnostics)
+    if (strict && losses.length > 0) throw new CarveRenderError(capLosses(losses, settings).diagnostics)
     return { output: result.html, diagnostics: result.diagnostics }
   },
 }

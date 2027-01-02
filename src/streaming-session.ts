@@ -1,6 +1,5 @@
 import { cloneTree, forEachSlot, type DocumentNode, type Node, type ReadonlyDocumentNode } from './ast.ts'
-import { dropPositions, parseResolved, parseTree, renderBlockFragments, renderWithFragments, resolveTree,
-  type ResolvedTree } from './api.ts'
+import { dropPositions, parseForRender, parseTree, render, renderBlockFragments, renderWithFragments, resolveTree } from './api.ts'
 import { append } from './append.ts'
 import { buildSource, type OuterScope } from './ast-blocks.ts'
 import { mapPositions, sourceText } from './byte-source.ts'
@@ -41,9 +40,13 @@ function joinedBytes(chunks: readonly Uint8Array[], length: number): Uint8Array 
 
 interface Rendered { tree: DocumentNode, html: string, blocks: string[] }
 
+type Parsed = ReturnType<typeof parseForRender>
+
 /** One render of the resolved tree gives the HTML of the snapshot and of its blocks, so a host callback runs once. */
-function rendered({ document: tree, resolution }: ResolvedTree, options: RenderOptions, hidePositions = false): Rendered {
-  const { html, fragments } = renderWithFragments(tree, options, resolution.markupLines)
+function rendered({ tree, lines, lost }: Parsed, options: RenderOptions, source: () => Uint8Array, hidePositions = false): Rendered {
+  const { html, fragments, lost: lostInRender } = renderWithFragments(tree, { ...options, strictLosses: false }, lines)
+  // C2-T-057: `render` refuses the source with its own record of the losses.
+  if (options.strictLosses === true && (lost || lostInRender)) render(source(), options)
   if (hidePositions) dropPositions(tree)
   return { tree, html, blocks: tree.children.map((child, index) => JSON.stringify([child, fragments[index]])) }
 }
@@ -80,6 +83,11 @@ function localBlock(node: Node): boolean {
     return node.children.every(localBlock)
   }
   return node.type === 'raw_block' || node.type === 'thematic_break'
+}
+
+function resolvedStep(raw: DocumentNode, options: ParseOptions): Parsed {
+  const { document: tree, resolution } = resolveTree(cloneTree(raw), options)
+  return { tree, lines: resolution.markupLines, lost: false }
 }
 
 /** Closed locally resolved blocks keep their tree, HTML fragment, and changed-index value. */
@@ -287,7 +295,8 @@ export function createStreamingSession(options: StreamingOptions = {}): Streamin
     checkLength(sourceText(source).text, settings)
     // C2-H-016: `sourceLines` reads the positions that the tree of the snapshot may leave out.
     const hidden = positions === false && settings.sourceLines
-    return rendered(parseResolved(source, hidden ? { ...parseOptions, positions: true } : parseOptions), renderOptions, hidden)
+    const parsed = parseForRender(source, hidden ? { ...parseOptions, positions: true } : parseOptions, settings)
+    return rendered(parsed, renderOptions, () => source, hidden)
   }
   let { tree, html, blocks } = complete(state.tail)
   const stable: StableBlocks = { children: [], fragments: [], values: [] }
@@ -301,7 +310,7 @@ export function createStreamingSession(options: StreamingOptions = {}): Streamin
       const reused = plainOptions && 'raw' in step ? reuseLocalBlocks(step.raw, state.retained.length, stable) : null
       if (reused === null) { stable.children = []; stable.fragments = []; stable.values = [] }
       const next = reused ?? ('source' in step ? complete(step.source)
-        : rendered(resolveTree(cloneTree(step.raw), parseOptions), renderOptions))
+        : rendered(resolvedStep(step.raw, parseOptions), renderOptions, () => joinedBytes(state.chunks, state.sourceLength)))
       const changed = changedIndexes(blocks, next.blocks)
       tree = next.tree
       html = next.html

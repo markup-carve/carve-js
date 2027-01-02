@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { createStreamingSession, parse, render } from '../src/index.ts'
+import { type CarveRenderError, createStreamingSession, parse, render } from '../src/index.ts'
 import { renderBlockFragments } from '../src/api.ts'
+import { type StreamingOptions } from '../src/streaming-session.ts'
 import { type ExtensionDefinition } from '../src/extensions/types.ts'
 
 function generatedChunks(kind: string, context: (value: string) => string, sibling: string, suffix: string): [string, string] {
@@ -422,6 +423,43 @@ describe('one append reads and renders the document once', () => {
     const strict = { strictLosses: true, profile: 'minimal' } as const
     expect(() => createStreamingSession(strict).append('= A')).toThrow('the render lost content')
   })
+
+  it('refuses what render refuses, with the same record', () => {
+    const fail = (): never => { throw new Error('no') }
+    const claim: ExtensionDefinition = { name: 'org.example.c', version: '1.0', props: {}, slots: {},
+      matcher: { form: 'div', name: 'sku' }, transform: fail }
+    const change: ExtensionDefinition = { name: 'org.example.b', version: '1.0', props: {}, slots: {},
+      documentTransform: { transform: (view) => view.children.length > 0 ? fail() : view } }
+    const record = (run: () => unknown): unknown => {
+      try { run() } catch (error) { return (error as CarveRenderError).diagnostics }
+      return 'not refused'
+    }
+    for (const [source, extension] of [['::: sku\nx\n:::\n', claim], ['x {{ $unresolved }}\n', change]] as const) {
+      for (const maxLosses of [0, 1, 100]) {
+        const options = { strictLosses: true, maxLosses, extensions: [extension] }
+        const expected = record(() => render(source, options))
+        expect(expected).toHaveProperty('length')
+        expect(record(() => createStreamingSession(options).append(source))).toEqual(expected)
+      }
+      const allowLosses = ['extension-transform-failed', 'snippet-unresolved'] as const
+      const allowed = { strictLosses: true, allowLosses: [...allowLosses], extensions: [extension] }
+      expect(createStreamingSession(allowed).append(source).html).toBe(render(source, allowed))
+    }
+  })
+
+  it('shows the code renderer the positions that render shows', () => {
+    for (const options of [{}, { includes: () => ({ error: 'not-found' as const }) }, { sourceLines: true }]) {
+      const all: StreamingOptions = { ...options, codeBlockRenderer: (node) => `<pre>${node.pos?.startOffset}</pre>` }
+      expect(createStreamingSession(all).append('```\na\n```').html).toBe(render('```\na\n```', all))
+    }
+  })
+
+  it('runs a document transform on 130,000 blocks', () => {
+    const edit: ExtensionDefinition = { name: 'org.example.e', version: '1.0', props: {}, slots: {},
+      documentTransform: { transform: (view) => ({ ...view, children: [...view.children.slice(1)] }) } }
+    const snapshot = createStreamingSession({ extensions: [edit] }).append('a\n\n' + 'b\n\n'.repeat(130_000))
+    expect(snapshot.html.startsWith('<p>b</p>')).toBe(true)
+  }, 120_000)
 
   it('takes a document of 130,000 blocks in one chunk', () => {
     const source = 'Status update.\n\n'.repeat(130_000)

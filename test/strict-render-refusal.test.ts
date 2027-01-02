@@ -75,6 +75,10 @@ describe('strictLosses without extensions', () => {
     expect(refusal(() => writeDocument('html', tree, options(maxLosses)).output)).toHaveLength(maxLosses)
   })
 
+  it('the HTML writer checks the cap it is given', () => {
+    expect(() => writeDocument('html', parse('abc'), { strictLosses: true, maxLosses: -1 })).toThrow('maxLosses')
+  })
+
   it('renderDiff takes an allowed failure of a transform', () => {
     const failing: RenderOptions = { extensions: [extensions['failing document']!], strictLosses: true }
     const allowed: RenderOptions = { ...failing, allowLosses: ['extension-transform-failed'] }
