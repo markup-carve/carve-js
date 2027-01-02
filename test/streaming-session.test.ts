@@ -434,17 +434,28 @@ describe('one append reads and renders the document once', () => {
       try { run() } catch (error) { return (error as CarveRenderError).diagnostics }
       return 'not refused'
     }
-    for (const [source, extension] of [['::: sku\nx\n:::\n', claim], ['x {{ $unresolved }}\n', change]] as const) {
+    const empty: ExtensionDefinition = { ...change, documentTransform: { transform: (view) => ({ ...view, children: [] }) } }
+    const cases = [['::: sku\nx\n:::\n', claim], ['x {{ $unresolved }}\n', change], ['x\n', change],
+      ['x {{ $unresolved }}\n', empty], ['###### h\n', empty], ['###### h\n\n[a](javascript:x)\n', change]] as const
+    for (const [source, extension] of cases) {
       for (const maxLosses of [0, 1, 100]) {
-        const options = { strictLosses: true, maxLosses, extensions: [extension] }
+        const options = { strictLosses: true, maxLosses, headingShift: source.startsWith('#') ? 1 : 0, extensions: [extension] }
         const expected = record(() => render(source, options))
         expect(expected).toHaveProperty('length')
         expect(record(() => createStreamingSession(options).append(source))).toEqual(expected)
       }
-      const allowLosses = ['extension-transform-failed', 'snippet-unresolved'] as const
+      const allowLosses = ['extension-transform-failed', 'snippet-unresolved', 'destination-denied', 'heading-shift-above-6'] as const
       const allowed = { strictLosses: true, allowLosses: [...allowLosses], extensions: [extension] }
       expect(createStreamingSession(allowed).append(source).html).toBe(render(source, allowed))
     }
+  })
+
+  it('decides a strict refusal by the one pass it made', () => {
+    let calls = 0
+    const includes = () => ({ id: 'f.crv', text: calls++ === 0 ? '###### Head\n' : 'ok\n' })
+    const session = createStreamingSession({ strictLosses: true, headingShift: 1, includes })
+    expect(() => session.append('{{ f.crv }}\n')).toThrow('heading')
+    expect(calls).toBe(1)
   })
 
   it('shows the code renderer the positions that render shows', () => {

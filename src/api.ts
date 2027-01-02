@@ -426,19 +426,37 @@ function resolvedCopy(tree: DocumentNode, options?: RenderOptions, lines?: Marku
   return resolved
 }
 
-const isCounted = (entry: Diagnostic, { allowLosses }: Settings): boolean =>
-  entry.channel === 'render-loss' && !allowLosses.has(entry.code)
+/** What a strict render counts from the parse: the source, which places a loss, and the diagnostics. */
+export interface ParseRecord { text?: string, diagnostics: Diagnostic[] }
 
-/** C2-T-057: the HTML of a resolved tree and of each of its top-level blocks, written by one render, and whether it lost content. */
-export function renderWithFragments(tree: DocumentNode, options?: RenderOptions, lines?: MarkupLines):
-  { html: string, fragments: string[], lost: boolean } {
+/** What a render lost before its final view: in the source, in failed transforms and in the heading shift. */
+interface EarlyLosses { source: Diagnostic[], failures: Diagnostic[], shift: Diagnostic[] }
+
+/**
+ * C2-T-057: the HTML of a resolved tree and of each of its top-level blocks, written by one render. With `parsed`, the
+ * source and the diagnostics of its parse, a strict render throws the record that `render` of the source throws.
+ */
+export function renderWithFragments(tree: DocumentNode, options?: RenderOptions, lines?: MarkupLines, parsed?: ParseRecord):
+  { html: string, fragments: string[] } {
+  const early: EarlyLosses | undefined = parsed !== undefined && options?.strictLosses === true
+    ? { source: [...parsed.diagnostics], failures: [], shift: [] } : undefined
+  const own = early === undefined ? options : { ...options, strictLosses: false }
   const fragments = Array<string>(tree.children.length).fill('')
   const transformed = options?.extensions?.some((entry) => entry.documentTransform !== undefined) === true
   const owners: number[] | undefined = transformed ? [] : undefined
-  const resolved = transformed ? resolveDiffView(tree, options, owners, lines) : resolvedCopy(tree, options, lines)
+  const view = transformed ? resolveDiffView(tree, own, owners, lines, early) : resolvedCopy(tree, own, lines)
+  const resolved = parsed?.text === undefined ? view : { ...view, source: parsed.text }
   const { html, losses } = renderTreeOutput(resolved, fragments, owners)
-  const lost = [...diffSources.get(resolved.losses) ?? [], ...losses.entries].some((entry) => isCounted(entry, resolved.settings))
-  return { html, fragments, lost }
+  if (early !== undefined) refuseLosses(early, locateFindings(resolved.document, losses), resolved.settings)
+  return { html, fragments }
+}
+
+function refuseLosses({ source, failures, shift }: EarlyLosses, view: Diagnostic[], settings: Settings): void {
+  const all = transformedDiagnostics({ ...settings, strictLosses: true }, source, failures, shift, view)
+  const lost = all.filter((entry) => entry.channel === 'render-loss' && !settings.allowLosses.has(entry.code))
+  // The positions of the parse are for the snapshot; `render` has them only under `sourceLines`.
+  if (!settings.sourceLines) for (const entry of lost) delete entry.range
+  if (lost.length > 0) throw new CarveRenderError(lost.slice(0, settings.maxLosses))
 }
 
 /** Render top-level blocks with the complete document's resolution and neighboring blocks in scope. */
@@ -465,14 +483,15 @@ function parseResolved(src: string | Uint8Array, options?: ParseOptions): Resolv
   return resolveStage(parseInput(sourceText(src), settings, options?.positions !== false), settings)
 }
 
-/** `parse` with the markup lines of its nodes, and whether it lost content that a render with `settings` counts. */
-export function parseForRender(src: string | Uint8Array, options: ParseOptions, settings: Settings):
-  { tree: DocumentNode, lines: MarkupLines, lost: boolean } {
+/** `parse` with the markup lines of its nodes, and with its diagnostics where a strict render counts them. */
+export function parseForRender(src: string | Uint8Array, options: ParseOptions, strict: boolean):
+  { tree: DocumentNode, lines: MarkupLines, record: ParseRecord } {
   const own = readOptions(options, 'parse')
   const parsed = parseInput(sourceText(src), own, options.positions !== false)
   const resolved = resolveStage(parsed, own)
-  const lost = settings.strictLosses && parseDiagnostics(resolved, parsed).some((entry) => isCounted(entry, settings))
-  return { tree: resolved.document, lines: resolved.resolution.markupLines, lost }
+  const record = !strict ? { diagnostics: [] }
+    : { text: sourceText(src).text, diagnostics: own.extensions.length > 0 ? parseDiagnostics(resolved, parsed) : [] }
+  return { tree: resolved.document, lines: resolved.resolution.markupLines, record }
 }
 
 /**
@@ -756,23 +775,34 @@ function registeredTransforms(settings: Settings): NamedDocumentTransform[] {
   return transforms
 }
 
-function rememberDiffSource(source: ResolvedTree, view: ResolvedTree): ResolvedTree {
+function rememberDiffSource(source: ResolvedTree, view: ResolvedTree, early: boolean): ResolvedTree {
   const { settings } = source
+  // With an early record the view's render must not report the shift again.
+  if (early) diffSources.set(view.losses, [])
   if (!settings.strictLosses) return view
   if (settings.headingShift !== 0) reportShiftAboveSix(source.document, settings.headingShift, source.losses)
   diffSources.set(view.losses, source === view ? [] : expansionDiagnostics(source, source.losses))
   return view
 }
 
+/** The losses of the view that the transforms receive, before a host can change or remove its nodes. */
+function recordSource({ document, losses, settings }: ResolvedTree, early: EarlyLosses): void {
+  append(early.source, locateFindings(document, losses))
+  const shift: Findings = { entries: [], nodes: [] }
+  if (settings.headingShift !== 0) reportShiftAboveSix(document, settings.headingShift, shift)
+  append(early.shift, locateFindings(document, shift))
+}
+
 /** The resolved render view that a two-tree renderer compares, including registered document transforms. */
-export function resolveDiffView(document: DocumentNode, options?: RenderOptions, sourceOwners?: number[], lines?: MarkupLines):
-  ResolvedTree {
+export function resolveDiffView(document: DocumentNode, options?: RenderOptions, sourceOwners?: number[], lines?: MarkupLines,
+  early?: EarlyLosses): ResolvedTree {
   const settings = readOptions(options, 'render')
   const transforms = registeredTransforms(settings)
   if (transforms.length === 0) return resolveTree(document, options)
   const resolved = resolvedCopy(document, options, lines)
   const owners = sourceOwners === undefined ? undefined : resolved.document.children.length === document.children.length
     ? document.children.map((_, index) => index) : transformedRootOwners(document, resolved.document)
+  if (early !== undefined) recordSource(resolved, early)
   markTransformBaseline(document, resolved.document)
   const transformed = withFallbacks(resolved.resolution, () =>
     withRenderText(settings, () => applyDocumentTransforms(transformView(resolved), transforms, settings.extensions, owners)))
@@ -780,8 +810,9 @@ export function resolveDiffView(document: DocumentNode, options?: RenderOptions,
     const losses = transformed.failures.map((entry): Diagnostic => ({ ...entry, severity: 'error' }))
     throw new CarveRenderError(capLosses(losses, settings).diagnostics)
   }
+  if (early !== undefined) append(early.failures, transformed.failures)
   if (sourceOwners !== undefined && owners !== undefined) append(sourceOwners, owners)
-  if (!transformed.changed) return rememberDiffSource(resolved, resolved)
+  if (!transformed.changed) return rememberDiffSource(resolved, resolved, early !== undefined)
   const view = separatePlaces(transformed.view)
   const expanded = expandStage(view, inputStage(view, settings, true, transformed.validated),
     settings, true)
@@ -791,7 +822,7 @@ export function resolveDiffView(document: DocumentNode, options?: RenderOptions,
     const expandedOwners = transformedRootOwners(view, final.document)
     adoptRootOwners(sourceOwners, expandedOwners.map((index) => owners?.[index] ?? -1))
   }
-  return rememberDiffSource(resolved, final)
+  return rememberDiffSource(resolved, final, early !== undefined)
 }
 
 /** C2-X-053 to C2-X-055: transforms run in registration order on a copy, leaving the authored tree intact. */
