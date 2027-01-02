@@ -3,6 +3,7 @@ import {
   forEachSlot, type Inline, isNodeOfType, type ListItemNode, type ListNode, type Node, type NodeOfType, SOURCE_ORDER,
   type TableCellNode, type TableNode, type TableRowNode,
 } from '../ast.ts'
+import { readColumnLists } from '../ast-table.ts'
 
 function value(attrs: Attrs | undefined, key: string): string | undefined {
   return attrs?.keyValues?.find(([name]) => name.toLowerCase() === key)?.[1]
@@ -13,9 +14,8 @@ function count(attrs: Attrs | undefined, key: string): number {
   return written !== undefined && /^[0-9]+$/u.test(written) ? Number(written) : 0
 }
 
-function alignment(written: string | undefined): 'left' | 'right' | 'center' | undefined {
-  const folded = written?.trim().toLowerCase()
-  return folded === 'left' || folded === 'right' || folded === 'center' ? folded : undefined
+function alignment(entry: string | undefined): 'left' | 'right' | 'center' | undefined {
+  return entry === 'left' || entry === 'right' || entry === 'center' ? entry : undefined
 }
 
 // A cell is a span mark only as the bare `^` or `<`; an escaped `\^` spans two source bytes and stays text.
@@ -50,15 +50,24 @@ function cell(item: ListItemNode, blocks: Block[], header: boolean, mark: 'rowsp
   return flatCell(header, blocks)
 }
 
-const captionHosts = new WeakMap<TableCellNode, readonly Block[]>()
+/** A block whose caption or container a flattened cell loses. */
+interface FlattenedLoss { node: Block, lost: 'caption' | 'container' }
 
-/** The blocks of a flattened cell whose caption stands behind them in the line, in source order. */
-export function flattenedCaptionHosts(cell: TableCellNode): readonly Block[] {
-  return captionHosts.get(cell) ?? []
+const flattenedCells = new WeakMap<TableCellNode, readonly FlattenedLoss[]>()
+
+/** What the line of a flattened cell loses, in source order. */
+export function flattenedLosses(cell: TableCellNode): readonly FlattenedLoss[] {
+  return flattenedCells.get(cell) ?? []
 }
 
-/** The blocks as one line of inlines, a caption behind its block; `hosts` takes the blocks that have one. */
-function flatBlocks(children: readonly Block[], hosts: Block[]): Inline[] | undefined {
+/** The parts that hold something, one space apart. */
+function spaced(parts: readonly (readonly Inline[])[]): Inline[] {
+  return parts.filter((part) => part.length > 0).flatMap((part, at): Inline[] =>
+    at === 0 ? [...part] : [{ type: 'text', value: ' ' }, ...part])
+}
+
+/** The blocks as one line of inlines, a caption behind its block; `losses` takes what the line loses. */
+function flatBlocks(children: readonly Block[], losses: FlattenedLoss[]): Inline[] | undefined {
   const inlines: Inline[] = []
   const add = (part: readonly Inline[] | undefined): boolean => {
     if (part === undefined) return false
@@ -68,38 +77,64 @@ function flatBlocks(children: readonly Block[], hosts: Block[]): Inline[] | unde
   }
   for (const child of children) {
     const caption = captionOf(child)
-    if (caption !== undefined) hosts.push(child)
-    if (!add(flatBlock(child, hosts))) return undefined
-    if (caption !== undefined && !add(flatBlocks(caption.children, hosts))) return undefined
+    if (caption !== undefined) losses.push({ node: child, lost: 'caption' })
+    if (!add(flatBlock(child, losses))) return undefined
+    if (caption !== undefined && !add(flatBlocks(caption.children, losses))) return undefined
   }
   return inlines
 }
 
-function flatBlock(block: Block, hosts: Block[]): Inline[] | undefined {
+function flatList(list: ListNode, losses: FlattenedLoss[]): Inline[] | undefined {
+  const items = list.children.map(item => flatBlocks(item.children, losses))
+  if (items.some(item => item === undefined)) return undefined
+  return items.flatMap((item, index) => index === 0 ? item! : [{ type: 'text', value: ' ' }, ...item!])
+}
+
+/** The label of a container, in bold as outside a table. */
+function flatLabel(label: string | undefined): Inline[] {
+  return label === undefined || label === '' ? [] : [{ type: 'strong', children: [{ type: 'text', value: label }] }]
+}
+
+/** A list table in a cell, the same with and without the extension: its label, its cells, then its caption. */
+function flatTable(node: BlockExtensionNode | DivNode, rows: ListNode, losses: FlattenedLoss[]): Inline[] | undefined {
+  const cells = flatList(rows, losses)
+  if (cells === undefined) return undefined
+  const isDiv = node.type === 'div'
+  const caption = isDiv ? node.title ?? [] : listTableCaption(node)
+  if (caption.length > 0) losses.push({ node, lost: 'caption' })
+  return spaced([flatLabel(isDiv ? node.groupLabel : listTableLabel(node)), cells, caption])
+}
+
+/** A div in a cell: its title and label in bold, as outside a table, then its blocks. */
+function flatDiv(node: DivNode, losses: FlattenedLoss[]): Inline[] | undefined {
+  losses.push({ node, lost: 'container' })
+  const title: Inline[] = node.title === undefined || node.title.length === 0 ? [] : [{ type: 'strong', children: [...node.title] }]
+  const content = flatBlocks(node.children, losses)
+  return content === undefined ? undefined : spaced([title, flatLabel(node.groupLabel), content])
+}
+
+function flatBlock(block: Block, losses: FlattenedLoss[]): Inline[] | undefined {
+  if (block.type === 'block_extension' || block.type === 'div') {
+    const rows = listTableRows(block)
+    if (rows !== undefined) return flatTable(block, rows, losses)
+    return block.type === 'div' ? flatDiv(block, losses) : undefined
+  }
   if (block.type === 'paragraph' || block.type === 'heading') return block.children
   if (block.type === 'code_block') {
     // The closing line ending writes no space before the next block of the cell, as 0.1.17.
     return [{ type: 'text', value: block.value.replace(/(?:\r\n|\r|\n)$/u, '').replace(/\r\n|\r|\n/gu, ' ') }]
   }
-  if (block.type === 'list') {
-    const items = block.children.map(item => flatBlocks(item.children, hosts))
-    if (items.some(item => item === undefined)) return undefined
-    return items.flatMap((item, index) => index === 0 ? item! : [{ type: 'text', value: ' ' }, ...item!])
-  }
-  if (block.type === 'block_extension') {
-    const rows = listTableRows(block)
-    return rows === undefined ? undefined : flatBlock(rows, hosts)
-  }
-  if (block.type === 'block_quote' || block.type === 'div' || block.type === 'section') return flatBlocks(block.children, hosts)
+  if (block.type === 'list') return flatList(block, losses)
+  if (block.type === 'block_quote' || block.type === 'section') return flatBlocks(block.children, losses)
   return undefined
 }
 
 function flatCell(header: boolean, children: Block[]): TableCellNode {
-  const hosts: Block[] = []
-  const inlines = flatBlocks(children, hosts)
+  const losses: FlattenedLoss[] = []
+  const inlines = flatBlocks(children, losses)
   if (inlines === undefined || inlines.length === 0) return { type: 'table_cell', header, children }
   const flat: TableCellNode = { type: 'table_cell', header, children: [{ type: 'cell_paragraph', children: inlines }] }
-  if (hosts.length > 0) captionHosts.set(flat, hosts)
+  if (losses.length > 0) flattenedCells.set(flat, losses)
   return flat
 }
 
@@ -185,7 +220,7 @@ function rowsOf(outer: Node | undefined, attrs: Attrs | undefined): { rows: Tabl
 function gridTable(outer: Node | undefined, attrs: Attrs | undefined, title: readonly Inline[]): TableNode | undefined {
   const grid = rowsOf(outer, attrs)
   if (grid === undefined) return undefined
-  const aligns = value(attrs, 'aligns')?.split(',') ?? []
+  const aligns = readColumnLists((name) => value(attrs, name) ?? null).aligns ?? []
   const columns = Array.from({ length: grid.width }, (_, index) => {
     const align = alignment(aligns[index])
     return { type: 'table_column' as const, ...(align === undefined ? {} : { align }) }

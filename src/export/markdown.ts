@@ -1,7 +1,5 @@
 // The Markdown export: CommonMark with the GFM tables, task lists, strikethrough and footnotes. What Markdown cannot
 // spell falls back to inline HTML (escaped where it is author content) or flattens, and the flattening is reported.
-import { maxOf } from '../arrays.ts'
-
 import {
   clean, escapeHtml, escapeRawHtml, escapeText, inlineLiteral, escapeTitle, destinationText,
   hasAttributes, delimited, inlines, verseLine, singleLine
@@ -14,14 +12,14 @@ import {
   type Block, type BlockExtensionNode, type CaptionNode, type CodeBlockNode, type FrontmatterNode, type HeadingNode,
   type Inline,
   type InlineFootnoteNode, type ListNode, type Node, type NodeHandlers, SOURCE_ORDER, type TableCellNode, type TableNode,
-  type TableRowNode, forEachSlot
+  forEachSlot
 } from '../ast.ts'
 
 import { opensFrontmatter } from '../markdown-frontmatter.ts'
 import { write } from '../write.ts'
 
 import {
-  fillRows, flattenedCaptionHosts, listTableAsTable, listTableCaption, listTableDivAsTable, listTableRows, listTableSpanSource,
+  fillRows, flattenedLosses, listTableAsTable, listTableCaption, listTableDivAsTable, listTableRows, listTableSpanSource,
 } from './list-table.ts'
 
 import { isCandidate } from './markdown-autolinks.ts'
@@ -29,6 +27,8 @@ import { isCandidate } from './markdown-autolinks.ts'
 import { gfmNoteLabels } from './markdown-note-labels.ts'
 import { headingSlugs } from './markdown-slugs.ts'
 import { collectNoteLabels, writtenLists } from './note-labels.ts'
+import { type PlacedCell, type PlacedRow, type PlacedTable, placeTable } from './table-slots.ts'
+import { UsedDefinitions } from './used-definitions.ts'
 
 import {
   allowedDestination, descend, dispatch, eachNode, expansionKey, type Exporter, footnoteDefinitions, isUnresolved, loss,
@@ -46,7 +46,10 @@ export interface MarkdownState {
   reservedFootnoteKeys: Set<string>
   inlineNotes: Map<InlineFootnoteNode, { key: string, definition: string }>
   nextInlineNote: number
+  /** The keys of resolved references. */
   referenced: Set<string>
+  /** Set where the document holds an included file, whose keys are its own. */
+  usedDefinitions: UsedDefinitions | undefined
   abbrDepth: number
   /** The (term, expansion) pairs written as `<abbr>` or refused by the derived-text budget, which reports that. */
   usedExpansions: Set<string>
@@ -398,7 +401,7 @@ const BLOCKS: NodeHandlers<string, MarkdownState> = {
   },
   link_reference_definition: (node, m) => {
     if (!profileAdmitsBlock(m.x, node.type)) return ''
-    if (m.referenced.has(node.key)) return ''
+    if (m.usedDefinitions?.has(node) ?? m.referenced.has(node.key)) return ''
     const allowed = allowedDestination(m.x, stripBidi(clean(node.href)), node)
     const href = allowed === '' ? '<>' : destinationText(allowed)
     const title = node.tooltip === undefined ? '' : ` "${escapeTitle(node.tooltip)}"`
@@ -587,7 +590,10 @@ function itemContent(m: MarkdownState, children: readonly Block[], tight: boolea
 }
 
 function cellText(m: MarkdownState, cell: TableCellNode): string {
-  for (const host of flattenedCaptionHosts(cell)) loss(m.x, host, 'markdown-caption-flattened', 'Flattened a caption in Markdown')
+  for (const { node, lost } of flattenedLosses(cell)) {
+    if (lost === 'caption') loss(m.x, node, 'markdown-caption-flattened', 'Flattened a caption in Markdown')
+    else loss(m.x, node, 'markdown-container-flattened', 'Flattened a container in Markdown')
+  }
   const text = singleLine(m, () => cell.children.map((child) =>
     child.type === 'cell_paragraph' ? inlines(m, child.children) : cellBlockText(m, child)).join(' '))
   return escapePipes(trimLine(text.replace(/[\r\n]/gu, ' ')))
@@ -614,41 +620,41 @@ function escapePipes(cell: string): string {
   return out
 }
 
-function tableCells(m: MarkdownState, row: TableRowNode, isHeader: boolean): string[] {
-  return row.children.map((cell) => {
-    const source = cell.span === undefined ? undefined : listTableSpanSource(cell)
-    if (source !== undefined || (cell.colspan ?? 1) > 1 || (cell.rowspan ?? 1) > 1) {
-      loss(m.x, source ?? cell, 'table-span-flattened', 'Flattened a spanned table cell while rendering markdown')
-    }
-    if (!isHeader && cell.header) loss(m.x, cell, 'table-header-cell-demoted', 'Wrote a header cell as an ordinary cell in Markdown')
-    return cell.span === undefined ? cellText(m, cell) : ''
-  })
+function cellLosses(m: MarkdownState, { cell, column }: PlacedCell, rowHeads: number, isHeader: boolean): void {
+  const source = cell.span === undefined ? undefined : listTableSpanSource(cell)
+  if (source !== undefined || (cell.colspan ?? 1) > 1 || (cell.rowspan ?? 1) > 1) {
+    loss(m.x, source ?? cell, 'table-span-flattened', 'Flattened a spanned table cell while rendering markdown')
+  }
+  // C2-H-056: a cell that starts in a row header column is a header cell too.
+  const header = cell.header || (cell.span === undefined && column < rowHeads)
+  if (!isHeader && header) loss(m.x, cell, 'table-header-cell-demoted', 'Wrote a header cell as an ordinary cell in Markdown')
 }
 
-/** The rows of a table in order, each with whether it stands in the head and whether it is all header cells. */
-function rowsOf(node: TableNode): { row: TableRowNode, inHead: boolean, isHeader: boolean }[] {
-  const found: { row: TableRowNode, inHead: boolean, isHeader: boolean }[] = []
-  for (const section of node.children) {
-    if (section.type === 'comment') continue
-    for (const row of section.children) {
-      if (row.type === 'comment') continue
-      const isHeader = row.children.length > 0 && row.children.every((cell) => cell.header || cell.span !== undefined)
-      found.push({ row, inHead: section.type === 'table_head', isHeader })
-    }
+/** The text of each slot of a row; a slot that a cell to the left or above covers is empty. */
+function tableCells(m: MarkdownState, { group, cells }: PlacedRow, isHeader: boolean): string[] {
+  const rowHeads = group.type === 'table_body' ? group.rowHeadColumns ?? 0 : 0
+  const written: string[] = []
+  for (const placed of cells) {
+    cellLosses(m, placed, rowHeads, isHeader)
+    while (written.length < placed.slot) written.push('')
+    written.push(placed.cell.span === undefined ? cellText(m, placed.cell) : '')
   }
-  return found
+  return written
 }
 
 /** The header row, the first row when it is all header cells, and the other rows. */
-function tableRows(m: MarkdownState, node: TableNode): { header: string[] | undefined, rows: string[][] } {
+function tableRows(m: MarkdownState, placed: PlacedTable): { header: string[] | undefined, rows: string[][] } {
   let header: string[] | undefined
   const rows: string[][] = []
-  for (const { row, inHead, isHeader } of rowsOf(node)) {
+  for (const entry of placed.rows) {
+    const { row, group } = entry
+    const isHeader = row.children.length > 0 && row.children.every((cell) => cell.header || cell.span !== undefined)
     // A joining span mark holds no header flag, but with the header mark it makes its row a head row (C2-B-174).
-    if (isHeader && (header !== undefined || rows.length > 0) && (inHead || row.children.some((cell) => cell.header))) {
+    if (isHeader && (header !== undefined || rows.length > 0)
+      && (group.type === 'table_head' || row.children.some((cell) => cell.header))) {
       loss(m.x, row, 'table-header-row-demoted', 'Wrote a header row as an ordinary row in Markdown')
     }
-    const cells = tableCells(m, row, isHeader)
+    const cells = tableCells(m, entry, isHeader)
     if (isHeader && header === undefined && rows.length === 0) header = cells
     else rows.push(cells)
   }
@@ -656,20 +662,21 @@ function tableRows(m: MarkdownState, node: TableNode): { header: string[] | unde
 }
 
 /** A table without a header row: each column takes the alignment of its first cell that has one, as 0.1 wrote it. */
-function bodyAligns(node: TableNode): (string | undefined)[] {
+function bodyAligns(placed: PlacedTable): (string | undefined)[] {
   const aligns: (string | undefined)[] = []
-  for (const { row } of rowsOf(node)) row.children.forEach((cell, at) => { aligns[at] ??= cell.align })
+  for (const { cells } of placed.rows) for (const { cell, slot } of cells) aligns[slot] ??= cell.align
   return aligns
 }
 
 const ALIGN_ROW: Readonly<Record<string, string>> = { left: ':---', center: ':---:', right: '---:' }
 
 function table(m: MarkdownState, node: TableNode): string {
-  const { header, rows } = tableRows(m, node)
-  const width = maxOf(rows.map((row) => row.length), Math.max(node.columns.length, header?.length ?? 0))
+  const placed = placeTable(node)
+  const { header, rows } = tableRows(m, placed)
+  const width = Math.max(node.columns.length, placed.width)
   const pad = (cells: string[]): string[] => [...cells, ...Array.from({ length: width - cells.length }, () => '')]
   const line = (cells: string[]): string => `| ${pad(cells).join(' | ')} |`
-  const fallback = header === undefined ? bodyAligns(node) : []
+  const fallback = header === undefined ? bodyAligns(placed) : []
   const align = (at: number): string => {
     const column = node.columns[at]
     return ALIGN_ROW[column?.resolvedAlign ?? column?.align ?? fallback[at] ?? ''] ?? '---'
@@ -816,7 +823,8 @@ function guardStart(text: string): string {
 export function exportMarkdown(x: Exporter, roundtrip = false): string {
   const { includes, numbered, extensions, ...keys } = collectKeys(x)
   if (numbered || includes) extensions.forEach(fillRows)
-  if (includes || slotsHoldInclude(extensions)) {
+  const expanded = includes || slotsHoldInclude(extensions)
+  if (expanded) {
     x.notes = collectNoteLabels(x)
     for (const { key } of x.notes.definitions) keys.reservedFootnoteKeys.add(key)
   }
@@ -827,7 +835,7 @@ export function exportMarkdown(x: Exporter, roundtrip = false): string {
     starChildren: undefined, combinedStrong: false, singleLine: 0, quoteDepth: 0, containerDepth: 0,
     roundtrip, carrierDepth: 0, admonitionDepth: 0,
     underscorePairs: undefined, autolinks: undefined, autolinkLine: false, verse: false, noteLabels,
-    inlineNotes: new Map(), nextInlineNote: 1, ...keys,
+    inlineNotes: new Map(), nextInlineNote: 1, usedDefinitions: expanded ? new UsedDefinitions(x) : undefined, ...keys,
   }
   const written = `${blocks(m, x.document.children)}${footnoteSection(m)}`
   dropUsedDefinitions(m)

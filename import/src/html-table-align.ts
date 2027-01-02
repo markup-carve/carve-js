@@ -36,12 +36,12 @@ export function gridWidth(groups: TableNode['children']): number {
 
 type Axis = 'align' | 'valign'
 
-/** The mark of the last head cell that starts in each column, on one axis (C2-B-213). */
+/** The mark of the last header cell in the head that starts in each column, on one axis (C2-B-213). */
 function headMarks(cells: Placed[], axis: Axis): Map<number, string> {
   const marks = new Map<number, string>()
   for (const entry of cells) {
     const mark = entry.cell[axis]
-    if (entry.head && mark !== undefined) marks.set(entry.column, mark)
+    if (entry.head && entry.cell.header && mark !== undefined) marks.set(entry.column, mark)
   }
   return marks
 }

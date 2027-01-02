@@ -1,4 +1,4 @@
-// carve#8788: A footnote adds nothing to the anchor of its heading, and headings in notes count after those of the body.
+// carve#8788: A footnote adds nothing to the anchor of its heading, and headings in notes count after those of the body, by first use.
 import { describe, expect, it } from 'vitest'
 import { parse } from '../src/api.ts'
 import { toMarkdown } from '../src/export/index.ts'
@@ -6,7 +6,7 @@ import { toMarkdown } from '../src/export/index.ts'
 describe('the anchor of an exported heading with a footnote', () => {
   it.each([
     ['{#a}\n= Head[^n]\n\n{#b}\n= Other^[note]\n\n[a](#a) [b](#b)\n\n[^n]: note\n', '# Head[^n]\n\n# Other[^1]\n\n[a](#head) [b](#other)\n\n[^1]: note\n[^n]: note\n'],
-    ['[^p]: {#a}\n  = H\n\n[^q]: {#b}\n  = H\n\n{#c}\n= H\n\nx[^q] y[^p] </#a> </#b> </#c>\n', '# H\n\nx[^q] y[^p] [H](#h-1) [H](#h-2) [H](#h)\n\n[^p]: # H\n[^q]: # H\n'],
+    ['[^p]: {#a}\n  = H\n\n[^q]: {#b}\n  = H\n\n{#c}\n= H\n\nx[^q] y[^p] </#a> </#b> </#c>\n', '# H\n\nx[^q] y[^p] [H](#h-2) [H](#h-1) [H](#h)\n\n[^p]: # H\n[^q]: # H\n'],
     ['[^n]: {#a}\n  = First\n\n{#a}\n= Second\n\n[^n] </#a>\n', '# Second\n\n[^n] [First](#first)\n\n[^n]: # First\n'],
     ['= Head[^n]\n\n</#Head>\n', '# Head\\[^n\\]\n\n[Head](#head)\n'],
     ['x[^n]\n\n= Head *b^[note]*\n\n</#Head-b>\n\n[^n]: y\n', 'x[^n]\n\n# Head **b[^1]**\n\n[Head b](#head-b)\n\n[^1]: note\n[^n]: y\n'],

@@ -23,3 +23,9 @@ describe('C2-M-040: a headless column gives its alignment only after aligned col
     expect(carve(row(' valign="baseline"', ' valign="bottom"'), ['field-unspellable'])).toBe('| 0 |{?v} 1 |\n')
   })
 })
+
+it('C2-B-213: a data cell in the head gives no column mark, so the body keeps its own', () => {
+  const table = (head: string): string => `<table><thead><tr>${head}</tr></thead><tbody><tr><td align="right">1</td></tr></tbody></table>`
+  expect(carve(table('<th align="right">a</th>'))).toBe('|={>} a |\n| 1 |\n')
+  expect(carve(table('<td align="right">a</td>'))).toBe('{header-rows=1}\n|{>} a |\n|{>} 1 |\n')
+})
