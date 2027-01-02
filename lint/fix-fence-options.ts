@@ -75,12 +75,18 @@ function continuationOf(prefix: string): string | null {
   return result
 }
 
+/** The offset behind a byte order mark, which is no part of the first line. */
+function textStart(bytes: Uint8Array): number {
+  return bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? 3 : 0
+}
+
 /** The line that ends before the line break at `lineStart - 1`. */
 function previousLine(bytes: Uint8Array, lineStart: number): { start: number, end: number, text: string } {
-  let end = Math.max(0, lineStart - 1)
-  if (end > 0 && bytes[end - 1] === 0x0d) end--
+  const first = textStart(bytes)
+  let end = Math.max(first, lineStart - 1)
+  if (end > first && bytes[end - 1] === 0x0d) end--
   let start = end
-  while (start > 0 && bytes[start - 1] !== 0x0a) start--
+  while (start > first && bytes[start - 1] !== 0x0a) start--
   return { start, end, text: decoder.decode(bytes.subarray(start, end)) }
 }
 
@@ -125,7 +131,7 @@ export function fenceOptionsPlan(bytes: Uint8Array, start: number, end: number, 
   const options = fenceLineOptions(decoder.decode(bytes.subarray(start, end)))
   if (options === null) return null
   let lineStart = start
-  while (lineStart > 0 && bytes[lineStart - 1] !== 0x0a) lineStart--
+  while (lineStart > textStart(bytes) && bytes[lineStart - 1] !== 0x0a) lineStart--
   const opener = decoder.decode(bytes.subarray(lineStart, start))
   const match = /^(.*?)(`{3,}|~{3,})[ ]?[A-Za-z0-9_+.-]+(?:[ ]?"[^"\r\n]*")?(?:[ ]?\[[^\]\r\n]*\])?[ \t]*$/u.exec(opener)
   const block = spanAround(spans, start)
@@ -133,7 +139,7 @@ export function fenceOptionsPlan(bytes: Uint8Array, start: number, end: number, 
   if (match === null || block === undefined || block.table) return null
   const prefix = match[1] ?? ''
   const at = lineStart + encoder.encode(prefix).length + 1
-  const attached = block.start < lineStart
+  const attached = block.start < lineStart && lineStart > textStart(bytes)
   const parts = fenceLineAttributeParts(options, attached ? block.keys : undefined)
   const removal: Edit = { start: suffixStartOf(bytes, lineStart, start), end, text: '' }
   const plan = (edits: Edit[], other: Edit[] | null): Plan => ({ edits: [removal, ...edits], at, node: 'code_block', starts: false,

@@ -491,12 +491,13 @@ function runPasses(source: string, settings: LintOptions, withheld: Withheld, or
   let kept: ProtectedText | null = withheld.text
   let bytes: Uint8Array = encoder.encode(source)
   let findings: readonly Diagnostic[] = original
-  for (let pass = 0; pass < MAX_PASSES && kept !== null;) {
+  for (let pass = 0; kept !== null;) {
     const text: ProtectedText = kept
     const current: Marks = marks
     const found = candidates(bytes, findings, settings).filter((candidate) => allowed(candidate, { ...withheld, marks: current }, text))
-    if (found.length === 0) break
-    if (!found.some(({ rule }) => rule === FENCE)) pass++
+    const moves = found.some(({ rule }) => rule === FENCE)
+    if (found.length === 0 || (!moves && pass === MAX_PASSES)) break
+    if (!moves) pass++
     const spanless = new Set<number>()
     const batch = quiet(bytes, holding(bytes, found, spanless), findings, settings)
     marks = new Set([...marks, ...spanless])
